@@ -889,7 +889,9 @@ service cloud.firestore {
           || (col == 'tr_crew_attendance' && resource.data.get('crewId', '') == myCrewId())
           || (col == 'tr_crew_attendance' && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myCrewId()))
           || (col == 'tr_crew_leaves' && resource.data.get('crewId', '') == myCrewId())
-          || (col == 'com_notices' && resource.data.get('status', '') == 'Published'));
+          || (col == 'com_notices' && resource.data.get('status', '') == 'Published')
+          // own HR card built by the server from Staff & HR (functions/staffSelf.js): profile, licence, emergency contact
+          || (col == 'staff_self' && docId == me().get('staffId', '') && docId != ''));
         allow create: if isCrew(sid) && (
           (col in ['tr_trips', 'tr_attendance'] && myBusRecordOk(sid, docId))
           || (col == 'tr_live' && myLiveOk(sid, docId))

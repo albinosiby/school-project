@@ -8,6 +8,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'config/app_config.dart';
+import 'config/routes/routes.dart';
 import 'config/routes/routes_config.dart';
 import 'constants/app_constants.dart';
 import 'design_system/design_system.dart';
@@ -16,8 +17,13 @@ import 'firebase_options.dart';
 import 'modules/auth/bloc/auth_bloc.dart';
 import 'modules/crew/bloc/crew_bloc.dart';
 import 'modules/live_location/bloc/live_share_bloc.dart';
+import 'utils/services/firebase/push_notification_service.dart';
 
-Future<void> main() async => runApp(await bootstrap());
+Future<void> main() async {
+  final app = await bootstrap();
+  runApp(app);
+  if (AppConfig.isFirebase) _listenForPush(app.router);
+}
 
 /// Firebase (when BACKEND=firebase), DI and the restored session; returns the app. Integration tests call it too.
 Future<DriverApp> bootstrap() async {
@@ -49,6 +55,21 @@ Future<DriverApp> bootstrap() async {
 }
 
 final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Opens the screen of a tapped notification (`data.route`, checked by [RoutePaths.pushTarget]: anything unknown opens
+/// Home) and shows a snack bar for a push that arrives while the app is open when it could not be posted as a notification.
+void _listenForPush(GoRouter router) {
+  final push = getIt<IPushNotificationService>();
+  push.openedRoutes.listen((r) => router.go(RoutePaths.pushTarget(r)));
+  push.foregroundMessages.listen((m) {
+    rootMessengerKey.currentState?.showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 6),
+      content: Text(m.body.isEmpty ? m.title : '${m.title}\n${m.body}', maxLines: 3, overflow: TextOverflow.ellipsis),
+      action: m.route == null ? null : SnackBarAction(label: 'Open', onPressed: () => router.go(RoutePaths.pushTarget(m.route))),
+    ));
+  });
+}
 
 class DriverApp extends StatefulWidget {
   const DriverApp({super.key, required this.router});

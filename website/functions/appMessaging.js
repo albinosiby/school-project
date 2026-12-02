@@ -26,7 +26,7 @@ function createAppMessaging({ db, send = (message) => getMessaging().sendEachFor
     const noticeId = source.startsWith("notice:") ? source.slice(7) : "";
     const staffApp = STAFF_APP_ROLES.includes(role);
     const route = role === "teacher" && message.type === "notice" ? "/circulars"
-      : staffApp && message.type === "notice" ? (noticeId ? `/notices/${noticeId}` : "/notices") : message.route;
+      : (staffApp || role === "driver") && message.type === "notice" ? (noticeId ? `/notices/${noticeId}` : "/notices") : message.route;
     const payload = { ...message, title: message.title.slice(0, 120), route };
     const id = hash(`${source}:${uid}`), job = school(sid).collection("push_deliveries").doc(id);
     const feed = role === "parent" ? school(sid).collection("par_notifications").doc(`app_${id}`)

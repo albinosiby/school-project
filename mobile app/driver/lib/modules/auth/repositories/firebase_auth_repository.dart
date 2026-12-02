@@ -1,14 +1,24 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/services/firebase/crew_session.dart';
+import '../../../utils/services/firebase/push_notification_service.dart';
 import '../models/auth_models.dart';
 import 'auth_repository_interface.dart';
 
 /// Email login the transport office created (data contract 14.1): the driver sets the password from the invite email.
 /// Bus helpers (`role: attendant`) are refused and signed out: they use the Edvio Staff app.
+/// After a driver signs in (or the session is restored) the device registers for push; it unregisters before sign-out.
 class FirebaseAuthRepository implements IAuthRepository {
-  FirebaseAuthRepository(this._session);
+  FirebaseAuthRepository(this._session, [this._push]);
   final CrewSession _session;
+  final IPushNotificationService? _push;
+
+  /// Only a loaded (accepted) driver gets push: notifications are optional, so this runs in the background.
+  CrewUser _withPush(CrewUser u) {
+    if (_push != null) unawaited(_push.start(_session.uid));
+    return u;
+  }
 
   @override
   Future<CrewUser> signIn(String email, String password) async {
@@ -18,7 +28,7 @@ class FirebaseAuthRepository implements IAuthRepository {
       throw AppException(message: authMessage(e), statusCode: 401);
     }
     try {
-      return await _session.load();
+      return _withPush(await _session.load());
     } catch (_) {
       // e.g. a bus helper's login: never keep a session the app refuses
       await signOut();
@@ -33,7 +43,7 @@ class FirebaseAuthRepository implements IAuthRepository {
         await _session.auth.authStateChanges().first.timeout(const Duration(seconds: 10), onTimeout: () => null);
     if (user == null) return null;
     try {
-      return await _session.load();
+      return _withPush(await _session.load());
     } on AppException {
       // not a driver login (e.g. a bus helper, who now uses the Edvio Staff app): sign out and say why
       await signOut();
@@ -53,6 +63,8 @@ class FirebaseAuthRepository implements IAuthRepository {
 
   @override
   Future<void> signOut() async {
+    // the token doc can only be deleted while still signed in
+    await _push?.stop();
     await _session.auth.signOut();
     _session.clear();
   }

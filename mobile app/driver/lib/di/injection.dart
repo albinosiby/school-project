@@ -1,6 +1,4 @@
 import 'package:school_sync/school_sync.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:get_it/get_it.dart';
 import '../config/app_config.dart';
 import '../modules/attendance/bloc/attendance_bloc.dart';
@@ -24,6 +22,7 @@ import '../modules/trips/bloc/trips_bloc.dart';
 import '../modules/trips/models/trip_models.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
 import '../utils/services/cache_service.dart';
+import '../utils/services/firebase/push_notification_service.dart';
 import '../utils/services/link_launcher.dart';
 import '../utils/services/local_storage_service.dart';
 import '../utils/services/location_service.dart';
@@ -46,22 +45,6 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
   getIt.registerSingleton<LinkLauncher>(linkLauncher ?? UrlLauncherLinkLauncher());
   getIt.registerLazySingleton<IAppVersionRepository>(() => PlatformAppVersionRepository());
 
-  if (AppConfig.isFirebase) {
-    getIt.registerLazySingleton<IStaffCertificatesRepository>(
-      () => FirebaseStaffCertificatesRepository(
-        MobileSchoolClient(
-          auth: FirebaseAuth.instance,
-          db: FirebaseFirestore.instance,
-          emulator: AppConfig.useEmulator,
-          emulatorHost: AppConfig.emulatorHost,
-          emulatorUsb: AppConfig.emulatorUsb,
-        ),
-      ),
-    );
-  } else {
-    getIt.registerLazySingleton<IStaffCertificatesRepository>(() => EmptyStaffCertificatesRepository());
-  }
-
   // the phone's GPS for the live bus location (contract 14.10); the demo has a fixed position and no permission prompt
   getIt.registerLazySingleton<ILocationService>(() => AppConfig.isFirebase ? GeolocatorLocationService() : DemoLocationService());
 
@@ -72,6 +55,8 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
     final session = MockSession(demo);
     getIt.registerSingleton<DemoStore>(demo);
     getIt.registerSingleton<MockSession>(session);
+    // push notifications are a Firebase-build feature: the demo has none
+    getIt.registerSingleton<IPushNotificationService>(NoopPushNotificationService());
     getIt.registerLazySingleton<IAuthRepository>(() => MockAuthRepository(session, getIt()));
     getIt.registerLazySingleton<ICrewRepository>(() => MockCrewRepository(session, getIt()));
     getIt.registerLazySingleton<IStudentRepository>(() => MockStudentRepository(session, getIt()));

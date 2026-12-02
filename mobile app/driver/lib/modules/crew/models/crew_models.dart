@@ -30,12 +30,51 @@ class CrewMember extends Equatable {
     this.emergencyName = '',
     this.emergencyPhone = '',
     this.photoUrl,
+    this.bloodGroup = '',
   });
-  final String id, name, empId, phone, email, status, address, emergencyName, emergencyPhone;
+  final String id, name, empId, phone, email, status, address, emergencyName, emergencyPhone, bloodGroup;
   final CrewRole role;
   final String? busId, bus, licenseNo, licenseExpiry, joined, photoUrl;
 
   bool get isDriver => role == CrewRole.driver;
+
+  /// Fills in what the school office keeps in Staff & HR, from the server-built `staff_self/{staffId}` card
+  /// (functions/staffSelf.js): the official employee id, joining date and driving licence always come from HR; phone,
+  /// address and emergency contact keep the driver's own edits (`tr_crew`) and fall back to HR when those are empty.
+  CrewMember withStaffCard(Map<String, dynamic>? card) {
+    if (card == null) return this;
+    String t(Object? v) => v == null ? '' : '$v'.trim();
+    Map<String, dynamic> m(Object? v) => v is Map ? Map<String, dynamic>.from(v) : const {};
+    final teaching = m(card['teaching']), emergency = m(card['emergency']);
+    final current = m(m(card['addresses'])['current']);
+    final hrAddress = [current['line1'], current['line2'], current['city'], current['district'], current['state'], current['pin']]
+        .map(t)
+        .where((v) => v.isNotEmpty)
+        .join(', ');
+    final relation = t(emergency['relationship']);
+    final hrEmergencyName = t(emergency['name']).isEmpty ? '' : '${t(emergency['name'])}${relation.isEmpty ? '' : ' ($relation)'}';
+    String pick(String mine, String hr) => mine.trim().isNotEmpty ? mine : hr;
+    String? hrOr(String hr, String? mine) => hr.isNotEmpty ? hr : mine;
+    return CrewMember(
+      id: id,
+      name: name,
+      role: role,
+      empId: t(card['empId']).isNotEmpty ? t(card['empId']) : empId,
+      phone: pick(phone, t(card['phone'])),
+      email: email,
+      status: status,
+      busId: busId,
+      bus: bus,
+      licenseNo: hrOr(t(teaching['licenseNumber']), licenseNo),
+      licenseExpiry: hrOr(t(teaching['licenseExpiry']), licenseExpiry),
+      joined: hrOr(t(card['joined']), joined),
+      address: pick(address, hrAddress),
+      emergencyName: pick(emergencyName, hrEmergencyName),
+      emergencyPhone: pick(emergencyPhone, t(emergency['mobile'])),
+      photoUrl: photoUrl,
+      bloodGroup: t(card['bloodGroup']),
+    );
+  }
   bool get hasBus => (busId ?? '').isNotEmpty;
 
   factory CrewMember.fromJson(Map<String, dynamic> j, {String? id}) => CrewMember(
@@ -101,6 +140,7 @@ class CrewMember extends Equatable {
     emergencyName: emergencyName ?? this.emergencyName,
     emergencyPhone: emergencyPhone ?? this.emergencyPhone,
     photoUrl: photoUrl,
+    bloodGroup: bloodGroup,
   );
 
   @override
@@ -121,6 +161,7 @@ class CrewMember extends Equatable {
     emergencyName,
     emergencyPhone,
     photoUrl,
+    bloodGroup,
   ];
 }
 

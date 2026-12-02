@@ -1,4 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get_it/get_it.dart';
+import 'package:school_sync/school_sync.dart';
+import '../config/app_config.dart';
 import '../modules/attendance/repositories/attendance_repository_interface.dart';
 import '../modules/attendance/repositories/firebase_attendance_repository.dart';
 import '../modules/auth/repositories/auth_repository_interface.dart';
@@ -18,13 +22,29 @@ import '../modules/students/repositories/student_repository_interface.dart';
 import '../modules/trips/repositories/firebase_trip_repository.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
 import '../utils/services/firebase/crew_session.dart';
+import '../utils/services/firebase/push_notification_service.dart';
 
 /// BACKEND=firebase: Firestore repositories (data contract section 14). Same interfaces as the mock ones.
-void registerFirebaseRepositories(GetIt getIt, {CrewSession? session}) {
+/// Push notifications (FCM) come with it; tests pass a [session] on fake Firestore / Auth and a fake or no-op [push].
+void registerFirebaseRepositories(GetIt getIt, {CrewSession? session, IPushNotificationService? push}) {
   final s = session ?? CrewSession();
+  final p = push ?? PushNotificationService();
   getIt.registerSingleton<CrewSession>(s);
-  getIt.registerLazySingleton<IAuthRepository>(() => FirebaseAuthRepository(s));
-  getIt.registerLazySingleton<ICrewRepository>(() => FirebaseCrewRepository(s));
+  getIt.registerSingleton<IPushNotificationService>(p);
+  getIt.registerLazySingleton<IAuthRepository>(() => FirebaseAuthRepository(s, p));
+  getIt.registerLazySingleton<ICrewRepository>(
+    () => FirebaseCrewRepository(
+      s,
+      // builds the driver's own HR card (staff_self) on the server when the office saved the profile before it existed
+      buildStaffCard: () => MobileSchoolClient(
+        auth: FirebaseAuth.instance,
+        db: FirebaseFirestore.instance,
+        emulator: AppConfig.useEmulator,
+        emulatorHost: AppConfig.emulatorHost,
+        emulatorUsb: AppConfig.emulatorUsb,
+      ).call('getMobileSchoolContext', {'refreshAttendance': true}),
+    ),
+  );
   getIt.registerLazySingleton<IStudentRepository>(() => FirebaseStudentRepository(s));
   getIt.registerLazySingleton<ITripRepository>(() => FirebaseTripRepository(s));
   getIt.registerLazySingleton<IAttendanceRepository>(() => FirebaseAttendanceRepository(s));

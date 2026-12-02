@@ -1,6 +1,5 @@
 /// Every route path of the app. Tabs are shell branches; the rest are pushed on top.
 class RoutePaths {
-  static const myCertificates = '/my-school-certificates';
   RoutePaths._();
 
   /// Old onboarding page, now redirects to [login].
@@ -28,4 +27,14 @@ class RoutePaths {
   static const signedInHome = home;
 
   static bool isPublic(String location) => location == welcome || location.startsWith(login);
+
+  /// The screen a push notification's `data.route` opens: exactly the routes the server sends the driver
+  /// (`/home`, `/notices`, `/notices/{id}`, `/profile/leave`, `/profile/attendance`), else [home].
+  static String pushTarget(String? route) {
+    final r = (route ?? '').trim();
+    const fixed = {home, notices, leave, attendance};
+    if (fixed.contains(r)) return r;
+    if (RegExp(r'^/notices/[A-Za-z0-9_\-]+$').hasMatch(r)) return r;
+    return home;
+  }
 }

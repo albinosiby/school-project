@@ -117,6 +117,8 @@ class ProfileScreen extends StatelessWidget {
               subtitle: me.address.isEmpty ? 'Not set' : me.address,
               onTap: () => context.push(RoutePaths.editProfile),
             ),
+            if (me.bloodGroup.isNotEmpty)
+              AppSettingsRow(icon: Icons.bloodtype_outlined, title: 'Blood group', subtitle: me.bloodGroup),
             AppSettingsRow(
               icon: Icons.emergency_rounded,
               title: 'Emergency contact',
@@ -137,8 +139,6 @@ class ProfileScreen extends StatelessWidget {
             AppSettingsRow(icon: Icons.event_busy_rounded, title: 'Leave requests', subtitle: 'Apply and track leave', onTap: () => context.push(RoutePaths.leave)),
             AppSettingsRow(icon: Icons.campaign_rounded, title: 'Transport notices', subtitle: 'From the transport office', onTap: () => context.push(RoutePaths.notices)),
             AppSettingsRow(icon: Icons.history_rounded, title: 'Trip history', subtitle: 'Past trips of your bus', onTap: () => context.push(RoutePaths.tripHistory)),
-            if (AppConfig.isFirebase)
-              AppSettingsRow(icon: Icons.workspace_premium_outlined, title: 'My school certificates', onTap: () => context.push(RoutePaths.myCertificates)),
             if (helper != null)
               AppSettingsRow(
                 icon: Icons.call_rounded,

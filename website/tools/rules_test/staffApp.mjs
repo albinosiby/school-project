@@ -38,6 +38,9 @@ try {
       [`${S}/staff/stf_o1`]: { name: 'Meera', staffRole: 'office_staff', empId: 'EMP-1' },
       [`${S}/set_leave_policy/policy`]: { checkInBy: '08:15', types: [{ id: 'CL', name: 'Casual (CL)', total: 12 }] },
       [`${S}/com_notices/c1`]: { title: 'Staff meeting', status: 'Published', audience: 'All Staff' },
+      [`${S}/staff_self/stf_h1`]: { version: 2, name: 'Sunita', empId: 'EMP-7' },
+      [`${S}/staff_self/stf_d1`]: { version: 2, name: 'Rajesh', empId: 'EMP-8', teaching: { licenseNumber: 'DL-1' } },
+      [`${S}/staff_self/stf_o1`]: { version: 2, name: 'Meera', empId: 'EMP-1' },
     };
     for (const [path, data] of Object.entries(docs)) await setDoc(doc(db, path), data);
   });
@@ -81,7 +84,14 @@ try {
     { crewId: 'crw_002', name: 'Sunita', role: 'attendant', busId: 'bus_01', date: DAY, in: '06:20', out: null, status: 'Present', source: 'app' })));
   await check('helper reads a published staff notice', assertSucceeds(getDoc(doc(h, `${S}/com_notices/c1`))));
 
-  assert.ok(checks >= 28);
+  // ---- own HR card (staff_self) for crew ---------------------------------------------------------------------------
+  await check('helper reads own HR card', assertSucceeds(getDoc(doc(h, `${S}/staff_self/stf_h1`))));
+  await check('driver reads own HR card', assertSucceeds(getDoc(doc(fs('d1'), `${S}/staff_self/stf_d1`))));
+  await check('helper cannot read the driver\'s HR card', assertFails(getDoc(doc(h, `${S}/staff_self/stf_d1`))));
+  await check('driver cannot read office staff HR card', assertFails(getDoc(doc(fs('d1'), `${S}/staff_self/stf_o1`))));
+  await check('crew cannot write own HR card', assertFails(setDoc(doc(fs('d1'), `${S}/staff_self/stf_d1`), { version: 2, name: 'X' })));
+
+  assert.ok(checks >= 33);
   console.log(`\n${checks} checks passed`);
 } finally {
   await env.cleanup();

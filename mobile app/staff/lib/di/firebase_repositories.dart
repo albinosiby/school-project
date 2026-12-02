@@ -1,4 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get_it/get_it.dart';
+import 'package:school_sync/school_sync.dart';
+import '../config/app_config.dart';
 import '../modules/auth/repositories/auth_repository_interface.dart';
 import '../modules/auth/repositories/firebase_auth_repository.dart';
 import '../modules/bus_attendance/repositories/attendance_repository_interface.dart';
@@ -34,7 +38,19 @@ void registerFirebaseRepositories(GetIt getIt, {StaffSession? session, PushNotif
   getIt.registerSingleton<StaffSession>(s);
   if (p != null) getIt.registerSingleton<PushNotificationService>(p);
   getIt.registerLazySingleton<IAuthRepository>(() => FirebaseAuthRepository(s, p));
-  getIt.registerLazySingleton<IProfileRepository>(() => FirebaseProfileRepository(s));
+  getIt.registerLazySingleton<IProfileRepository>(
+    () => FirebaseProfileRepository(
+      s,
+      // builds the member's own HR card (staff_self) on the server when it is missing
+      buildStaffCard: () => MobileSchoolClient(
+        auth: FirebaseAuth.instance,
+        db: FirebaseFirestore.instance,
+        emulator: AppConfig.useEmulator,
+        emulatorHost: AppConfig.emulatorHost,
+        emulatorUsb: AppConfig.emulatorUsb,
+      ).call('getMobileSchoolContext', {'refreshAttendance': true}),
+    ),
+  );
   getIt.registerLazySingleton<INoticeRepository>(() => FirebaseNoticeRepository(s));
   getIt.registerLazySingleton<INotificationRepository>(() => FirebaseNotificationRepository(s));
   getIt.registerLazySingleton<IStaffAttendanceRepository>(() => FirebaseStaffAttendanceRepository(s));

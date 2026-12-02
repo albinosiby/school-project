@@ -37,6 +37,10 @@ class CrewSession {
   CrewUser? get user => _user;
   String get schoolId => _user?.schoolId ?? '';
   String get crewId => _user?.crewId ?? '';
+  String _staffId = '';
+
+  /// The Staff & HR record of this login (`users.staffId`); empty for older crew-only logins.
+  String get staffId => _staffId;
   CrewRole get role => _user?.role ?? CrewRole.driver;
   CrewMember? get me => _me;
   String get busId => _me?.busId ?? '';
@@ -45,6 +49,9 @@ class CrewSession {
   DocumentReference<Json> get schoolDoc => db.collection('schools').doc(schoolId);
   CollectionReference<Json> col(String name) => schoolDoc.collection(name);
   DocumentReference<Json> get crewDoc => col('tr_crew').doc(crewId);
+
+  /// Own HR card, built by the server from Staff & HR (functions/staffSelf.js); crew may read only their own.
+  DocumentReference<Json>? get staffSelfDoc => staffId.isEmpty ? null : col('staff_self').doc(staffId);
 
   /// Loads `users/{uid}` and `tr_crew/{crewId}`; throws when the login is not a driver login (a bus helper gets
   /// [AppConstants.helperUsesStaffApp]).
@@ -64,6 +71,7 @@ class CrewSession {
       throw AppException(message: 'This app is for school bus drivers. This account is registered as ${role.isEmpty ? 'another role' : role}.', statusCode: 403);
     }
     final crewId = '${d['crewId'] ?? ''}';
+    _staffId = '${d['staffId'] ?? ''}';
     if (crewId.isEmpty) {
       throw AppException(message: 'Your login has no crew profile yet. Ask the transport office to complete it.', statusCode: 403);
     }
@@ -90,6 +98,7 @@ class CrewSession {
       });
 
   void clear() {
+    _staffId = '';
     _user = null;
     _me = null;
     if (_ready.isCompleted) _ready = Completer<void>();

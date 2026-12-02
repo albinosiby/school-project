@@ -89,17 +89,55 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
     });
   }));
 
-  // The transport office approves or rejects a crew leave: the bus helper's Staff app inbox + push (staffInbox.js).
+  const crewNotices = require("./crewNotices");
+  const messaging = () => require("./appMessaging").appMessaging();
+
+  // The transport office approves or rejects a crew leave: the driver (Driver app) or bus helper (Staff app) gets a push
+  // (helpers also an inbox row); staffInbox.js builds the text, crewNotices.js the app's route.
   const onCrewLeaveDecided = onDocumentUpdated("schools/{sid}/tr_crew_leaves/{id}", safe("onCrewLeaveDecided", async (e) => {
     const before = e.data?.before?.data(), after = e.data?.after?.data();
     const message = require("./staffInbox").crewLeaveDecision(before, after);
     if (!message || !after.crewId) return;
     const crew = await S(e.params.sid).collection("tr_crew").doc(after.crewId).get();
     const uid = crew.get("authUid");
-    if (crew.get("role") !== "attendant") return; // drivers have no inbox in the Driver app
     if (!uid) { logger.info("crew member has no login", { sid: e.params.sid, crewId: after.crewId }); return; }
-    await require("./appMessaging").appMessaging().direct(e.params.sid, uid, `crewleave:${e.params.id}:${after.status}`, message);
+    await messaging().direct(e.params.sid, uid, `crewleave:${e.params.id}:${after.status}`, { ...message, route: crewNotices.crewRoute(crew.get("role"), "leave") });
   }));
+
+  // The office allots a crew member to a bus, moves them or takes them off: tell them (contract 14.11).
+  const onCrewBusChanged = onDocumentUpdated("schools/{sid}/tr_crew/{crewId}", safe("onCrewBusChanged", async (e) => {
+    const before = e.data?.before?.data(), after = e.data?.after?.data();
+    if (!after?.authUid || String(before?.busId ?? "") === String(after.busId ?? "")) return;
+    const bus = after.busId ? (await S(e.params.sid).collection("tr_buses").doc(after.busId).get()).data() ?? null : null;
+    const message = crewNotices.busChangeMessage(before, after, bus);
+    if (!message) return;
+    await messaging().direct(e.params.sid, after.authUid, `crewbus:${e.params.crewId}:${after.busId || "none"}:${after.updatedAt ?? ""}`, message);
+  }));
+
+  // Every 15 minutes in the morning: crew on a bus who have not checked in get one reminder in the 15 minutes before the
+  // school's transport check-in time (tr_settings/policy.checkInBy, default 06:30). Not on Sundays.
+  const crewCheckInReminders = onSchedule({ schedule: "*/15 4-11 * * 1-6", timeZone: "Asia/Kolkata" }, async () => {
+    const today = istToday();
+    const now = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+    const schools = await db.collection("schools").listDocuments();
+    let sent = 0;
+    for (const school of schools) {
+      const policy = await school.collection("tr_settings").doc("policy").get();
+      const checkInBy = /^\d{2}:\d{2}$/.test(policy.get("checkInBy") ?? "") ? policy.get("checkInBy") : "06:30";
+      if (!crewNotices.reminderDue(now, checkInBy)) continue;
+      const crew = await school.collection("tr_crew").where("status", "==", "Active").get();
+      for (const c of crew.docs) {
+        const day = await school.collection("tr_crew_attendance").doc(`${today}_${c.id}`).get();
+        if (!crewNotices.needsCheckInReminder(c.data(), today, day.data())) continue;
+        try {
+          if (await messaging().direct(school.id, c.get("authUid"), `checkin:${today}:${c.id}`, crewNotices.checkInReminder(c.get("role"), checkInBy))) sent++;
+        } catch (error) {
+          logger.warn("check-in reminder failed", { sid: school.id, crewId: c.id, error: String(error) });
+        }
+      }
+    }
+    logger.info("crew check-in reminders", { today, now, sent });
+  });
 
   // ---------- par_transport/{studentId}: the parent's view of the child's bus (contract 14.9) ----------
   const TRIP_KINDS = ["pickup", "drop"];
@@ -225,7 +263,7 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
 
   onTransportProjectionBus.rebuild = rebuildTransport;
   return {
-    onTransportAttendanceWritten, onCrewLeaveRequested, onCrewLeaveDecided, transportExpiryReminders,
+    onTransportAttendanceWritten, onCrewLeaveRequested, onCrewLeaveDecided, onCrewBusChanged, crewCheckInReminders, transportExpiryReminders,
     onTransportProjectionStudent, onTransportProjectionBus, onTransportProjectionCrew, onTransportProjectionTrip, onTransportProjectionMarks,
   };
 };

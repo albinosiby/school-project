@@ -6,12 +6,30 @@ import 'crew_repository_interface.dart';
 
 /// `tr_crew/{me}`, `tr_buses/{me.busId}` and the other crew member of that bus (contract 14.1, 14.2).
 class FirebaseCrewRepository implements ICrewRepository {
-  FirebaseCrewRepository(this._session);
+  FirebaseCrewRepository(this._session, {Future<void> Function()? buildStaffCard}) : _buildStaffCard = buildStaffCard; // ignore: prefer_initializing_formals
   final CrewSession _session;
+
+  /// Asks the server to build `staff_self` when it is missing (getMobileSchoolContext with refreshAttendance).
+  final Future<void> Function()? _buildStaffCard;
+  var _askedForCard = false;
+
+  /// `tr_crew/{me}` with the office's Staff & HR details merged in (`staff_self/{staffId}`).
+  Stream<CrewMember> _watchMeWithHr() {
+    final self = _session.staffSelfDoc;
+    if (self == null) return _session.watchMe();
+    final card = self.snapshots().map((s) {
+      if (!s.exists && !_askedForCard && _buildStaffCard != null) {
+        _askedForCard = true;
+        _buildStaffCard().catchError((_) {}); // best effort: the snapshot listener picks the card up when it lands
+      }
+      return s.data();
+    }).handleError((_) {}); // no HR card (rules, offline): the profile shows the crew record alone
+    return switchSchoolStream(_session.watchMe(), (me) => card.map((c) => me.withStaffCard(c)).transform(_startWith(me)));
+  }
 
   @override
   Stream<CrewContext> watchContext() => _session.whenReady(
-    () => switchSchoolStream(_session.watchMe(), (me) {
+    () => switchSchoolStream(_watchMeWithHr(), (me) {
       final busId = me.busId ?? '';
       final school = _session.col('school').doc('school').snapshots().map((s) => '${s.data()?['name'] ?? ''}');
       if (busId.isEmpty) return school.map((name) => CrewContext(me: me, schoolName: name));
@@ -45,6 +63,12 @@ class FirebaseCrewRepository implements ICrewRepository {
     'updatedBy': _session.uid,
   });
 }
+
+/// Emits [first] at once, then the stream's own values (so the crew record shows before the HR card arrives).
+StreamTransformer<T, T> _startWith<T>(T first) => StreamTransformer.fromBind((s) async* {
+  yield first;
+  yield* s;
+});
 
 /// Latest value of three streams, emitted whenever one changes (after each has emitted once).
 Stream<(A, B, C)> _combine3<A, B, C>(Stream<A> a, Stream<B> b, Stream<C> c) {

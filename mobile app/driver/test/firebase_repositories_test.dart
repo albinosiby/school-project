@@ -249,4 +249,35 @@ void main() {
     final n = await FirebaseNoticeRepository(session).watch().first;
     expect(n.map((e) => e.title), ['Holiday', 'Fog']);
   });
+
+  test('profile: the office\'s Staff & HR card fills in the licence, employee id, joining date and contact details', () async {
+    await db.doc('users/$uid').update({'staffId': 'stf_9'});
+    session.clear();
+    await session.load();
+    await put('staff_self', 'stf_9', {
+      'version': 2, 'empId': 'EMP-0042', 'joined': '2025-06-01', 'phone': '+91 99', 'bloodGroup': 'B+',
+      'teaching': {'licenseNumber': 'KL-07-2020-1234', 'licenseExpiry': '2030-01-31'},
+      'addresses': {'current': {'line1': '12 MG Road', 'city': 'Kochi', 'state': 'Kerala', 'pin': '682001'}},
+      'emergency': {'name': 'Meena', 'relationship': 'Wife', 'mobile': '+91 88'},
+    });
+    var asked = 0;
+    final ctx = await latest(FirebaseCrewRepository(session, buildStaffCard: () async => asked++).watchContext());
+    final me = ctx.me;
+    expect(me.empId, 'EMP-0042', reason: 'the official id, not the transport TR- code');
+    expect([me.joined, me.licenseNo, me.licenseExpiry, me.bloodGroup], ['2025-06-01', 'KL-07-2020-1234', '2030-01-31', 'B+']);
+    expect(me.phone, '+91 1', reason: 'the driver\'s own phone on tr_crew wins');
+    expect(me.address, '12 MG Road, Kochi, Kerala, 682001');
+    expect('${me.emergencyName} ${me.emergencyPhone}', 'Meena (Wife) +91 88');
+    expect(asked, 0, reason: 'the card exists, so the server is not asked to build it');
+  });
+
+  test('profile: a missing HR card is requested from the server once; the crew record shows meanwhile', () async {
+    await db.doc('users/$uid').update({'staffId': 'stf_9'});
+    session.clear();
+    await session.load();
+    var asked = 0;
+    final ctx = await latest(FirebaseCrewRepository(session, buildStaffCard: () async => asked++).watchContext());
+    expect(ctx.me.empId, 'TR-1004');
+    expect(asked, 1);
+  });
 }

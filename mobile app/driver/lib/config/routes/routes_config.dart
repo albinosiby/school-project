@@ -1,5 +1,3 @@
-import 'package:school_sync/school_sync.dart';
-import '../../di/injection.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -83,10 +81,6 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
       ],
     ),
     // pushed screens (fixed paths before their ":id" siblings)
-    GoRoute(
-      path: RoutePaths.myCertificates,
-      builder: (_, _) => StaffCertificatesScreen(repository: getIt<IStaffCertificatesRepository>()),
-    ),
     GoRoute(path: RoutePaths.tripHistory, builder: (_, _) => const TripHistoryScreen()),
     GoRoute(
       path: '/trips/:id',

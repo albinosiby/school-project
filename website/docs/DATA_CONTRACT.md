@@ -764,6 +764,15 @@ The crew's phone shares the bus's GPS while a trip runs; guardians see it on Tra
   marks (`par_transport.today`), bus details (number, reg no, model, route, child's stop), the driver and helper
   (attendant) with name, phone and Call, and the route stops. Neither app shows a simulated position for school data.
 
+### 14.11 Crew push notifications (2026-12-02)
+Drivers (Driver app, token `app: "driver"`) and bus helpers (Edvio Staff app, `app: "staff"`, also an `stf_notifications` row, §17)
+get a push for: a published notice whose audience passes the crew test of §14.6 (route `/notices/{id}`); a `tr_crew_leaves`
+decision (`onCrewLeaveDecided`; driver `/profile/leave`, helper `/leave`); being allotted to, moved between or taken off a bus
+(`onCrewBusChanged` on `tr_crew.busId`; driver `/home`, helper `/bus`); and a check-in reminder in the 15 minutes before
+`tr_settings/policy.checkInBy` (default 06:30) for Active crew on a bus who have not checked in and are not on leave
+(`crewCheckInReminders`, every 15 minutes 04:00–11:45 IST, Monday–Saturday, one per crew member per day). Texts and routes:
+`functions/crewNotices.js` and `functions/staffInbox.js`; delivery: `appMessaging().direct()`.
+
 ## 15. Scheduled circulars (2026-11-04)
 - `com_notices` with `status: "Scheduled"` and `sentAt` (ISO publish time) are published by the function
   `publishScheduledNotices` every 5 minutes: `status: "Published"`, `delivered = recipients`, `read = acked = 0`, plus a

@@ -78,3 +78,10 @@ test('pushes for office staff and helpers go to Staff app devices', () => {
   const { appFor } = require('./appMessaging');
   assert.deepEqual(['staff', 'attendant', 'driver', 'teacher', 'parent'].map(appFor), ['staff', 'staff', 'driver', 'teacher', 'parent']);
 });
+
+test('drivers get transport notices as a push that opens the notice in the Driver app (no inbox row)', async () => {
+  const f = fakeDb([{ id: 'drv_1', role: 'driver', schoolId: 's1', crewId: 'crw_1' }]);
+  assert.equal(await createAppMessaging({ db: f.db, clock: () => 0 }).broadcast('s1', 'notice:n5', msg, 'Transport Routes'), 1);
+  assert.equal(f.created.filter((c) => c.path.includes('notifications')).length, 0);
+  assert.equal(f.created.find((c) => c.path.includes('push_deliveries')).data.message.route, '/notices/n5');
+});
