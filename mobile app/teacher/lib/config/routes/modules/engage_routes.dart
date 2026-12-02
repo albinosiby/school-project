@@ -8,6 +8,7 @@ import '../../../modules/engage/screens/live_class_join_screen.dart';
 import '../../../modules/engage/screens/live_class_schedule_screen.dart';
 import '../../../modules/engage/screens/live_classes_screen.dart';
 import '../../../modules/engage/screens/meeting_join_screen.dart';
+import '../../../modules/engage/screens/meeting_requests_screen.dart';
 import '../../../modules/engage/screens/meeting_room_screen.dart';
 import '../../../modules/engage/screens/meeting_schedule_screen.dart';
 import '../../../modules/engage/screens/meetings_screen.dart';
@@ -27,7 +28,8 @@ final List<RouteBase> engageRoutes = [
   GoRoute(path: RoutePaths.leaveManagement, builder: (_, _) => const LeaveManagementScreen()),
 
   // Parent-teacher meetings
-  GoRoute(path: RoutePaths.meetings, builder: (_, _) => const MeetingsScreen()),
+  GoRoute(path: RoutePaths.meetings, builder: (_, _) => const MeetingRequestsScreen()),
+  GoRoute(path: RoutePaths.classMeetings, builder: (_, _) => const MeetingsScreen()),
   GoRoute(path: RoutePaths.meetingSchedule, builder: (_, st) => MeetingScheduleScreen(editId: st.uri.queryParameters['id'])),
   GoRoute(path: RoutePaths.meetingJoinPath, builder: (_, st) => MeetingJoinScreen(id: st.pathParameters['id']!)),
   GoRoute(path: RoutePaths.meetingRoomPath, builder: (_, st) => MeetingRoomScreen(id: st.pathParameters['id']!)),

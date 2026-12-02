@@ -19,7 +19,13 @@ class SlipsBloc extends Bloc<SlipsEvent, SlipsState> {
       final me = await _school.getTeacher();
       await _repo.decideMedicalSlip(e.id, approved: e.approved, by: me.name, reason: e.reason);
     });
-    on<LeaveSlipStatusChanged>((e, _) => _repo.setLeaveSlipStatus(e.id, e.status, note: e.note));
+    on<LeaveSlipStatusChanged>((e, _) async {
+      try {
+        await _repo.setLeaveSlipStatus(e.id, e.status, note: e.note);
+      } on StateError {
+        // refused before sending (e.g. not the class teacher); the store already told the teacher why
+      }
+    });
     _sub = _repo.watch().listen((_) => add(const SlipsLoadRequested()));
   }
 

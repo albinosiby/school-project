@@ -16,10 +16,11 @@ import '../../teachers/screens/widgets/contact_actions.dart';
 import '../bloc/ptm_action_bloc.dart';
 import '../bloc/ptm_bloc.dart';
 import '../models/ptm_models.dart';
-import 'widgets/ptm_booking_sheet.dart';
+import 'widgets/ptm_request_sheet.dart';
 
-/// Figma 5.5 "Parent Teacher Meeting": upcoming / past meetings, book a slot, reschedule, cancel, join.
-/// [teacherId] (from the Teachers list) opens the booking sheet with that teacher selected.
+/// Figma 5.5 "Parent Teacher Meeting": the parent requests a meeting, the teacher sets the time (data contract
+/// §13.7a). Sections: Requests (waiting for the teacher), Upcoming (scheduled) and Past.
+/// [teacherId] (from the Teachers list) opens the request sheet with that teacher selected.
 class PtmScreen extends StatefulWidget {
   const PtmScreen({super.key, this.teacherId});
   final String? teacherId;
@@ -37,21 +38,15 @@ class _PtmScreenState extends State<PtmScreen> {
     child: BlocListener<PtmActionBloc, PtmActionState>(
       listenWhen: (a, b) =>
           a.status != b.status &&
-          (b.status == PtmActionStatus.success ||
-              (b.status == PtmActionStatus.failure && b.error != null)),
+          (b.status == PtmActionStatus.success || (b.status == PtmActionStatus.failure && b.error != null)),
       listener: (context, s) {
         if (s.status == PtmActionStatus.failure) {
           AppDialogs.showSnackBar(context, message: s.error!, isError: true);
           return;
         }
-        final m = s.meeting;
-        final when = m == null
-            ? ''
-            : ' for ${fmtDate(m.start)}, ${fmtClock(m.start)}';
         final msg = switch (s.action) {
-          PtmAction.book => 'Meeting booked with ${m?.teacherName}$when',
-          PtmAction.reschedule => 'Meeting moved$when',
-          PtmAction.cancel => 'Meeting cancelled',
+          PtmAction.request => 'Request sent to ${s.meeting?.teacherName ?? 'the teacher'}',
+          PtmAction.cancel => 'Cancelled. The teacher has been told.',
           _ => null,
         };
         if (msg != null) AppDialogs.showSnackBar(context, message: msg);
@@ -87,12 +82,7 @@ class _PtmScreenState extends State<PtmScreen> {
 }
 
 class _PtmBody extends StatefulWidget {
-  const _PtmBody({
-    required this.data,
-    required this.child,
-    this.openFor,
-    required this.onOpened,
-  });
+  const _PtmBody({required this.data, required this.child, this.openFor, required this.onOpened});
   final PtmData data;
   final Child child;
   final String? openFor;
@@ -103,8 +93,7 @@ class _PtmBody extends StatefulWidget {
 }
 
 class _PtmBodyState extends State<_PtmBody> {
-  static const _all = 'All', _upcoming = 'Upcoming', _past = 'Past';
-  String _tab = _all;
+  MeetingSection? _tab;
 
   @override
   void initState() {
@@ -113,25 +102,26 @@ class _PtmBodyState extends State<_PtmBody> {
     if (t != null) {
       widget.onOpened();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _book(teacherId: t);
+        if (mounted) _request(teacherId: t);
       });
     }
   }
 
-  void _book({String? teacherId}) => showPtmBookingSheet(
-    context,
-    data: widget.data,
-    childId: widget.child.id,
-    teacherId: teacherId,
-  );
+  void _request({String? teacherId}) =>
+      showPtmRequestSheet(context, data: widget.data, childId: widget.child.id, teacherId: teacherId);
+
+  static const _hint = 'Send a request and the teacher will set a time.';
+  static const _all = 'all';
+  static const _tabs = [null, MeetingSection.requests, MeetingSection.upcoming, MeetingSection.past];
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final req = widget.data.requests(now);
     final up = widget.data.upcoming(now);
     final past = widget.data.past(now);
-    final showUp = _tab != _past;
-    final showPast = _tab != _upcoming;
+    final total = req.length + up.length + past.length;
+    bool show(MeetingSection s, List<Meeting> list) => _tab == s || (_tab == null && list.isNotEmpty);
     return Column(
       children: [
         Expanded(
@@ -147,25 +137,19 @@ class _PtmBodyState extends State<_PtmBody> {
                   children: [
                     Expanded(
                       child: PtmStat(
-                        value: up.length,
-                        label: 'Upcoming',
-                        icon: Icons.event_available_rounded,
-                        tone: Tone.brand,
+                        value: req.length,
+                        label: 'Requests',
+                        icon: Icons.hourglass_top_rounded,
+                        tone: Tone.warning,
                       ),
                     ),
                     SizedBox(width: 10.w),
                     Expanded(
                       child: PtmStat(
-                        value: up
-                            .where(
-                              (m) => m.start.isBefore(
-                                now.add(const Duration(days: 7)),
-                              ),
-                            )
-                            .length,
-                        label: 'This week',
-                        icon: Icons.date_range_rounded,
-                        tone: Tone.purple,
+                        value: up.length,
+                        label: 'Upcoming',
+                        icon: Icons.event_available_rounded,
+                        tone: Tone.brand,
                       ),
                     ),
                     SizedBox(width: 10.w),
@@ -181,54 +165,52 @@ class _PtmBodyState extends State<_PtmBody> {
                 ),
                 SizedBox(height: 14.h),
                 AppSolidChips(
-                  items: const [_all, _upcoming, _past],
-                  value: _tab,
+                  items: [for (final t in _tabs) t?.name ?? _all],
+                  value: _tab?.name ?? _all,
                   labelOf: (t) => switch (t) {
-                    _all => 'All Meetings (${up.length + past.length})',
-                    _upcoming => 'Upcoming (${up.length})',
-                    _ => 'Past Meetings (${past.length})',
+                    'requests' => 'Requests (${req.length})',
+                    'upcoming' => 'Upcoming (${up.length})',
+                    'past' => 'Past (${past.length})',
+                    _ => 'All ($total)',
                   },
-                  onChanged: (t) => setState(() => _tab = t),
+                  onChanged: (t) => setState(() => _tab = MeetingSection.values.where((s) => s.name == t).firstOrNull),
                 ),
-                if (showUp) ...[
+                if (_tab == null && total == 0)
+                  Padding(
+                    padding: EdgeInsets.only(top: 20.h),
+                    child: AppCard(
+                      radius: R.xl,
+                      child: AppEmptyState('No meetings yet', hint: _hint, icon: Icons.groups_2_outlined),
+                    ),
+                  ),
+                if (show(MeetingSection.requests, req)) ...[
+                  _SectionTitle('Requests', count: req.length, trailing: req.isEmpty ? null : 'Waiting for teachers'),
+                  if (req.isEmpty)
+                    AppCard(
+                      radius: R.xl,
+                      child: AppEmptyState('No open requests', hint: _hint, icon: Icons.hourglass_empty_rounded),
+                    )
+                  else
+                    for (final m in req) _RequestCard(meeting: m, data: widget.data, child: widget.child),
+                ],
+                if (show(MeetingSection.upcoming, up)) ...[
                   _SectionTitle(
-                    'Upcoming Meetings',
+                    'Upcoming',
                     count: up.length,
-                    trailing: up.isEmpty
-                        ? null
-                        : 'Next: ${DateFormat('MMM d').format(up.first.start)}',
+                    trailing: up.isEmpty ? null : 'Next: ${DateFormat('MMM d').format(up.first.when)}',
                   ),
                   if (up.isEmpty)
                     AppCard(
                       radius: R.xl,
-                      child: AppEmptyState(
-                        'No upcoming meetings',
-                        hint:
-                            'Book a slot with any of ${widget.child.firstName}\'s teachers.',
-                        icon: Icons.event_busy_outlined,
-                      ),
+                      child: AppEmptyState('No upcoming meetings', hint: _hint, icon: Icons.event_busy_outlined),
                     )
                   else
-                    for (final m in up)
-                      _UpcomingCard(
-                        meeting: m,
-                        data: widget.data,
-                        child: widget.child,
-                      ),
+                    for (final m in up) _UpcomingCard(meeting: m, data: widget.data, child: widget.child),
                 ],
-                if (showPast) ...[
-                  _SectionTitle(
-                    'Past Meetings',
-                    count: past.length,
-                    trailing: 'AY ${academicYearOf(now)}',
-                  ),
+                if (show(MeetingSection.past, past)) ...[
+                  _SectionTitle('Past', count: past.length, trailing: 'AY ${academicYearOf(now)}'),
                   if (past.isEmpty)
-                    const AppCard(
-                      child: AppEmptyState(
-                        'No past meetings',
-                        icon: Icons.history_rounded,
-                      ),
-                    )
+                    const AppCard(child: AppEmptyState('No past meetings', icon: Icons.history_rounded))
                   else
                     for (final m in past) _PastCard(meeting: m),
                 ],
@@ -244,11 +226,7 @@ class _PtmBodyState extends State<_PtmBody> {
               color: C.bg,
               border: Border(top: BorderSide(color: C.border)),
             ),
-            child: AppButton(
-              'Book a Meeting',
-              icon: Icons.add_rounded,
-              onPressed: _book,
-            ),
+            child: AppButton('Request a Meeting', icon: Icons.add_rounded, onPressed: _request),
           ),
         ),
       ],
@@ -268,12 +246,7 @@ class _SectionTitle extends StatelessWidget {
     child: Row(
       children: [
         Flexible(
-          child: Text(
-            title,
-            style: T.h3,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: Text(title, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
         SizedBox(width: 8.w),
         Pill('$count', tone: Tone.neutral),
@@ -284,12 +257,170 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
+/// Grey box with a caption ("AGENDA", "TEACHER'S NOTE", "MEETING NOTES") and text.
+class _TextBox extends StatelessWidget {
+  const _TextBox(this.caption, this.text);
+  final String caption, text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: EdgeInsets.only(top: 8.h),
+    padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
+    decoration: BoxDecoration(
+      color: C.surface,
+      borderRadius: BorderRadius.circular(R.md),
+      border: Border.all(color: C.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(caption, style: T.capsMuted.copyWith(fontSize: 10.sp)),
+        SizedBox(height: 4.h),
+        Text(
+          text,
+          style: T.body.copyWith(color: C.ink, fontSize: 13.sp),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Card header: date block, title, teacher line and an optional status pill.
+class _CardHead extends StatelessWidget {
+  const _CardHead({required this.meeting, required this.date, required this.tone, this.pill});
+  final Meeting meeting;
+  final DateTime date;
+  final Tone tone;
+  final Widget? pill;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = meeting;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PtmDateBlock(date, tone: tone),
+        SizedBox(width: 12.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(m.title, style: T.h3, maxLines: 2, overflow: TextOverflow.ellipsis),
+              SizedBox(height: 2.h),
+              Text(
+                [m.teacherName, m.teacherRole].where((s) => s.isNotEmpty).join(' • '),
+                style: T.small,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        if (pill != null) ...[SizedBox(width: 8.w), pill!],
+      ],
+    );
+  }
+}
+
+/// Message + cancel actions under a request or an upcoming meeting.
+class _CardActions extends StatelessWidget {
+  const _CardActions({required this.meeting, required this.data, required this.child, required this.cancelLabel});
+  final Meeting meeting;
+  final PtmData data;
+  final Child child;
+  final String cancelLabel;
+
+  Future<void> _cancel(BuildContext context) async {
+    final m = meeting;
+    final requested = m.status == MeetingStatus.requested;
+    final ok = await AppDialogs.showConfirmDialog(
+      context,
+      title: requested ? 'Cancel this request?' : 'Cancel this meeting?',
+      message: requested
+          ? '${m.teacherName} will no longer see this request.'
+          : '${m.teacherName} will be told that you cannot attend on ${fmtDate(m.when)}.',
+      confirm: cancelLabel,
+      danger: true,
+    );
+    if (!ok || !context.mounted) return;
+    context.read<PtmActionBloc>().add(CancelPtm(childId: child.id, meetingId: m.id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final teacher = data.teacher(meeting.teacherId);
+    return Row(
+      children: [
+        if (teacher != null)
+          Expanded(
+            child: TextButton.icon(
+              onPressed: () =>
+                  context.push(RoutePaths.chatWith(teacher.threadId, teacher: teacher.name, role: teacher.role)),
+              icon: Icon(Icons.chat_bubble_outline_rounded, size: 18.r),
+              label: const Text('Message'),
+            ),
+          ),
+        Expanded(
+          child: TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: C.danger),
+            onPressed: () => _cancel(context),
+            icon: Icon(Icons.event_busy_rounded, size: 18.r),
+            label: Text(cancelLabel),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RequestCard extends StatelessWidget {
+  const _RequestCard({required this.meeting, required this.data, required this.child});
+  final Meeting meeting;
+  final PtmData data;
+  final Child child;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = meeting;
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.h),
+      child: AppCard(
+        radius: R.xl,
+        padding: EdgeInsets.all(14.r),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _CardHead(meeting: m, date: m.requestedAt, tone: Tone.warning),
+            SizedBox(height: 12.h),
+            Wrap(
+              spacing: 6.w,
+              runSpacing: 6.h,
+              children: [
+                Pill('Requested', tone: Tone.warning, dot: true),
+                Pill(
+                  m.isVirtual ? 'Prefers online' : 'Prefers in person',
+                  tone: m.isVirtual ? Tone.brand : Tone.purple,
+                  icon: m.isVirtual ? Icons.videocam_outlined : Icons.apartment_rounded,
+                ),
+              ],
+            ),
+            SizedBox(height: 10.h),
+            Text('Waiting for ${m.teacherName} to schedule', style: T.bodyStrong.copyWith(fontSize: 13.sp)),
+            SizedBox(height: 6.h),
+            PtmInfo(Icons.send_rounded, 'Sent ${fmtDate(m.requestedAt)}, ${fmtClock(m.requestedAt)}'),
+            if (m.preferred != null) PtmInfo(Icons.schedule_rounded, 'Preferred: ${m.preferred}'),
+            if (m.agenda.isNotEmpty) _TextBox('AGENDA', m.agenda),
+            SizedBox(height: 4.h),
+            _CardActions(meeting: m, data: data, child: child, cancelLabel: 'Cancel request'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _UpcomingCard extends StatelessWidget {
-  const _UpcomingCard({
-    required this.meeting,
-    required this.data,
-    required this.child,
-  });
+  const _UpcomingCard({required this.meeting, required this.data, required this.child});
   final Meeting meeting;
   final PtmData data;
   final Child child;
@@ -299,14 +430,11 @@ class _UpcomingCard extends StatelessWidget {
     if (!m.canJoinAt(DateTime.now())) {
       AppDialogs.showSnackBar(
         context,
-        message:
-            'Join opens 10 minutes before the start (${fmtDate(m.start)}, ${fmtClock(m.start)}).',
+        message: 'Join opens 10 minutes before the start (${fmtDate(m.start!)}, ${fmtClock(m.start!)}).',
       );
       return;
     }
-    context.read<PtmActionBloc>().add(
-      JoinPtm(childId: child.id, meetingId: m.id),
-    );
+    context.read<PtmActionBloc>().add(JoinPtm(childId: child.id, meetingId: m.id));
     final opened = await getIt<LinkLauncher>().open(m.link!);
     if (opened || !context.mounted) return;
     _copy(context, failed: true);
@@ -316,33 +444,16 @@ class _UpcomingCard extends StatelessWidget {
     Clipboard.setData(ClipboardData(text: meeting.link!));
     AppDialogs.showSnackBar(
       context,
-      message: failed
-          ? 'Could not open Google Meet. Link copied: ${meeting.link}'
-          : 'Meeting link copied',
-    );
-  }
-
-  Future<void> _cancel(BuildContext context) async {
-    final ok = await AppDialogs.showConfirmDialog(
-      context,
-      title: 'Cancel this meeting?',
-      message:
-          '${meeting.teacherName} will be told that you cannot attend on ${fmtDate(meeting.start)}.',
-      confirm: 'Cancel meeting',
-      danger: true,
-    );
-    if (!ok || !context.mounted) return;
-    context.read<PtmActionBloc>().add(
-      CancelPtm(childId: child.id, meetingId: meeting.id),
+      message: failed ? 'Could not open Google Meet. Link copied: ${meeting.link}' : 'Meeting link copied',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final m = meeting;
-    final teacher = data.teacher(m.teacherId);
-    final virtual = m.mode == MeetingMode.virtual;
-    final soon = ptmSoonLabel(m.start);
+    final start = m.when;
+    final virtual = m.isVirtual;
+    final soon = ptmSoonLabel(start);
     return Padding(
       padding: EdgeInsets.only(bottom: 12.h),
       child: AppCard(
@@ -351,33 +462,7 @@ class _UpcomingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PtmDateBlock(m.start, tone: Tone.brand),
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        m.title,
-                        style: T.h3,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      SizedBox(height: 2.h),
-                      Text(
-                        '${m.teacherName} • ${m.teacherRole}',
-                        style: T.small,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            _CardHead(meeting: m, date: start, tone: Tone.brand),
             SizedBox(height: 12.h),
             Wrap(
               spacing: 6.w,
@@ -385,123 +470,31 @@ class _UpcomingCard extends StatelessWidget {
               children: [
                 if (soon.isNotEmpty) Pill(soon, tone: Tone.success, dot: true),
                 Pill(
-                  virtual ? 'Online' : 'At school',
+                  virtual ? 'Online' : 'In person',
                   tone: virtual ? Tone.brand : Tone.purple,
-                  icon: virtual
-                      ? Icons.videocam_outlined
-                      : Icons.apartment_rounded,
+                  icon: virtual ? Icons.videocam_outlined : Icons.apartment_rounded,
                 ),
               ],
             ),
             SizedBox(height: 10.h),
             PtmInfo(
               Icons.schedule_rounded,
-              '${DateFormat('EEEE, d MMM').format(m.start)} • ${fmtClock(m.start)} – ${fmtClock(m.end)}',
+              '${DateFormat('EEEE, d MMM').format(start)} • ${fmtClock(start)} – ${fmtClock(m.end ?? start)}'
+              '${m.mins == null ? '' : ' (${m.mins} min)'}',
             ),
             PtmInfo(
               virtual ? Icons.link_rounded : Icons.place_outlined,
               virtual
                   ? (m.link == null
-                        ? m.location
-                        : m.link!.replaceFirst('https://', ''))
-                  : '${m.location} • please report 5 minutes early',
+                        ? 'Google Meet (link to follow)'
+                        : 'Google Meet • ${m.link!.replaceFirst('https://', '')}')
+                  : 'In person • ${m.room ?? 'School office'}',
             ),
-            if (m.agenda.isNotEmpty) ...[
-              SizedBox(height: 8.h),
-              Container(
-                padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
-                decoration: BoxDecoration(
-                  color: C.surface,
-                  borderRadius: BorderRadius.circular(R.md),
-                  border: Border.all(color: C.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'AGENDA',
-                      style: T.capsMuted.copyWith(fontSize: 10.sp),
-                    ),
-                    SizedBox(height: 4.h),
-                    Text(
-                      m.agenda,
-                      style: T.body.copyWith(color: C.ink, fontSize: 13.sp),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            SizedBox(height: 10.h),
-            Container(
-              padding: EdgeInsets.fromLTRB(10.w, 8.h, 4.w, 8.h),
-              decoration: BoxDecoration(
-                color: C.panel,
-                borderRadius: BorderRadius.circular(R.md),
-                border: Border.all(color: C.panelBorder),
-              ),
-              child: Row(
-                children: [
-                  Avatar(m.teacherName, size: 36),
-                  SizedBox(width: 10.w),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                m.teacherName,
-                                style: T.bodyStrong,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            SizedBox(width: 4.w),
-                            Icon(
-                              Icons.verified_rounded,
-                              size: 15.r,
-                              color: C.primary,
-                            ),
-                          ],
-                        ),
-                        Text(
-                          virtual
-                              ? 'Google Meet • opens 10 min before start'
-                              : '${m.mode.label}, ${m.location}',
-                          style: T.small.copyWith(fontSize: 11.sp),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (teacher != null)
-                    IconButton(
-                      tooltip: 'Message ${teacher.name}',
-                      onPressed: () => context.push(
-                        RoutePaths.chatWith(
-                          teacher.threadId,
-                          teacher: teacher.name,
-                          role: teacher.role,
-                        ),
-                      ),
-                      icon: Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 20.r,
-                        color: C.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            if (m.note != null) _TextBox('TEACHER\'S NOTE', m.note!),
+            if (m.agenda.isNotEmpty) _TextBox('AGENDA', m.agenda),
             if (virtual && m.link != null) ...[
               SizedBox(height: 12.h),
-              AppButton(
-                'Join Meeting',
-                icon: Icons.videocam_rounded,
-                onPressed: () => _join(context),
-              ),
+              AppButton('Join Google Meet', icon: Icons.videocam_rounded, onPressed: () => _join(context)),
               SizedBox(height: 8.h),
               AppButton(
                 'Copy Meeting Link',
@@ -511,30 +504,7 @@ class _UpcomingCard extends StatelessWidget {
               ),
             ],
             SizedBox(height: 4.h),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () => showPtmBookingSheet(
-                      context,
-                      data: data,
-                      childId: child.id,
-                      meeting: m,
-                    ),
-                    icon: Icon(Icons.update_rounded, size: 18.r),
-                    label: const Text('Reschedule'),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: C.danger),
-                    onPressed: () => _cancel(context),
-                    icon: Icon(Icons.event_busy_rounded, size: 18.r),
-                    label: const Text('Cancel'),
-                  ),
-                ),
-              ],
-            ),
+            _CardActions(meeting: m, data: data, child: child, cancelLabel: 'Cancel meeting'),
           ],
         ),
       ),
@@ -546,51 +516,26 @@ class _PastCard extends StatelessWidget {
   const _PastCard({required this.meeting});
   final Meeting meeting;
 
-  void _minutes(BuildContext context) {
-    final m = meeting;
-    final file =
-        '${m.title.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}_Minutes.pdf';
-    showAppSheet<void>(
-      context,
-      title: 'Meeting Minutes',
-      subtitle: '${m.title} • ${fmtDate(m.start, year: true)}',
-      builder: (ctx) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(m.minutes!, style: T.body.copyWith(color: C.ink)),
-          SizedBox(height: 12.h),
-          AppFileChip(
-            name: file,
-            size: '186 KB',
-            sub: 'Signed by ${m.teacherName}',
-          ),
-          SizedBox(height: 16.h),
-          AppButton(
-            'Download PDF',
-            icon: Icons.download_rounded,
-            onPressed: () {
-              Navigator.pop(ctx);
-              AppDialogs.showSnackBar(
-                context,
-                message: '$file saved to Downloads (simulated)',
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final m = meeting;
-    final status = m.statusAt(DateTime.now());
-    final tone = switch (status) {
-      MeetingStatus.attended => Tone.brand,
-      MeetingStatus.cancelled => Tone.danger,
-      MeetingStatus.missed => Tone.warning,
-      MeetingStatus.scheduled => Tone.neutral,
+    final (label, tone, icon) = switch (m.status) {
+      MeetingStatus.completed => ('Completed', Tone.brand, Icons.check_circle_rounded),
+      MeetingStatus.declined => ('Declined', Tone.danger, null),
+      MeetingStatus.cancelled => ('Cancelled', Tone.danger, null),
+      _ => ('Ended', Tone.neutral, null),
     };
+    final reason = switch (m.status) {
+      MeetingStatus.declined => 'Declined by ${m.teacherName}${m.declineReason == null ? '' : ': ${m.declineReason}'}',
+      MeetingStatus.cancelled =>
+        '${m.cancelledByParent ? 'Cancelled by you' : 'Cancelled by ${m.teacherName}'}'
+            '${m.cancelReason == null ? '' : ': ${m.cancelReason}'}',
+      _ => null,
+    };
+    final where = m.start == null
+        ? 'Requested ${fmtDate(m.requestedAt, year: true)}'
+        : '${fmtDate(m.start!, year: true)}, ${fmtClock(m.start!)} • '
+              '${m.isVirtual ? 'Google Meet' : 'In person${m.room == null ? '' : ', ${m.room}'}'}';
     return Padding(
       padding: EdgeInsets.only(bottom: 10.h),
       child: AppCard(
@@ -599,59 +544,21 @@ class _PastCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PtmDateBlock(
-                  m.start,
-                  tone: status == MeetingStatus.cancelled
-                      ? Tone.danger
-                      : Tone.neutral,
-                ),
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        m.title,
-                        style: T.bodyStrong.copyWith(fontSize: 15.sp),
-                      ),
-                      SizedBox(height: 2.h),
-                      Text(
-                        '${m.teacherName} • ${m.mode.label}, ${m.location}',
-                        style: T.small,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 8.w),
-                Pill(
-                  status.label,
-                  tone: tone,
-                  icon: status == MeetingStatus.attended
-                      ? Icons.check_circle_rounded
-                      : null,
-                ),
-              ],
+            _CardHead(
+              meeting: m,
+              date: m.when,
+              tone: tone == Tone.danger ? Tone.danger : Tone.neutral,
+              pill: Pill(label, tone: tone, icon: icon),
             ),
-            if (m.minutes != null) ...[
-              SizedBox(height: 8.h),
-              const Divider(height: 1, color: C.border),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _minutes(context),
-                  icon: Icon(Icons.description_outlined, size: 16.r),
-                  label: Text(
-                    'View Minutes (PDF)',
-                    style: T.smallStrong.copyWith(color: C.primary),
-                  ),
-                ),
+            SizedBox(height: 8.h),
+            PtmInfo(m.start == null ? Icons.send_rounded : Icons.schedule_rounded, where),
+            if (reason != null)
+              Padding(
+                padding: EdgeInsets.only(top: 2.h),
+                child: Text(reason, style: T.small.copyWith(color: C.ink)),
               ),
-            ],
+            if (m.agenda.isNotEmpty) _TextBox('AGENDA', m.agenda),
+            if (m.minutes != null) _TextBox('MEETING NOTES', m.minutes!),
           ],
         ),
       ),
@@ -662,11 +569,7 @@ class _PastCard extends StatelessWidget {
 /// "Today", "Tomorrow", "In 3 days" (up to two weeks ahead), else empty.
 String ptmSoonLabel(DateTime start, [DateTime? now]) {
   final n = now ?? DateTime.now();
-  final diff = DateTime(
-    start.year,
-    start.month,
-    start.day,
-  ).difference(DateTime(n.year, n.month, n.day)).inDays;
+  final diff = DateTime(start.year, start.month, start.day).difference(DateTime(n.year, n.month, n.day)).inDays;
   if (diff < 0) return '';
   if (diff == 0) return 'Today';
   if (diff == 1) return 'Tomorrow';
@@ -694,11 +597,7 @@ class PtmDateBlock extends StatelessWidget {
           Text('${d.day}', style: T.h2.copyWith(color: c.fg, height: 1.1)),
           Text(
             DateFormat('MMM').format(d).toUpperCase(),
-            style: T.small.copyWith(
-              color: c.fg,
-              fontSize: 10.sp,
-              fontWeight: FontWeight.w700,
-            ),
+            style: T.small.copyWith(color: c.fg, fontSize: 10.sp, fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -734,13 +633,7 @@ class PtmInfo extends StatelessWidget {
 
 /// Count tile of the stats row (teacher meetings).
 class PtmStat extends StatelessWidget {
-  const PtmStat({
-    super.key,
-    required this.value,
-    required this.label,
-    required this.icon,
-    required this.tone,
-  });
+  const PtmStat({super.key, required this.value, required this.label, required this.icon, required this.tone});
   final int value;
   final String label;
   final IconData icon;

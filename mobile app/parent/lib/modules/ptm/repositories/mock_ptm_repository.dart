@@ -7,46 +7,20 @@ import '../models/ptm_models.dart';
 import 'ptm_demo_data.dart';
 import 'ptm_repository_interface.dart';
 
-/// In-memory PTM bookings. Writes change the per-child state and push fresh data through [watchPtm].
+/// In-memory meeting requests. Writes change the per-child state and push fresh data through [watchMeetings].
 class MockPtmRepository implements IPtmRepository {
   MockPtmRepository(this._cache);
   final CacheService _cache;
   final Map<String, List<Meeting>> _meetings = {};
-  final Map<String, List<PtmSlot>> _slots = {};
   final _changes = StreamController<void>.broadcast();
-  int _seq = 0;
 
-  List<Meeting> _meetingsOf(String childId) =>
-      _meetings[childId] ??= PtmDemoData.meetings(childId);
+  List<Meeting> _meetingsOf(String childId) => _meetings[childId] ??= PtmDemoData.meetings(childId);
 
-  List<PtmSlot> _slotsOf(String childId) => _slots[childId] ??=
-      PtmDemoData.slots(TeachersDemoData.forChild(childId).faculty);
-
-  PtmData _build(String childId) {
-    final taken = {
-      for (final m in _meetingsOf(childId))
-        if (m.status == MeetingStatus.scheduled && m.slotId != null) m.slotId,
-    };
-    return PtmData(
-      meetings: List.unmodifiable(_meetingsOf(childId)),
-      teachers: TeachersDemoData.forChild(childId).faculty,
-      slots: [
-        for (final s in _slotsOf(childId))
-          taken.contains(s.id)
-              ? PtmSlot(
-                  id: s.id,
-                  teacherId: s.teacherId,
-                  start: s.start,
-                  mins: s.mins,
-                  booked: true,
-                )
-              : s,
-      ],
-    );
-  }
+  PtmData _build(String childId) =>
+      PtmData(meetings: List.unmodifiable(_meetingsOf(childId)), teachers: TeachersDemoData.forChild(childId).faculty);
 
   @override
-  Stream<PtmData> watchPtm(String childId) => cacheFirst(
+  Stream<PtmData> watchMeetings(String childId) => cacheFirst(
     cache: _cache,
     key: 'ptm:$childId',
     fetch: () async {
@@ -56,20 +30,6 @@ class MockPtmRepository implements IPtmRepository {
     refetch: () async => _build(childId),
     refreshOn: _changes.stream,
   );
-
-  PtmSlot _freeSlot(String childId, String slotId, {String? teacherId}) {
-    final data = _build(childId);
-    final slot = data.slots.where((s) => s.id == slotId).firstOrNull;
-    if (slot == null)
-      throw AppException(message: 'That slot no longer exists.');
-    if (teacherId != null && slot.teacherId != teacherId)
-      throw AppException(message: 'That slot belongs to another teacher.');
-    if (slot.booked)
-      throw AppException(
-        message: 'That slot was just taken. Please pick another time.',
-      );
-    return slot;
-  }
 
   Meeting _meeting(String childId, String id) {
     final m = _meetingsOf(childId).where((m) => m.id == id).firstOrNull;
@@ -84,38 +44,30 @@ class MockPtmRepository implements IPtmRepository {
   }
 
   @override
-  Future<Meeting> book({
+  Future<Meeting> request({
     required String childId,
     required String teacherId,
-    required String slotId,
     required MeetingMode mode,
     required String agenda,
+    String? preferred,
   }) async {
     await MockLatency.wait();
     final teacher = TeachersDemoData.forChild(childId).byId(teacherId);
-    if (teacher == null) throw AppException(message: 'Teacher not found.');
-    final slot = _freeSlot(childId, slotId, teacherId: teacherId);
-    final n = ++_seq;
-    final code =
-        'ptm-bk${n.toString().padLeft(2, '0')}-${teacher.id.substring(4, 7)}';
+    if (teacher == null) throw AppException(message: 'This teacher does not teach your child. Choose another teacher.');
+    final now = DateTime.now();
+    final pref = (preferred ?? '').trim();
     final m = Meeting(
-      id: 'ptm_${childId}_b$n',
+      id: 'ptr_demo_${now.millisecondsSinceEpoch}',
       childId: childId,
-      title: '${teacher.subject} Progress Discussion',
-      agenda: agenda.trim(),
       teacherId: teacher.id,
       teacherName: teacher.name,
-      teacherRole: teacher.isClassTeacher
-          ? '${teacher.subject} • Class Teacher'
-          : teacher.subject,
-      start: slot.start,
-      mins: slot.mins,
+      teacherRole: teacherRoleOf(teacher),
+      title: meetingTitle(teacher),
+      agenda: agenda.trim(),
+      preferred: pref.isEmpty ? null : pref,
       mode: mode,
-      location: mode == MeetingMode.virtual ? 'Google Meet' : teacher.room,
-      link: mode == MeetingMode.virtual
-          ? 'https://meet.google.com/$code'
-          : null,
-      slotId: slot.id,
+      requestedAt: now,
+      updatedAt: now,
     );
     _meetingsOf(childId).add(m);
     _changes.add(null);
@@ -123,37 +75,17 @@ class MockPtmRepository implements IPtmRepository {
   }
 
   @override
-  Future<Meeting> reschedule({
-    required String childId,
-    required String meetingId,
-    required String slotId,
-  }) async {
+  Future<void> cancel({required String childId, required String meetingId}) async {
     await MockLatency.wait();
     final m = _meeting(childId, meetingId);
-    if (m.status != MeetingStatus.scheduled)
-      throw AppException(message: 'Only scheduled meetings can be moved.');
-    final slot = _freeSlot(childId, slotId, teacherId: m.teacherId);
-    final moved = m.copyWith(start: slot.start, slotId: slot.id);
-    _replace(childId, moved);
-    return moved;
+    if (!m.canCancelAt(DateTime.now())) throw AppException(message: 'This meeting can no longer be cancelled.');
+    _replace(childId, m.copyWith(status: MeetingStatus.cancelled, cancelledBy: 'parent', updatedAt: DateTime.now()));
   }
 
   @override
-  Future<void> cancel({
-    required String childId,
-    required String meetingId,
-  }) async {
-    await MockLatency.wait();
-    final m = _meeting(childId, meetingId);
-    _replace(childId, m.copyWith(status: MeetingStatus.cancelled));
-  }
-
-  @override
-  Future<void> recordJoin({
-    required String childId,
-    required String meetingId,
-  }) async {
-    final m = _meeting(childId, meetingId);
+  Future<void> recordJoin({required String childId, required String meetingId}) async {
+    final m = _meetingsOf(childId).where((m) => m.id == meetingId).firstOrNull;
+    if (m == null || m.status != MeetingStatus.scheduled) return;
     _replace(childId, m.copyWith(joinedAt: DateTime.now()));
   }
 }

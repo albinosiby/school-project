@@ -390,6 +390,62 @@ service cloud.firestore {
       let b = /databases/$(database)/documents/schools/$(sid)/ptm_bookings/$(slotId);
       return exists(b) && get(b).data.get('status', '') == 'Scheduled';
     }
+    // meeting requests (contract 13.7a): the parent asks one of the child's teachers, the teacher schedules it
+    function ptmMode(v) { return v in ['In-Person', 'Virtual']; }
+    function reqText(d, key, minimum, maximum) { return d.get(key, '') is string && d.get(key, '').size() >= minimum && d.get(key, '').size() <= maximum; }
+    function parentPtmRequestOk(sid, docId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'studentId', 'classId', 'studentName', 'teacherId', 'teacher', 'parentUid', 'parentName', 'mode',
+                               'agenda', 'preferred', 'status', 'requestedAt', 'updatedAt', 'updatedBy'])
+        && isParent(sid, d.get('studentId', ''))
+        && d.get('parentUid', '') == request.auth.uid
+        && docId.matches('ptr_' + request.auth.uid + '_[0-9]{10,16}') && d.get('id', docId) == docId
+        && d.get('classId', '') == studentDoc(sid, d.studentId).get('classId', '')
+        && reqText(d, 'teacherId', 1, 128) && reqText(d, 'teacher', 0, 120)
+        && reqText(d, 'studentName', 0, 250) && reqText(d, 'parentName', 0, 250)
+        && ptmMode(d.get('mode', '')) && reqText(d, 'agenda', 1, 1000) && optionalText(d, 'preferred', 200)
+        && d.get('status', '') == 'Requested';
+    }
+    // the teacher sets (or moves) the time: a room in person, a Google Meet link online
+    function teacherPtmScheduleOk() {
+      return resource.data.get('status', '') in ['Requested', 'Scheduled'] && request.resource.data.get('status', '') == 'Scheduled'
+        && onlyKeys(['status', 'mode', 'start', 'startMs', 'mins', 'room', 'link', 'note', 'scheduledAt', 'updatedAt', 'updatedBy'])
+        && ptmTimeOk(request.resource.data);
+    }
+    // a meeting the teacher schedules without a request (Meetings > +): one of the teacher's own students, already Scheduled
+    function teacherPtmCreateOk(sid, docId, staff) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'studentId', 'classId', 'studentName', 'teacherId', 'teacher', 'parentUid', 'parentName', 'mode', 'agenda',
+                               'status', 'start', 'startMs', 'mins', 'room', 'link', 'note', 'requestedBy', 'requestedAt', 'scheduledAt',
+                               'updatedAt', 'updatedBy'])
+        && d.get('teacherId', '') == staff && docId.matches('ptr_' + staff + '_[0-9]{10,16}') && d.get('id', docId) == docId
+        && d.get('status', '') == 'Scheduled' && d.get('requestedBy', '') == 'teacher'
+        && reqText(d, 'studentId', 1, 128) && d.get('classId', '') == studentDoc(sid, d.studentId).get('classId', '')
+        && teachesClass(sid, d.classId, staff)
+        && reqText(d, 'teacher', 0, 120) && reqText(d, 'studentName', 0, 250) && d.get('parentUid', '') == '' && reqText(d, 'parentName', 0, 250)
+        && reqText(d, 'agenda', 1, 1000)
+        && ptmTimeOk(d);
+    }
+    // time and place of a scheduled meeting
+    function ptmTimeOk(d) {
+      return ptmMode(d.get('mode', ''))
+        && reqText(d, 'start', 1, 40) && d.get('startMs', 0) is int && d.startMs > request.time.toMillis()
+        && d.get('mins', 0) is int && d.mins >= 5 && d.mins <= 120
+        && (d.mode == 'Virtual'
+              ? (reqText(d, 'link', 25, 500) && d.link.matches('https://meet[.]google[.]com/.+'))
+              : reqText(d, 'room', 1, 120))
+        && optionalText(d, 'room', 120) && optionalText(d, 'link', 500) && optionalText(d, 'note', 500);
+    }
+    function teacherPtmDecisionOk() {
+      let d = request.resource.data;
+      let was = resource.data.get('status', '');
+      return (was == 'Requested' && d.get('status', '') == 'Declined'
+                && onlyKeys(['status', 'declineReason', 'declinedAt', 'updatedAt', 'updatedBy']) && reqText(d, 'declineReason', 1, 500))
+        || (was == 'Scheduled' && d.get('status', '') == 'Cancelled' && d.get('cancelledBy', '') == 'teacher'
+                && onlyKeys(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'updatedAt', 'updatedBy']) && reqText(d, 'cancelReason', 1, 500))
+        || (was == 'Scheduled' && d.get('status', '') == 'Completed'
+                && onlyKeys(['status', 'minutes', 'completedAt', 'updatedAt', 'updatedBy']) && optionalText(d, 'minutes', 2000));
+    }
     // a parent's certificate request (contract 13.7): own child and class, own uid, no issue fields
     function validCertificateIdentity(d) {
       return d.get('studentId', '') is string && d.studentId.size() > 0 && d.studentId.size() <= 128
@@ -568,7 +624,7 @@ service cloud.firestore {
             // own private data
             || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsExisting(staff))
             // parent message threads addressed to this teacher (contract 13.3), own meeting slots and bookings (13.7)
-            || (col in ['msg_threads', 'msg_messages', 'msg_meetings', 'ptm_slots', 'ptm_bookings'] && ownsExisting(staff))
+            || (col in ['msg_threads', 'msg_messages', 'msg_meetings', 'ptm_slots', 'ptm_bookings', 'ptm_requests'] && ownsExisting(staff))
             // own chat presence doc (which conversation this login is reading)
             || (col == 'msg_presence' && docId == request.auth.uid));
     }
@@ -595,6 +651,8 @@ service cloud.firestore {
             || (col == 'msg_meetings' && ownsIncoming(staff) && meetingMatchesThread(sid, staff))
             // own parent-teacher meeting slots, open and in the future (contract 13.7)
             || (col == 'ptm_slots' && teacherSlotOk(docId, staff))
+            // a meeting with a student's parents scheduled by the teacher (contract 13.7a)
+            || (col == 'ptm_requests' && teacherPtmCreateOk(sid, docId, staff))
             || (col == 'msg_presence' && docId == request.auth.uid && presenceOk())));
     }
     function teacherUpdate(sid, col, docId) {
@@ -629,6 +687,8 @@ service cloud.firestore {
                 && request.resource.data.get('status', '') == 'Cancelled' && request.resource.data.get('cancelledBy', '') == 'teacher'
                 && request.resource.data.get('cancelReason', '') is string && request.resource.data.get('cancelReason', '').size() > 0
                 && request.resource.data.get('cancelReason', '').size() <= 500)
+            // meeting requests addressed to this teacher: schedule / reschedule, decline, cancel, complete (contract 13.7a)
+            || (col == 'ptm_requests' && ownsExisting(staff) && (teacherPtmScheduleOk() || teacherPtmDecisionOk()))
             // reschedule / cancel own meetings (the thread, student and guardians never change)
             || (col == 'msg_meetings' && ownsExisting(staff) && ownsIncoming(staff) && meetingMatchesThread(sid, staff)
                 && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['threadId', 'studentId', 'parentUids', 'createdAt', 'createdBy']))
@@ -665,7 +725,7 @@ service cloud.firestore {
           || (col == 'classes' && docId in myClasses())
           || col == 'school'
           || (col in ['ops_periods', 'live_classes'] && resource.data.get('classId', '') in myClasses())
-          || (col in ['par_attendance', 'par_homework', 'par_results', 'student_leaves', 'ptm_bookings', 'fee_claims', 'par_hw_submissions']
+          || (col in ['par_attendance', 'par_homework', 'par_results', 'student_leaves', 'ptm_bookings', 'ptm_requests', 'fee_claims', 'par_hw_submissions']
               && resource.data.get('studentId', '') in myStudents())
           // online tests (contract 13.10): the child's copy of a published test (no answer key) and the child's answer sheet
           || (col in ['par_tests', 'par_test_submissions'] && resource.data.get('studentId', '') in myStudents())
@@ -700,6 +760,7 @@ service cloud.firestore {
           || (col == 'consents' && docId == request.auth.uid && request.resource.data.get('uid', '') == request.auth.uid)
           || (col == 'msg_presence' && docId == request.auth.uid && presenceOk())
           || (col == 'ptm_bookings' && parentBookingOk(sid, docId))
+          || (col == 'ptm_requests' && parentPtmRequestOk(sid, docId))
           || (col == 'certificates' && parentCertificateOk(sid))
           || (col == 'fee_claims' && parentClaimOk(sid))
           || (col == 'par_hw_submissions' && parentHandinOk(sid, docId))
@@ -716,6 +777,12 @@ service cloud.firestore {
               && onlyKeys(['status', 'cancelledBy', 'cancelledAt', 'updatedAt', 'updatedBy'])
               && request.resource.data.status == 'Cancelled' && request.resource.data.get('cancelledBy', '') == 'parent')
           || (col == 'ptm_bookings' && isParent(sid, resource.data.get('studentId', '')) && onlyKeys(['joinedAt', 'updatedAt', 'updatedBy']))
+          // meeting requests: cancel own child's request or meeting, record the join tap (contract 13.7a)
+          || (col == 'ptm_requests' && isParent(sid, resource.data.get('studentId', '')) && resource.data.get('status', '') in ['Requested', 'Scheduled']
+              && onlyKeys(['status', 'cancelledBy', 'cancelledAt', 'updatedAt', 'updatedBy'])
+              && request.resource.data.get('status', '') == 'Cancelled' && request.resource.data.get('cancelledBy', '') == 'parent')
+          || (col == 'ptm_requests' && isParent(sid, resource.data.get('studentId', '')) && resource.data.get('status', '') == 'Scheduled'
+              && onlyKeys(['joinedAt', 'updatedAt', 'updatedBy']))
           // certificates: note the download of an issued one
           || (col == 'certificates' && isParent(sid, resource.data.get('studentId', '')) && resource.data.get('status', '') == 'Issued'
               && parentCertificateDownloadOk())

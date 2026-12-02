@@ -147,7 +147,11 @@ class _OverviewView extends StatelessWidget {
           Text('${s.schedule.length} Sessions', style: T.small),
           SizedBox(height: 8.h),
           for (final sc in s.schedule) _PeriodCard(sc: sc, s: s, nowM: nowM),
-          SectionHeader('Pending Leave Slips', action: slips.isEmpty ? null : '${slips.length} New'),
+          SectionHeader(
+            'Pending Leave Slips',
+            action: slips.isEmpty ? 'See all' : 'See all (${slips.length})',
+            onAction: () => context.push(RoutePaths.studentLeaves),
+          ),
           if (slips.isEmpty)
             const AppCard(
               child: AppEmptyState(

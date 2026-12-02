@@ -244,7 +244,7 @@ void main() {
   });
 
   testWidgets('meetings: list, schedule validation, agenda points, create', (t) async {
-    await pump(t, RoutePaths.meetings);
+    await pump(t, RoutePaths.classMeetings);
     expect(find.text('Upcoming'), findsWidgets);
     expect(find.textContaining('AGENDA •', skipOffstage: false), findsWidgets);
     await tapV(t, find.text('Completed').last);

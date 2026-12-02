@@ -392,13 +392,13 @@ void main() {
     });
 
     testWidgets(
-      'New message: validation, recipient, topic, send opens thread',
+      'New message: validation, recipient, send opens thread',
       (t) async {
         await setUpTestApp(signedIn: true);
         await pumpApp(t, location: RoutePaths.messages);
         await t.tap(find.byKey(const Key('messages-new-chat')));
         await t.pumpAndSettle();
-        expect(find.text('TOPIC'), findsOneWidget);
+        expect(find.text('TOPIC'), findsNothing);
 
         await t.tap(find.byKey(const Key('new-message-send')));
         await t.pumpAndSettle();
@@ -425,8 +425,6 @@ void main() {
           findsOneWidget,
         );
 
-        await t.ensureVisible(find.text('PTM Request'));
-        await t.tap(find.text('PTM Request'));
         await t.enterText(
           find.byKey(const Key('new-message-subject')),
           'Progress review',

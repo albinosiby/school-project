@@ -323,7 +323,8 @@ acknowledgement, consent) or nothing.
 | leave requests | `student_leaves` | `studentId == X` |
 | messages | `msg_threads`, `msg_messages` | `parentUids array-contains uid` |
 | in-app notifications | `par_notifications` | `uid == auth.uid` |
-| meeting slots / own bookings | `ptm_slots` / `ptm_bookings` (§13.7) | `startMs >= now` / `studentId == X` |
+| meeting requests | `ptm_requests` (§13.7a) | `studentId == X` |
+| meeting slots / own bookings (old) | `ptm_slots` / `ptm_bookings` (§13.7) | `startMs >= now` / `studentId == X` |
 | certificates | `certificates` (§13.7) | `studentId == X` |
 | reported fee payments, school account | `fee_claims`, `school/school.bank` (§13.8) | `studentId == X` / get |
 
@@ -483,6 +484,42 @@ book one from the parent app (More > Parent-Teacher Meeting).
   - Admin issues (from a request or directly), rejects, and prints the certificate from the admin web (Students > Certificates).
   - Function `onCertificateWritten`: pushes the child's guardians when a certificate is issued or a request rejected
     (route `/more/certificates`).
+
+### 13.7a Meeting requests: parent asks, teacher schedules (2026-12-02)
+Replaces slot booking (13.7 `ptm_slots` / `ptm_bookings`, kept only for old records). The parent sends a request to one of
+the child's teachers; the teacher sets the date and time, and a room (in person) or a Google Meet link (online), from the
+teacher app (Meetings) or the staff portal (/me/meetings). The teacher pastes the Meet link (no Google API).
+- `ptm_requests/{id}`, id `ptr_{parentUid}_{epochMs}`.
+  - Parent create: `{id, studentId, classId, studentName, teacherId, teacher, parentUid, parentName, mode, agenda, preferred?,
+    status:"Requested", requestedAt, updatedAt, updatedBy}` and nothing else. Own child, the child's class, own uid,
+    `mode` "In-Person" | "Virtual" (what the parent prefers; the teacher may change it), `agenda` 1–1000 chars,
+    `preferred` (free text, e.g. "Weekday after 3 pm") 0–200 chars.
+  - Teacher (`teacherId` == own staffId) reads own requests and may:
+    - **schedule / reschedule** (Requested or Scheduled → `status:"Scheduled"`), changing only `status, mode, start, startMs,
+      mins, room, link, note, scheduledAt, updatedAt, updatedBy`: `start` ISO (UTC) string, `startMs` int in the future,
+      `mins` 5–120; Virtual needs `link` starting `https://meet.google.com/` (≤ 500 chars); In-Person needs `room`
+      (the place, 1–120 chars); `note` 0–500 chars (shown to the parent).
+    - **decline** (Requested → `"Declined"`): only `status, declineReason (1–500), declinedAt, updatedAt, updatedBy`.
+    - **cancel** (Scheduled → `"Cancelled"`): only `status, cancelledBy:"teacher", cancelReason (1–500), cancelledAt, updatedAt, updatedBy`.
+    - **complete** (Scheduled → `"Completed"`): only `status, minutes? (0–2000, notes shared with the parent), completedAt, updatedAt, updatedBy`.
+  - Teacher **create** (Meetings > +, no request first): id `ptr_{staffId}_{epochMs}`, a student of a class the teacher
+    teaches (`teachesClass`), `{id, studentId, classId, studentName, teacherId, teacher, parentUid:"", parentName:"", mode,
+    agenda (1–1000), status:"Scheduled", start, startMs, mins, room, link, note, requestedBy:"teacher", requestedAt,
+    scheduledAt, updatedAt, updatedBy}` with the same time / place checks as scheduling. Guardians are notified like a
+    scheduled request ("Meeting scheduled with {teacher}").
+  - Parent (guardian of `studentId`) reads `studentId == X` and may **cancel** (Requested or Scheduled → `"Cancelled"`: only
+    `status, cancelledBy:"parent", cancelledAt, updatedAt, updatedBy`) or record **joinedAt** (only `joinedAt, updatedAt, updatedBy`).
+  - Admin: everything. No deletes by parents or teachers.
+  - Statuses: "Requested" | "Scheduled" | "Declined" | "Cancelled" | "Completed". Clients show a Scheduled meeting whose
+    `startMs + mins` has passed as past.
+- Function `onPtmRequestWritten` (functions/ptmRequests.js helpers):
+  - new request → teacher: "Meeting request: {student} ({class})", body mode · preferred · agenda (route `/meetings`);
+  - Requested → Scheduled → guardians: "Meeting scheduled with {teacher}", body "{IST time} · In person · {room}" or
+    "{IST time} · Google Meet" (route `/more/ptm`);
+  - Scheduled with a new time / mode / room / link → guardians "Meeting rescheduled" (same body);
+  - Declined → guardians "Meeting request declined" ({teacher} · reason); Cancelled by the teacher → guardians
+    "Meeting cancelled by {teacher}" (time · reason); Cancelled by the parent → teacher "Meeting cancelled: {student}";
+  - Completed with `minutes` → guardians "Meeting notes from {teacher}".
 
 ### 13.8 Fee payments to the school account (2026-10-27)
 There is no payment gateway. Parents pay into the school's bank account (UPI / NEFT / IMPS / RTGS / cheque / cash deposit)

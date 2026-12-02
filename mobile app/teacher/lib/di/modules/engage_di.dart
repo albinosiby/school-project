@@ -7,6 +7,7 @@ import '../../modules/engage/bloc/exam_duties_bloc.dart';
 import '../../modules/engage/bloc/hall_seating_bloc.dart';
 import '../../modules/engage/bloc/leave_bloc.dart';
 import '../../modules/engage/bloc/live_classes_bloc.dart';
+import '../../modules/engage/bloc/meeting_requests_bloc.dart';
 import '../../modules/engage/bloc/meeting_room_bloc.dart';
 import '../../modules/engage/bloc/meetings_bloc.dart';
 import '../../modules/engage/bloc/messages_bloc.dart';
@@ -17,6 +18,8 @@ import '../../modules/engage/repositories/leave_repository_interface.dart';
 import '../../modules/engage/repositories/live_class_repository.dart';
 import '../../modules/engage/repositories/live_class_repository_interface.dart';
 import '../../modules/engage/repositories/meeting_repository.dart';
+import '../../modules/engage/repositories/meeting_request_repository.dart';
+import '../../modules/engage/repositories/meeting_request_repository_interface.dart';
 import '../../modules/engage/repositories/meeting_repository_interface.dart';
 import '../../modules/engage/repositories/message_repository.dart';
 import '../../modules/engage/repositories/message_repository_interface.dart';
@@ -34,6 +37,8 @@ void registerEngageModule(GetIt getIt) {
   getIt.registerLazySingleton<ILiveClassRepository>(() => LocalLiveClassRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<ILeaveRepository>(() => LocalLeaveRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<IMeetingRepository>(() => LocalMeetingRepository(getIt<DataStore>()));
+  // parent meeting requests (ptm_requests): demo rows locally, the Firestore mirror with BACKEND=firebase
+  getIt.registerLazySingleton<IMeetingRequestRepository>(() => LocalMeetingRequestRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<IExamDutyRepository>(() => LocalExamDutyRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<IMessageRepository>(() => LocalMessageRepository(getIt<DataStore>()));
   // chat uploads (Storage) and presence (Firestore) for the signed-in teacher; local backend keeps files on the device
@@ -50,6 +55,7 @@ void registerEngageModule(GetIt getIt) {
   getIt.registerFactory<LiveClassesBloc>(() => LiveClassesBloc(getIt<ILiveClassRepository>(), getIt<IMeetSchedulingRepository>(), getIt<IChatMediaRepository>()));
   getIt.registerFactory<LeaveBloc>(() => LeaveBloc(getIt<ILeaveRepository>(), getIt<ISchoolRepository>()));
   getIt.registerFactory<MeetingsBloc>(() => MeetingsBloc(getIt<IMeetingRepository>()));
+  getIt.registerFactory<MeetingRequestsBloc>(() => MeetingRequestsBloc(getIt<IMeetingRequestRepository>()));
   getIt.registerFactory<MeetingRoomBloc>(() => MeetingRoomBloc(getIt<IMeetingRepository>(), getIt<ISchoolRepository>()));
   getIt.registerFactory<ExamDutiesBloc>(() => ExamDutiesBloc(getIt<IExamDutyRepository>()));
   getIt.registerFactory<HallSeatingBloc>(() => HallSeatingBloc(getIt<IExamDutyRepository>()));

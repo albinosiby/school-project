@@ -17,7 +17,7 @@ import 'package:parent_app/utils/helpers/date_helper.dart';
 import 'package:parent_app/utils/services/cache_service.dart';
 import 'helpers/pump_app.dart';
 
-/// Field validation of the signed-in forms (apply leave, new message, chat, bank-transfer report, PTM booking,
+/// Field validation of the signed-in forms (apply leave, new message, chat, bank-transfer report, PTM request,
 /// certificate request, edit profile), driven on the real screens (mock backend). Every check asserts the exact
 /// message the guardian sees, the limits on both sides of each boundary, and that a valid form reaches the repository.
 
@@ -118,12 +118,18 @@ class _BankFees implements IFeeRepository {
   final MockFeeRepository _inner;
   final reports = <Map<String, Object>>[];
 
-  static const bank = BankDetails(accountName: 'Greenfield International School', accountNo: '50100123456789', ifsc: 'HDFC0001234', bank: 'HDFC Bank', branch: 'Saket', upiId: 'greenfield@hdfcbank');
+  static const bank = BankDetails(
+    accountName: 'Greenfield International School',
+    accountNo: '50100123456789',
+    ifsc: 'HDFC0001234',
+    bank: 'HDFC Bank',
+    branch: 'Saket',
+    upiId: 'greenfield@hdfcbank',
+  );
 
   @override
-  Stream<FeesData> watchFees(String childId) => _inner.watchFees(childId).map(
-    (d) => FeesData(d.invoices, receipts: d.receipts, claims: d.claims, bank: bank),
-  );
+  Stream<FeesData> watchFees(String childId) =>
+      _inner.watchFees(childId).map((d) => FeesData(d.invoices, receipts: d.receipts, claims: d.claims, bank: bank));
 
   @override
   Future<FeeReceipt> pay({required String childId, required List<String> invoiceIds, required PaymentMethod method}) =>
@@ -139,8 +145,23 @@ class _BankFees implements IFeeRepository {
     required DateTime paidOn,
     String note = '',
   }) {
-    reports.add({'invoiceId': invoiceId, 'amount': amount, 'mode': mode, 'reference': reference, 'paidOn': paidOn, 'note': note});
-    return _inner.reportPayment(childId: childId, invoiceId: invoiceId, amount: amount, mode: mode, reference: reference, paidOn: paidOn, note: note);
+    reports.add({
+      'invoiceId': invoiceId,
+      'amount': amount,
+      'mode': mode,
+      'reference': reference,
+      'paidOn': paidOn,
+      'note': note,
+    });
+    return _inner.reportPayment(
+      childId: childId,
+      invoiceId: invoiceId,
+      amount: amount,
+      mode: mode,
+      reference: reference,
+      paidOn: paidOn,
+      note: note,
+    );
   }
 
   @override
@@ -205,7 +226,10 @@ void main() {
       expect(await _pickDate(t, to, _schoolDaysFrom(monday, left + 1)), isNull);
       expect(find.text('${left + 1} Working Days'), findsOneWidget);
       await _tap(t, submit);
-      expect(await _seen(t, find.text('Only $left medical leave day${left == 1 ? '' : 's'} left this year.')), findsOneWidget);
+      expect(
+        await _seen(t, find.text('Only $left medical leave day${left == 1 ? '' : 's'} left this year.')),
+        findsOneWidget,
+      );
 
       expect(await _pickDate(t, to, _schoolDaysFrom(monday, left)), isNull);
       await _tap(t, submit);
@@ -268,7 +292,7 @@ void main() {
       expect(find.text('Add a subject'), findsOneWidget);
       expect(find.text('Write your message'), findsOneWidget);
 
-      await _type(t, subject, ' Fee ');  // 3 characters once trimmed
+      await _type(t, subject, ' Fee '); // 3 characters once trimmed
       await _type(t, body, ' 123456789 '); // 9 characters once trimmed
       await _tap(t, send);
       expect(find.text('Subject is too short'), findsOneWidget);
@@ -366,7 +390,12 @@ void main() {
       expect(find.text('Enter payment details'), findsNothing);
       expect(fees.reports.single['amount'], inv.balance);
       expect(fees.reports.single['invoiceId'], inv.id);
-      expect(find.text('${inr(inv.balance)} sent for verification. Your receipt appears here once the school office confirms it.'), findsOneWidget);
+      expect(
+        find.text(
+          '${inr(inv.balance)} sent for verification. Your receipt appears here once the school office confirms it.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('reference per mode: UPI 12 digits, cheque 6 digits, bank UTR 4-30 letters and digits', (t) async {
@@ -448,50 +477,40 @@ void main() {
     });
   });
 
-  // ---------------------------------------------------------------------------------- PTM booking
-  group('PTM booking', () {
+  // ---------------------------------------------------------------------------------- PTM request
+  group('PTM request', () {
     final agenda = _in(const Key('ptm-agenda'));
-    final confirm = find.text('Confirm Booking');
-    const tooShort = 'Describe what you want to discuss (at least 10 characters).';
+    final preferred = _in(const Key('ptm-preferred'));
+    final send = find.text('Send Request');
+    const noAgenda = 'Tell the teacher what you would like to discuss.';
 
-    testWidgets('teacher, slot and agenda: required, booked slots, 10-200 characters', (t) async {
+    testWidgets('teacher and agenda required, agenda up to 1000, preferred optional up to 200', (t) async {
       await pumpApp(t, location: RoutePaths.ptm);
-      await _tap(t, find.text('Book a Meeting'));
-      await _tap(t, confirm);
+      await _tap(t, find.text('Request a Meeting'));
+      await _tap(t, send);
       expect(find.text('Choose a teacher.'), findsOneWidget);
-      expect(find.text(tooShort), findsOneWidget);
+      expect(find.text(noAgenda), findsOneWidget);
 
       await _tap(t, find.byKey(const Key('ptm-teacher')));
       await _tap(t, find.text('Mr. Imran Khan').last);
-      await _tap(t, confirm);
+      await _tap(t, send);
       expect(find.text('Choose a teacher.'), findsNothing);
-      expect(find.text('Choose a time slot.'), findsOneWidget);
-
-      // a slot another parent booked cannot be chosen
-      await t.tap(find.text('Booked').first, warnIfMissed: false);
-      await t.pumpAndSettle();
-      expect(find.text('SUMMARY'), findsNothing);
-      final free = find.byWidgetPredicate((w) => w is Semantics && w.properties.enabled == true && w.properties.button == true && (w.properties.label ?? '').endsWith('PM'));
-      await _tap(t, free.first);
-      expect(find.text('SUMMARY'), findsOneWidget);
+      expect(find.text(noAgenda), findsOneWidget);
 
       await _type(t, agenda, '          ');
-      await _tap(t, confirm);
-      expect(find.text('Choose a time slot.'), findsNothing);
-      expect(find.text(tooShort), findsOneWidget);
-      await _type(t, agenda, '  Marks?? ');  // 8 characters once trimmed
-      await _tap(t, confirm);
-      expect(find.text(tooShort), findsOneWidget);
-      await _type(t, agenda, '123456789'); // 9
-      await _tap(t, confirm);
-      expect(find.text(tooShort), findsOneWidget);
+      await _tap(t, send);
+      expect(find.text(noAgenda), findsOneWidget);
 
-      await _type(t, agenda, _rep(201, 'p'));
-      expect(_text(t, agenda).length, 200);
+      await _type(t, agenda, _rep(1001, 'p'));
+      expect(_text(t, agenda).length, 1000);
+      await _type(t, preferred, _rep(201, 'q'));
+      expect(_text(t, preferred).length, 200);
+      await _type(t, preferred, '');
 
-      await _type(t, agenda, 'Fee review'); // exactly 10
-      await _tap(t, confirm);
-      expect(find.textContaining('Meeting booked with Mr. Imran Khan'), findsOneWidget);
+      await _type(t, agenda, 'M'); // one character is enough
+      await _tap(t, send);
+      expect(find.text(noAgenda), findsNothing);
+      expect(find.text('Request sent to Mr. Imran Khan'), findsOneWidget);
     });
   });
 

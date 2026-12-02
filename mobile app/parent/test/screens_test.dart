@@ -7,7 +7,6 @@ import 'package:parent_app/design_system/design_system.dart';
 import 'package:parent_app/di/demo_data.dart';
 import 'package:parent_app/di/injection.dart';
 import 'package:parent_app/modules/academics/screens/academics_screen.dart';
-import 'package:parent_app/modules/behaviour/screens/behaviour_screen.dart';
 import 'package:parent_app/modules/fees/screens/fees_screen.dart';
 import 'package:parent_app/modules/home/screens/home_screen.dart';
 import 'package:parent_app/modules/homework/models/homework_models.dart';
@@ -103,7 +102,6 @@ void main() {
       // in the order the hub lists them (the list only scrolls down)
       ('Student Profile', StudentProfileScreen),
       ('Certificates', CertificatesScreen),
-      ('Behaviour', BehaviourScreen),
       ('Teachers', TeachersScreen),
       ('Track Live', TrackLiveScreen),
       ('Live Classes', LiveClassesScreen),

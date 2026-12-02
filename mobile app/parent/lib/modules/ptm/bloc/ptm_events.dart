@@ -1,8 +1,7 @@
 import 'package:equatable/equatable.dart';
 import '../models/ptm_models.dart';
 
-export '../../../core/bloc/child_data_bloc.dart'
-    show ChildDataEvent, LoadChildData, RefreshChildData;
+export '../../../core/bloc/child_data_bloc.dart' show ChildDataEvent, LoadChildData, RefreshChildData;
 
 /// Writes on meetings (handled by [PtmActionBloc]).
 sealed class PtmActionEvent extends Equatable {
@@ -12,44 +11,32 @@ sealed class PtmActionEvent extends Equatable {
   List<Object?> get props => [childId];
 }
 
-class BookPtm extends PtmActionEvent {
-  const BookPtm({
+/// Ask a teacher for a meeting; the teacher sets the time.
+class RequestPtm extends PtmActionEvent {
+  const RequestPtm({
     required String childId,
     this.teacherId,
-    this.slotId,
     this.mode = MeetingMode.inPerson,
     this.agenda = '',
+    this.preferred = '',
   }) : super(childId);
-  final String? teacherId, slotId;
+  final String? teacherId;
   final MeetingMode mode;
-  final String agenda;
+  final String agenda, preferred;
   @override
-  List<Object?> get props => [childId, teacherId, slotId, mode, agenda];
+  List<Object?> get props => [childId, teacherId, mode, agenda, preferred];
 }
 
-class ReschedulePtm extends PtmActionEvent {
-  const ReschedulePtm({
-    required String childId,
-    required this.meetingId,
-    this.slotId,
-  }) : super(childId);
-  final String meetingId;
-  final String? slotId;
-  @override
-  List<Object?> get props => [childId, meetingId, slotId];
-}
-
+/// Cancel a request or a scheduled meeting.
 class CancelPtm extends PtmActionEvent {
-  const CancelPtm({required String childId, required this.meetingId})
-    : super(childId);
+  const CancelPtm({required String childId, required this.meetingId}) : super(childId);
   final String meetingId;
   @override
   List<Object?> get props => [childId, meetingId];
 }
 
 class JoinPtm extends PtmActionEvent {
-  const JoinPtm({required String childId, required this.meetingId})
-    : super(childId);
+  const JoinPtm({required String childId, required this.meetingId}) : super(childId);
   final String meetingId;
   @override
   List<Object?> get props => [childId, meetingId];

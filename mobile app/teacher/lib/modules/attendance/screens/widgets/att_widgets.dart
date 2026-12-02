@@ -195,16 +195,20 @@ Future<String?> askReason(
   required String hint,
   required String action,
   bool required = true,
+  int? maxLength,
 }) => showAppSheet<String>(
   context,
   title: title,
-  builder: (ctx) => _ReasonForm(hint: hint, action: action, required: required),
+  builder: (ctx) => _ReasonForm(hint: hint, action: action, required: required, maxLength: maxLength),
 );
 
 class _ReasonForm extends StatefulWidget {
-  const _ReasonForm({required this.hint, required this.action, required this.required});
+  const _ReasonForm({required this.hint, required this.action, required this.required, this.maxLength});
   final String hint, action;
   final bool required;
+
+  /// Longest note allowed (a counter shows); null = no limit.
+  final int? maxLength;
   @override
   State<_ReasonForm> createState() => _ReasonFormState();
 }
@@ -224,6 +228,7 @@ class _ReasonFormState extends State<_ReasonForm> {
       TextField(
         controller: c,
         maxLines: 3,
+        maxLength: widget.maxLength,
         decoration: InputDecoration(hintText: widget.hint, errorText: err),
         onChanged: (_) => setState(() => err = null),
       ),

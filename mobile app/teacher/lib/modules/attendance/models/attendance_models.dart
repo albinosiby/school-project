@@ -340,13 +340,48 @@ class LeaveSlip extends Equatable {
     this.status = 'Pending',
     this.decisionNote,
     this.decidedAt,
+    this.classId = '',
+    this.name = '',
+    this.roll = 0,
+    this.cat = '',
+    this.appliedOn = '',
+    this.attachment = const {},
   });
   final String id, studentId, type, from, to, reason, parent, note, status;
   final List<SlipFile> files;
   final String? decisionNote, decidedAt;
+
+  /// From the shared `student_leaves` doc (empty / 0 in older local rows): the class, the student's name and roll,
+  /// the category (leave / medical / duty) and when the parent applied.
+  final String classId, name, cat, appliedOn;
+  final int roll;
+
+  /// The parent's upload `{name, url, path, type, size}` (empty when none).
+  final Map<String, dynamic> attachment;
+
   bool get decided => status == 'Approved' || status == 'Rejected';
   bool covers(String date) => from.compareTo(date) <= 0 && to.compareTo(date) >= 0;
+
+  /// Calendar days from [from] to [to], inclusive (1 when the dates are missing).
+  int get days {
+    final f = DateTime.tryParse(from), t = DateTime.tryParse(to.isEmpty ? from : to);
+    return f == null || t == null ? 1 : t.difference(f).inDays.abs() + 1;
+  }
+
+  static Map<String, dynamic> _attachmentOf(Map<String, dynamic> j) {
+    final a = j['attachment'] ?? (j['attachments'] is List && (j['attachments'] as List).isNotEmpty ? (j['attachments'] as List).first : null);
+    if (a is Map) return Map<String, dynamic>.from(a);
+    final name = '${a ?? j['attachmentName'] ?? ''}';
+    return name.isEmpty ? const {} : {'name': name};
+  }
+
   factory LeaveSlip.fromJson(Map<String, dynamic> j) => LeaveSlip(
+    classId: '${j['classId'] ?? ''}',
+    name: '${j['name'] ?? ''}',
+    roll: (j['roll'] as num?)?.toInt() ?? int.tryParse('${j['roll'] ?? ''}') ?? 0,
+    cat: '${j['cat'] ?? ''}',
+    appliedOn: '${j['appliedOn'] ?? j['createdAt'] ?? ''}',
+    attachment: _attachmentOf(j),
     id: j['id'] as String,
     studentId: j['studentId'] as String? ?? '',
     type: j['type'] as String? ?? '',
@@ -373,9 +408,18 @@ class LeaveSlip extends Equatable {
     'status': status,
     'decisionNote': ?decisionNote,
     'decidedAt': ?decidedAt,
+    if (classId.isNotEmpty) 'classId': classId,
+    if (name.isNotEmpty) 'name': name,
+    if (roll != 0) 'roll': roll,
+    if (cat.isNotEmpty) 'cat': cat,
+    if (appliedOn.isNotEmpty) 'appliedOn': appliedOn,
+    if (attachment.isNotEmpty) 'attachment': attachment,
   };
   @override
-  List<Object?> get props => [id, studentId, type, from, to, reason, parent, note, files, status, decisionNote, decidedAt];
+  List<Object?> get props => [
+    id, studentId, type, from, to, reason, parent, note, files, status, decisionNote, decidedAt, //
+    classId, name, roll, cat, appliedOn, attachment,
+  ];
 }
 
 /// Medical slip uploaded by a parent. status: Pending | Approved | Rejected.

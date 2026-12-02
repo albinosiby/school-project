@@ -94,6 +94,7 @@ describe("Booking actions", () => {
   it("cancel by the school needs a reason and records cancelledBy school", async () => {
     seed({ ptm_bookings: [booking("pts_stf_025_202611101500", at(10, 15))] });
     const { user } = renderUI(<MeetingsPanel students={students} />);
+    await user.click(screen.getByRole("tab", { name: /Booked/ }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     const d = dialog("Cancel meeting");
     await user.type(field("Note to the parent", d), "ill");
@@ -133,6 +134,7 @@ describe("Booking actions", () => {
   it("Meet link of a virtual booking: invalid refused, valid saved, also once the meeting has started", async () => {
     seed({ ptm_bookings: [booking("b1", at(3, 9, 55), { mode: "Virtual", room: "" })] }); // started 5 min ago, ends 10:10
     const { user } = renderUI(<MeetingsPanel students={students} />);
+    await user.click(screen.getByRole("tab", { name: /Booked/ }));
     await user.click(screen.getByRole("button", { name: "Add link" }));
     const d = dialog("Google Meet link");
     await user.type(field("Link", d), "http://meet.google.com/x");
@@ -152,5 +154,34 @@ describe("Booking actions", () => {
     await user.click(screen.getByRole("button", { name: "Withdraw" }));
     expect(rowsOf("ptm_slots")).toHaveLength(0);
     expect(writes[0]).toMatchObject({ op: "delete", coll: "ptm_slots", id: "s1" });
+  });
+});
+
+describe("Meeting requests (ptm_requests)", () => {
+  it("lists parents' requests read-only with status, teacher and time, newest first, filterable by teacher", async () => {
+    seed({ staff: [anita, { id: "stf_031", name: "Mr. Iyer" }], ptm_requests: [
+      { id: "ptr_uid_p1_1", studentId: "stu_101", classId: "cls_10B", studentName: "Aarav Sharma", teacherId: "stf_025", teacher: "Mrs. Anita Sharma", parentName: "Mr. Rahul Sharma",
+        mode: "Virtual", agenda: "Maths progress", preferred: "After 3 pm", status: "Requested", requestedAt: "2026-11-02T10:00:00Z" },
+      { id: "ptr_uid_p1_2", studentId: "stu_101", classId: "cls_10B", studentName: "Aarav Sharma", teacherId: "stf_031", teacher: "Mr. Iyer", mode: "In-Person", agenda: "Sports",
+        status: "Scheduled", startMs: at(5, 15), mins: 20, room: "Room 12", requestedAt: "2026-11-01T10:00:00Z" },
+      { id: "ptr_uid_p1_0", studentId: "stu_101", studentName: "Aarav Sharma", teacherId: "stf_031", teacher: "Mr. Iyer", mode: "In-Person", agenda: "Fees",
+        status: "Declined", declineReason: "Please ask the office", requestedAt: "2026-10-20T10:00:00Z" },
+    ] });
+    const { user } = renderUI(<MeetingsPanel students={students} />);
+    expect(screen.getByRole("tab", { name: /Requests/ })).toHaveAttribute("aria-selected", "true");
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("Aarav Sharma");
+    expect(rows[0]).toHaveTextContent("GIS-9200");
+    expect(rows[0]).toHaveTextContent("Prefers online · After 3 pm");
+    expect(rows[0]).toHaveTextContent("Requested");
+    expect(rows[1]).toHaveTextContent("Mr. Iyer");
+    expect(rows[1]).toHaveTextContent("20 min · Room 12");
+    expect(rows[1]).toHaveTextContent("Scheduled");
+    expect(rows[2]).toHaveTextContent("DeclinedPlease ask the office");
+    expect(within(rows[0]!).queryByRole("button")).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Teacher" }), "stf_031");
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(2);
+    expect(writes).toHaveLength(0);
   });
 });

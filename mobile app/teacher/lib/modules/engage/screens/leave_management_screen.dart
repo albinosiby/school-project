@@ -34,7 +34,7 @@ Tone _statusTone(String st) => switch (st) {
 };
 
 /// The teacher's own leaves (Figma 1153:5292): balances, upcoming leave with handover, history.
-/// Student leave requests are reviewed in Attendance (leave and medical slips), not here.
+/// Parents' leave requests for students are reviewed on Student leave requests (RoutePaths.studentLeaves), linked here.
 class LeaveManagementScreen extends StatelessWidget {
   const LeaveManagementScreen({super.key});
   @override
@@ -61,6 +61,8 @@ class _LeaveView extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(S.page, 14.h, S.page, 24.h),
               children: [
                 _BalanceCard(st: st, pending: pending),
+                SizedBox(height: 12.h),
+                _StudentLeavesLink(pending: st.studentLeaves.where((l) => l.status == StudentLeaveStatus.pending).length),
                 _Heading('Upcoming leave', trailing: upcoming.isEmpty ? null : '${upcoming.length}'),
                 if (upcoming.isEmpty)
                   const AppCard(child: AppEmptyState('No upcoming leave', hint: 'Leave you apply for shows up here with its status.', icon: Icons.event_available_outlined)),
@@ -372,4 +374,27 @@ class _HistoryRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shortcut to the parents' leave requests for students (their own page).
+class _StudentLeavesLink extends StatelessWidget {
+  const _StudentLeavesLink({required this.pending});
+  final int pending;
+  @override
+  Widget build(BuildContext context) => AppCard(
+        padding: EdgeInsets.all(14.r),
+        onTap: () => context.push(RoutePaths.studentLeaves),
+        child: Row(children: [
+          const IconTile(Icons.how_to_reg_outlined, tone: Tone.warning, size: 40),
+          SizedBox(width: 12.w),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Student leave requests', style: T.bodyStrong),
+              Text('Leave parents apply for', style: T.small),
+            ]),
+          ),
+          if (pending > 0) ...[Pill('$pending pending', tone: Tone.warning), SizedBox(width: 4.w)],
+          Icon(Icons.chevron_right_rounded, color: C.muted, size: 22.r),
+        ]),
+      );
 }

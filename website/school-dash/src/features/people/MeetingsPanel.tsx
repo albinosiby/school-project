@@ -7,15 +7,20 @@ import { useCollection } from "@/lib/useCollection";
 import { useNow } from "@/lib/useNow";
 import { buildSlots, validMeetLink, type SlotDoc, type SlotForm } from "./studentLogic";
 
-/** Parent-teacher meetings (data contract 13.7): the office publishes slots per teacher, parents book them in the parent app. */
+/** Parent-teacher meetings. Requests (data contract 13.7a): parents ask a teacher, the teacher schedules it; the office sees them
+ *  read-only. Slots and bookings (13.7): the office publishes slots per teacher, parents booked them (kept for history). */
 type Slot = { id: string; teacherId: string; teacher: string; start: string; startMs: number; mins: number; modes: string[]; room?: string; link?: string; booked?: boolean };
 type Booking = { id: string; slotId: string; teacherId: string; teacher: string; studentId: string; classId: string; studentName: string; parentName?: string;
   mode: string; agenda?: string; start: string; startMs: number; mins: number; room?: string; link?: string; status: "Scheduled" | "Cancelled" | "Attended" | "Missed" | string;
   cancelledBy?: string; cancelReason?: string; minutes?: string; joinedAt?: string };
+type Request = { id: string; studentId: string; classId?: string; studentName?: string; teacherId: string; teacher?: string; parentName?: string; mode?: string;
+  agenda?: string; preferred?: string; status?: string; requestedAt?: string; start?: string; startMs?: number; mins?: number; room?: string; link?: string;
+  note?: string; declineReason?: string; cancelledBy?: string; cancelReason?: string; minutes?: string };
 type Stf = { id: string; name: string; status?: string; department?: string };
 type Stu = { id: string; name: string; grn: string };
 
 const tone = { Scheduled: "info", Attended: "success", Missed: "warning", Cancelled: "danger" } as const;
+const requestTone = { Requested: "warning", Scheduled: "info", Completed: "success", Declined: "danger", Cancelled: "danger" } as const;
 const when = (ms: number) => new Date(ms).toLocaleString("en-IN", { weekday: "short", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
 const cls = (id?: string) => (id ?? "").replace(/^cls_(\d+)(\w)$/, "$1-$2");
 /** tolerant read: rows written elsewhere may miss modes / names / mins */
@@ -26,8 +31,9 @@ export function MeetingsPanel({ students }: { students: Stu[] }) {
   const toast = useToast();
   const slots = useCollection<Slot>("ptm_slots");
   const bookings = useCollection<Booking>("ptm_bookings");
+  const requests = useCollection<Request>("ptm_requests");
   const staff = useCollection<Stf>("staff").rows;
-  const [tab, setTab] = useState("upcoming");
+  const [tab, setTab] = useState("requests");
   const [teacher, setTeacher] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
@@ -42,7 +48,11 @@ export function MeetingsPanel({ students }: { students: Stu[] }) {
   const upcoming = mine(bookingRows).filter((b) => b.status === "Scheduled" && b.startMs + b.mins * 6e4 > now).sort((a, b) => a.startMs - b.startMs);
   const past = mine(bookingRows).filter((b) => !(b.status === "Scheduled" && b.startMs + b.mins * 6e4 > now)).sort((a, b) => b.startMs - a.startMs);
   const open = mine(slotRows).filter((s) => !s.booked && s.startMs > now).sort((a, b) => a.startMs - b.startMs);
-  const teachers = useMemo(() => [...new Map([...slotRows, ...bookingRows].map((r) => [r.teacherId, r.teacher])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [slotRows, bookingRows]);
+  const requestRows = useMemo(() => requests.rows.map((r) => ({ ...r, teacher: r.teacher ?? "", studentName: r.studentName ?? "", startMs: Number(r.startMs) || Date.parse(r.start ?? "") || 0 }))
+    .sort((a, b) => (Date.parse(b.requestedAt ?? "") || b.startMs) - (Date.parse(a.requestedAt ?? "") || a.startMs)), [requests.rows]);
+  const teachers = useMemo(() => [...new Map([...slotRows, ...bookingRows, ...requestRows].map((r) => [r.teacherId, r.teacher || staff.find((s) => s.id === r.teacherId)?.name || r.teacherId])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1])), [slotRows, bookingRows, requestRows, staff]);
+  const shownRequests = mine(requestRows);
 
   async function setStatus(b: Booking, status: Booking["status"]) {
     setBusy(b.id);
@@ -70,6 +80,19 @@ export function MeetingsPanel({ students }: { students: Stu[] }) {
       {b.status === "Scheduled" && <><Button size="sm" variant="outline" disabled={busy === b.id} onClick={() => setStatus(b, "Attended")}>Attended</Button>
         <Button size="sm" variant="ghost" disabled={busy === b.id} onClick={() => setStatus(b, "Missed")}>Missed</Button></>}
       <Button size="sm" variant="ghost" onClick={() => setNotes({ b, kind: "notes" })}>{b.minutes ? "Edit notes" : "Add notes"}</Button></div> }];
+  const requestCols: Column<Request & { teacher: string; studentName: string; startMs: number }>[] = [
+    { key: "student", header: "Student", sortValue: (r) => r.studentName, render: (r) => <div className="flex items-center gap-3"><Avatar name={r.studentName || "?"} />
+      <div><div className="font-semibold">{r.studentName}</div><div className="t-caption text-outline">{cls(r.classId)} · <span className="font-mono">{grn(r.studentId)}</span>{r.parentName ? ` · ${r.parentName}` : ""}</div></div></div> },
+    { key: "teacher", header: "Teacher", sortValue: (r) => r.teacher, render: (r) => r.teacher || "—" },
+    { key: "when", header: "Meeting", sortValue: (r) => r.startMs, render: (r) => r.startMs && r.status !== "Requested" ? <div><div className="font-medium">{when(r.startMs)}</div>
+      <div className="t-caption text-outline">{r.mins ?? 20} min · {r.mode === "Virtual" ? "Google Meet" : r.room || "In person"}</div></div>
+      : <div className="t-caption text-outline">Prefers {r.mode === "Virtual" ? "online" : "in person"}{r.preferred ? ` · ${r.preferred}` : ""}</div> },
+    { key: "agenda", header: "Agenda", render: (r) => <span className="block max-w-[240px] text-sm text-on-surface-variant">{r.agenda || "—"}</span> },
+    { key: "status", header: "Status", sortValue: (r) => r.status ?? "", render: (r) => <div><Badge tone={requestTone[r.status as keyof typeof requestTone] ?? "neutral"}>{r.status === "Completed" ? "Done" : r.status || "Requested"}</Badge>
+      {r.status === "Declined" && r.declineReason && <div className="t-caption mt-0.5 max-w-[240px] text-outline">{r.declineReason}</div>}
+      {r.status === "Cancelled" && <div className="t-caption mt-0.5 max-w-[240px] text-outline">by {r.cancelledBy ?? "school"}{r.cancelReason ? ` · ${r.cancelReason}` : ""}</div>}
+      {r.minutes && <div className="t-caption mt-0.5 max-w-[260px] text-outline">Notes: {r.minutes}</div>}</div> },
+  ];
   const slotCols: Column<Slot>[] = [
     { key: "when", header: "Slot", sortValue: (s) => s.startMs, render: (s) => <div><div className="font-medium">{when(s.startMs)}</div><div className="t-caption text-outline">{s.mins} min</div></div> },
     { key: "teacher", header: "Teacher", sortValue: (s) => s.teacher, render: (s) => s.teacher },
@@ -80,12 +103,15 @@ export function MeetingsPanel({ students }: { students: Stu[] }) {
   return (
     <Card className="pt-4">
       <div className="mb-3 flex flex-wrap items-center gap-3 px-5">
-        <Tabs value={tab} onChange={setTab} items={[{ id: "upcoming", label: "Booked", count: upcoming.length }, { id: "open", label: "Open slots", count: open.length }, { id: "past", label: "Past & cancelled", count: past.length }]} />
+        <Tabs value={tab} onChange={setTab} items={[{ id: "requests", label: "Requests", count: shownRequests.length }, { id: "upcoming", label: "Booked", count: upcoming.length }, { id: "open", label: "Open slots", count: open.length }, { id: "past", label: "Past & cancelled", count: past.length }]} />
         <Select aria-label="Teacher" value={teacher} onChange={(e) => setTeacher(e.target.value)} className="w-full sm:w-44"><option value="">All teachers</option>{teachers.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Select>
         <Button className="ml-auto" onClick={() => setPublishing(true)}><Plus size={16} />Publish slots</Button>
       </div>
-      <p className="t-caption mb-3 px-5 text-outline">Parents book these slots in the parent app (More &gt; Parent-Teacher Meeting). The teacher is notified of each booking.</p>
-      {!slots.ready || !bookings.ready ? <LoadingSkeleton variant="table" label="Loading meetings…" className="px-5 pb-5 text-on-surface-variant" />
+      <p className="t-caption mb-3 px-5 text-outline">{tab === "requests" ? "Parents ask a teacher for a meeting in the parent app; the teacher sets the time and a room or Google Meet link."
+        : "Parents booked these slots in the parent app (More > Parent-Teacher Meeting). The teacher is notified of each booking."}</p>
+      {tab === "requests" ? (!requests.ready ? <LoadingSkeleton variant="table" label="Loading meeting requests…" className="px-5 pb-5 text-on-surface-variant" />
+        : <DataTable rows={shownRequests} columns={requestCols} pageSize={10} empty={<EmptyState title="No meeting requests" hint="Meetings parents ask teachers for show up here." />} />)
+        : !slots.ready || !bookings.ready ? <LoadingSkeleton variant="table" label="Loading meetings…" className="px-5 pb-5 text-on-surface-variant" />
         : tab === "open" ? <DataTable rows={open} columns={slotCols} pageSize={10} empty={<EmptyState title="No open slots" hint="Publish slots so parents can book a meeting." />} />
         : <DataTable rows={tab === "past" ? past : upcoming} columns={tab === "past" ? pastCols : upcomingCols} pageSize={10}
             empty={<EmptyState title={tab === "past" ? "No past meetings" : "No meetings booked"} hint="Meetings booked by parents show up here." />} />}

@@ -31,9 +31,7 @@ class MoreLink {
 const moreStudentLinks = [
   MoreLink(Icons.badge_outlined, 'Student Profile', 'Identity & records', RoutePaths.studentProfile),
   MoreLink(Icons.workspace_premium_outlined, 'Certificates', 'Awards & bonafide', RoutePaths.certificates, tone: Tone.warning),
-  MoreLink(Icons.emoji_events_outlined, 'Behaviour', 'Merits & notes', RoutePaths.behaviour, tone: Tone.danger),
   MoreLink(Icons.co_present_outlined, 'Teachers', 'Faculty list', RoutePaths.teachers, tone: Tone.success),
-  MoreLink(Icons.upload_file_outlined, 'Documents', 'Requested by teachers', RoutePaths.documents, tone: Tone.warning),
   MoreLink(Icons.directions_bus_outlined, 'Track Live', 'School bus', RoutePaths.trackLive, tone: Tone.purple),
 ];
 
@@ -117,9 +115,7 @@ class _MoreBody extends StatelessWidget {
 
     // live status pill per route
     final live = s?.nextLiveClass;
-    final docs = s?.docRequests ?? const [];
     final badges = <String, (String, Tone)?>{
-      RoutePaths.documents: pill(docs.length, 'to upload', docs.any((d) => d.urgent) ? Tone.danger : Tone.warning),
       RoutePaths.tests: pill(s?.liveTests?.length, 'live', Tone.purple),
       if (live != null)
         RoutePaths.liveClasses: live.statusAt(now) == LiveStatus.live

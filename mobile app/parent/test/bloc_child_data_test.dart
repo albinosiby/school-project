@@ -227,7 +227,12 @@ class _Homework implements IHomeworkRepository {
   @override
   Stream<List<Homework>> watchHomework(String childId) => f(childId);
   @override
-  Future<void> submit({required String childId, required String homeworkId, required List<PickedHandin> files, String note = ''}) async {}
+  Future<void> submit({
+    required String childId,
+    required String homeworkId,
+    required List<PickedHandin> files,
+    String note = '',
+  }) async {}
 }
 
 class _Marks implements IMarksRepository {
@@ -295,7 +300,7 @@ class _Ptm implements IPtmRepository {
   _Ptm(this.f);
   final Feed<PtmData> f;
   @override
-  Stream<PtmData> watchPtm(String childId) => f(childId);
+  Stream<PtmData> watchMeetings(String childId) => f(childId);
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
@@ -383,11 +388,7 @@ void main() {
     (f) => FeesBloc(_Fees(f)),
     () async => (await getIt<IFeeRepository>().watchFees(DemoData.aarav.id).first, const FeesData([])),
   );
-  childDataSuite<HomeSummary>(
-    'HomeBloc',
-    (f) => HomeBloc(_Home(f)),
-    () => _both(getIt<IHomeRepository>().watchToday),
-  );
+  childDataSuite<HomeSummary>('HomeBloc', (f) => HomeBloc(_Home(f)), () => _both(getIt<IHomeRepository>().watchToday));
   childDataSuite<List<LiveClass>>(
     'LiveClassesBloc',
     (f) => LiveClassesBloc(_Live(f)),
@@ -418,11 +419,7 @@ void main() {
     (f) => MessagesBloc(_Messages(overview: f)),
     () => _both(getIt<IMessageRepository>().watchOverview),
   );
-  childDataSuite<int>(
-    'UnreadCountBloc',
-    (f) => UnreadCountBloc(_Messages(unread: f)),
-    () async => (1, 3),
-  );
+  childDataSuite<int>('UnreadCountBloc', (f) => UnreadCountBloc(_Messages(unread: f)), () async => (1, 3));
   childDataSuite<StudentProfile>(
     'StudentProfileBloc',
     (f) => StudentProfileBloc(_Student(profile: f)),
@@ -442,8 +439,8 @@ void main() {
     'PtmBloc',
     (f) => PtmBloc(_Ptm(f)),
     () async => (
-      await getIt<IPtmRepository>().watchPtm(DemoData.aarav.id).first,
-      const PtmData(meetings: [], teachers: [], slots: []),
+      await getIt<IPtmRepository>().watchMeetings(DemoData.aarav.id).first,
+      const PtmData(meetings: [], teachers: []),
     ),
   );
 
@@ -474,21 +471,24 @@ void main() {
       await bloc.close();
     });
 
-    test('BehaviourBloc: acknowledge is for the loaded child, with the note; ignored before a child is loaded', () async {
-      final repo = _Behaviour(Feed<BehaviourReport>());
-      final bloc = BehaviourBloc(repo)..add(const AcknowledgeConduct('e1'));
-      await _tick();
-      expect(repo.acks, isEmpty);
-      bloc
-        ..add(const LoadChildData(_c1))
-        ..add(const AcknowledgeConduct('e2', note: 'Will talk to him'));
-      await _tick();
-      expect(repo.acks, [(_c1, 'e2', 'Will talk to him')]);
-      bloc.add(const AcknowledgeConduct('e3'));
-      await _tick();
-      expect(repo.acks.last, (_c1, 'e3', null));
-      await bloc.close();
-    });
+    test(
+      'BehaviourBloc: acknowledge is for the loaded child, with the note; ignored before a child is loaded',
+      () async {
+        final repo = _Behaviour(Feed<BehaviourReport>());
+        final bloc = BehaviourBloc(repo)..add(const AcknowledgeConduct('e1'));
+        await _tick();
+        expect(repo.acks, isEmpty);
+        bloc
+          ..add(const LoadChildData(_c1))
+          ..add(const AcknowledgeConduct('e2', note: 'Will talk to him'));
+        await _tick();
+        expect(repo.acks, [(_c1, 'e2', 'Will talk to him')]);
+        bloc.add(const AcknowledgeConduct('e3'));
+        await _tick();
+        expect(repo.acks.last, (_c1, 'e3', null));
+        await bloc.close();
+      },
+    );
 
     test('MessagesBloc: pin, read, read all (for the loaded child) and delete draft reach the repository', () async {
       final repo = _Messages(overview: Feed<MessagesOverview>());

@@ -65,7 +65,7 @@ class RoutePaths {
   static const ptm = '/more/ptm';
   static const teachers = '/more/teachers';
 
-  /// PTM screen with the booking sheet opened for [teacherId] (Teachers list -> "Book PTM").
+  /// PTM screen with the request sheet opened for [teacherId] (Teachers list -> "Request PTM").
   static String ptmWith(String teacherId) => '$ptm?teacher=$teacherId';
 
   /// Auth guard targets: signed-out users land on sign-in; a guardian who has just signed in goes to Select Student Profile.

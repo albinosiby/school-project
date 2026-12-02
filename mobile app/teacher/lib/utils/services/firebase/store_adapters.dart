@@ -1545,12 +1545,15 @@ class StudentLeavesAdapter extends StoreAdapter {
   List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
     final status = '${row['status']}';
     final cap = status.isEmpty ? 'Pending' : status[0].toUpperCase() + status.substring(1);
-    // Leave Management keeps the decision note in `note`; the attendance slips view writes `decisionNote` itself
-    final note = '${(_lm ? row['note'] ?? row['decisionNote'] : row['decisionNote'] ?? row['note']) ?? ''}';
+    // Leave Management keeps the decision note in `note`; the attendance slips view writes `decisionNote` itself, and
+    // its `note` is the parent's own text, which must never come back as the teacher's decision note
+    final note = '${(_lm ? row['note'] ?? row['decisionNote'] : row['decisionNote']) ?? ''}';
     final now = ctx.now.toIso8601String();
     final id = '${row['id']}';
     // teachers only decide requests (parents create them); the rules allow no teacher-created student_leaves
-    if (_byId(remote, 'student_leaves', id) == null) return const [];
+    final doc = _byId(remote, 'student_leaves', id);
+    if (doc == null) return const [];
+    checkStudentLeaveDecision(ctx, remote, doc, note);
     // "Clarify" (ask the parent) is not a shared status (rules: Pending / Approved / Rejected): the request stays
     // Pending with the question as the decision note; the teacher's own "asked to clarify" flag is private
     final clarify = cap == 'Clarify';
@@ -1570,6 +1573,15 @@ class StudentLeavesAdapter extends StoreAdapter {
       if (clarify || over?['status'] == 'Clarify') RemoteWrite(slipState, id, stamp(ctx, {'status': clarify ? 'Clarify' : remoteStatus})),
     ];
   }
+}
+
+/// The rules let only the class teacher of the request's class decide it, with a note of at most 2000 characters:
+/// refuse anything else here so nothing is sent that the server would reject.
+void checkStudentLeaveDecision(AdapterContext ctx, Remote remote, Rec doc, String note) {
+  if (!classTeacherIds(ctx, remote).contains('${doc['classId'] ?? ''}')) {
+    throw StateError('Only the class teacher of ${classLabelOf('${doc['classId'] ?? ''}')} can decide this leave request');
+  }
+  if (note.length > 2000) throw StateError('Keep the note under 2000 characters');
 }
 
 /// A parent's medical leave request (`student_leaves` with `cat: "medical"` or a "Medical Leave" type, §13.3).
@@ -1635,7 +1647,9 @@ class MedicalSlipsAdapter extends StoreAdapter {
 
   @override
   List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
-    if (_byId(remote, 'student_leaves', '${row['id']}') == null) return const [];
+    final doc = _byId(remote, 'student_leaves', '${row['id']}');
+    if (doc == null) return const [];
+    checkStudentLeaveDecision(ctx, remote, doc, '${row['reason'] ?? ''}');
     final status = '${row['status']}';
     final decided = status == 'Approved' || status == 'Rejected';
     final now = ctx.now.toIso8601String();
@@ -2255,6 +2269,100 @@ class MeetingsAdapter extends StoreAdapter {
   }
 }
 
+/// `ptm_requests` (contract §13.7a): meeting requests parents address to this teacher (`teacherId == staffId`).
+/// Parents create them; the teacher only moves one along, and the rules (`affectedKeys().hasOnly`) allow exactly these
+/// keys per step, so every write carries just those keys, taken from the updated local row:
+/// - schedule / reschedule (Requested or Scheduled -> Scheduled): [scheduleKeys];
+/// - decline (Requested -> Declined): [declineKeys]; cancel (Scheduled -> Cancelled): [cancelKeys];
+/// - complete (Scheduled -> Completed): [completeKeys] (`minutes` only when there are notes).
+/// Any other change is refused (StateError), so nothing is sent that the server would reject.
+class PtmRequestsAdapter extends StoreAdapter {
+  const PtmRequestsAdapter() : super(remoteName);
+  static const remoteName = 'ptm_requests';
+
+  static const scheduleKeys = [
+    'status', 'mode', 'start', 'startMs', 'mins', 'room', 'link', 'note', 'scheduledAt', 'updatedAt', 'updatedBy', //
+  ];
+  static const declineKeys = ['status', 'declineReason', 'declinedAt', 'updatedAt', 'updatedBy'];
+  static const cancelKeys = ['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'updatedAt', 'updatedBy'];
+  static const completeKeys = ['status', 'minutes', 'completedAt', 'updatedAt', 'updatedBy'];
+
+  @override
+  Set<String> get sources => {remoteName};
+
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
+    RemoteQuery(remoteName, eq: {'teacherId': ctx.staffId}),
+  ];
+
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) => [
+    for (final d in _docs(remote, remoteName))
+      if (d['teacherId'] == ctx.staffId) {...d},
+  ];
+
+  @override
+  List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
+    final id = '${row['id']}';
+    final existing = _byId(remote, remoteName, id);
+    if (existing == null) return row['requestedBy'] == 'teacher' ? _create(ctx, remote, id, row) : const [];
+    if (existing['teacherId'] != ctx.staffId) throw StateError('This meeting request is addressed to another teacher');
+    final from = '${existing['status'] ?? 'Requested'}', to = '${row['status'] ?? ''}';
+    final keys = switch ((from, to)) {
+      ('Requested' || 'Scheduled', 'Scheduled') => scheduleKeys,
+      ('Requested', 'Declined') => declineKeys,
+      ('Scheduled', 'Cancelled') => cancelKeys,
+      ('Scheduled', 'Completed') => completeKeys,
+      _ => throw StateError('A $from meeting request cannot become $to'),
+    };
+    final data = <String, dynamic>{
+      for (final k in keys)
+        if (k != 'updatedAt' && k != 'updatedBy' && row.containsKey(k)) k: row[k],
+      if (keys == cancelKeys) 'cancelledBy': 'teacher',
+      'updatedAt': ctx.now.toIso8601String(),
+      'updatedBy': ctx.authUid,
+    };
+    if (keys == completeKeys && '${data['minutes'] ?? ''}'.trim().isEmpty) data.remove('minutes');
+    return [RemoteWrite(remoteName, id, data)];
+  }
+
+  /// A meeting the teacher sets up herself, created already Scheduled with exactly these keys (no parent attached).
+  static const createKeys = [
+    'id', 'studentId', 'classId', 'studentName', 'teacherId', 'teacher', 'parentUid', 'parentName', 'mode', 'agenda', //
+    'status', 'start', 'startMs', 'mins', 'room', 'link', 'note', 'requestedBy', 'requestedAt', 'scheduledAt', //
+    'updatedAt', 'updatedBy',
+  ];
+
+  /// The rules' create check: id `ptr_{staffId}_{epochMs}`, a student of one of the teacher's classes, Scheduled.
+  List<RemoteWrite> _create(AdapterContext ctx, Remote remote, String id, Rec row) {
+    if (!RegExp('^ptr_${RegExp.escape(ctx.staffId)}_[0-9]+\$').hasMatch(id)) {
+      throw StateError('A new meeting needs an id ptr_${ctx.staffId}_{time}');
+    }
+    final classId = '${row['classId'] ?? ''}';
+    final student = _byId(remote, 'students', '${row['studentId'] ?? ''}');
+    if (!myClassIds(ctx, remote).contains(classId) || student == null || student['classId'] != classId) {
+      throw StateError('You can only schedule meetings for students of your own classes');
+    }
+    if (row['status'] != 'Scheduled') throw StateError('A meeting you set up starts Scheduled');
+    final virtual = row['mode'] == 'Virtual';
+    final data = <String, dynamic>{
+      for (final k in createKeys) k: row[k] ?? '',
+      'id': id,
+      'teacherId': ctx.staffId,
+      'teacher': '${row['teacher'] ?? ''}'.isEmpty ? '${staffOf(ctx, remote)['name'] ?? ''}' : row['teacher'],
+      'parentUid': '',
+      'parentName': '',
+      'mode': virtual ? 'Virtual' : 'In-Person',
+      'room': virtual ? '' : '${row['room'] ?? ''}',
+      'link': virtual ? '${row['link'] ?? ''}' : '',
+      'requestedBy': 'teacher',
+      'updatedAt': ctx.now.toIso8601String(),
+      'updatedBy': ctx.authUid,
+    };
+    return [RemoteWrite(remoteName, id, data)];
+  }
+}
+
 /// `lv_sessions` <-> `live_classes` (§6). `joined` is the number of `joins/{uid}` docs.
 class LiveClassesAdapter extends StoreAdapter {
   const LiveClassesAdapter() : super('lv_sessions');
@@ -2646,6 +2754,7 @@ List<StoreAdapter> defaultAdapters() => const [
   LiveClassesAdapter(),
   MessagesAdapter(),
   MeetingsAdapter(),
+  PtmRequestsAdapter(),
   CircularsAdapter(),
   ReadOnlyAdapter('calendar_events', 'calendar_events'),
   ReadOnlyAdapter('school', 'school'),

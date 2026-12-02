@@ -231,6 +231,54 @@ List<Rec> _drafts() => [
       {'id': 'md_4', 'to': ['ct_vikram'], 'toLabel': 'Mr. Vikram Malhotra', 'role': 'Parent(10-B)', 'sub': 'Father of Dev Malhotra • Roll #12', 'kind': 'parent', 'category': 'Attendance Notice', 'subject': 'Attendance shortfall', 'body': 'Dear Mr. Malhotra, Dev\'s attendance this month needs attention.', 'ts': _ago(4300), 'attach': <Rec>[]},
     ];
 
+// ---------------------------------------------------------------- parent meeting requests (ptm_requests, §13.7a)
+/// Requests in every state for the local backend: new ones to schedule, upcoming meetings (in person and online),
+/// one whose time has passed, and finished ones (done, declined, cancelled by the parent).
+List<Rec> _ptmRequests() {
+  final now = DateTime.now();
+  String iso(DateTime d) => d.toUtc().toIso8601String();
+  DateTime at(int days, int h, int m) => DateTime(now.year, now.month, now.day + days, h, m);
+  Rec req(String id, String studentId, String classId, String student, String parent, String mode, String agenda,
+          String preferred, int askedMinsAgo, Rec extra) =>
+      {
+        'id': id, 'studentId': studentId, 'classId': classId, 'studentName': student, 'teacherId': teacherStaffId,
+        'teacher': 'Mrs. Anita Sharma', 'parentUid': 'par_$studentId', 'parentName': parent, 'mode': mode, 'agenda': agenda,
+        'preferred': preferred, 'status': 'Requested', 'requestedAt': iso(now.subtract(Duration(minutes: askedMinsAgo))),
+        'updatedAt': iso(now.subtract(Duration(minutes: askedMinsAgo))), ...extra,
+      };
+  Rec scheduled(DateTime start, int mins, {String room = '', String link = '', String note = ''}) => {
+        'status': 'Scheduled', 'start': iso(start), 'startMs': start.millisecondsSinceEpoch, 'mins': mins, 'room': room,
+        'link': link, 'note': note, 'scheduledAt': iso(now.subtract(const Duration(days: 1))),
+      };
+  return [
+    req('ptr_par_stu_101_1', 'stu_101', 'cls_10B', 'Aarav Sharma', 'Mr. Sharma', 'In-Person',
+        'Aarav has been finding quadratic equations hard. Could we talk about extra practice at home?', 'Weekday after 3 pm', 95, {}),
+    req('ptr_par_stu_104_1', 'stu_104', 'cls_10B', 'Diya Verma', 'Mrs. Verma', 'Virtual',
+        'Discuss the half-yearly result and a plan for the pre-boards.', 'Saturday morning', 60 * 20, {}),
+    req('ptr_par_stu_147_1', 'stu_147', 'cls_9A', 'Dev Khan', 'Mr. Rao', 'In-Person',
+        'Dev was unwell last week and missed two tests. What can he do to catch up?', '', 60 * 50, {}),
+    req('ptr_par_stu_107_1', 'stu_107', 'cls_10B', 'Arjun Rao', 'Mr. Rao', 'In-Person', 'Behaviour in class and homework completion.',
+        'Any day 2-4 pm', 60 * 72, scheduled(at(1, 15, 30), 20, room: 'Room 204, North Wing', note: 'Please bring his maths notebook.')),
+    req('ptr_par_stu_110_1', 'stu_110', 'cls_10B', 'Saanvi Patel', 'Mrs. Patel', 'Virtual', 'Olympiad preparation and reference books.',
+        'Evenings', 60 * 96, scheduled(at(3, 17, 0), 30, link: 'https://meet.google.com/pqr-stuv-wxy')),
+    req('ptr_par_stu_113_1', 'stu_113', 'cls_10B', 'Ishaan Singh', 'Mr. Singh', 'In-Person', 'Attendance shortfall this month.', '',
+        60 * 120, scheduled(at(-1, 15, 0), 20, room: 'Staff Room 2')),
+    req('ptr_par_stu_102_1', 'stu_102', 'cls_10B', 'Ananya Reddy', 'Mrs. Rao', 'Virtual', 'Science project feedback.', 'Weekend', 60 * 24 * 9, {
+      ...scheduled(at(-5, 16, 0), 20, link: 'https://meet.google.com/abc-defg-hij'),
+      'status': 'Completed', 'minutes': 'Project is on track. Ananya will submit the final model by Friday.', 'completedAt': iso(at(-5, 16, 25)),
+    }),
+    req('ptr_par_stu_116_1', 'stu_116', 'cls_10B', 'Anika Sharma', 'Mrs. Sharma', 'In-Person', 'Change of seat in class.', '', 60 * 24 * 6, {
+      'status': 'Declined', 'declineReason': 'Seating is decided by the class teacher each term. I have passed your note on.',
+      'declinedAt': iso(at(-5, 10, 0)),
+    }),
+    req('ptr_par_stu_150_1', 'stu_150', 'cls_9A', 'Riya Nair', 'Mrs. Patel', 'Virtual', 'Reading habits and library books.', 'After 5 pm',
+        60 * 24 * 4, {
+      ...scheduled(at(2, 17, 30), 20, link: 'https://meet.google.com/lmn-opqr-stu'),
+      'status': 'Cancelled', 'cancelledBy': 'parent', 'cancelledAt': iso(at(-1, 9, 0)),
+    }),
+  ];
+}
+
 final Seed engageSeed = {
   'lv_sessions': _live(),
   'lm_my': _myLeaves(),
@@ -242,6 +290,7 @@ final Seed engageSeed = {
   ],
   'lm_student': _studentLeaves(),
   'pm_meetings': _meetings(),
+  'ptm_requests': _ptmRequests(),
   ...meetingRoomRows('pm_1'),
   'ed_duties': _duties(),
   'ed_candidates': _candidates(),

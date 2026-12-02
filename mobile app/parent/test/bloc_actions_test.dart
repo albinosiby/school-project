@@ -187,7 +187,15 @@ class _Leave implements ILeaveRepository {
   }) async {
     if (fails != null) throw fails!;
     applied.add({'childId': childId, 'from': from, 'to': to, 'reason': reason, 'type': type, 'attachment': attachment});
-    return LeaveRequest(id: 'lv_1', childId: childId, from: from, to: to, reason: reason, appliedOn: DateTime.now(), type: type);
+    return LeaveRequest(
+      id: 'lv_1',
+      childId: childId,
+      from: from,
+      to: to,
+      reason: reason,
+      appliedOn: DateTime.now(),
+      type: type,
+    );
   }
 
   @override
@@ -200,22 +208,15 @@ class _Ptm implements IPtmRepository {
   final log = <String>[];
   Object? fails;
   @override
-  Future<Meeting> book({
+  Future<Meeting> request({
     required String childId,
     required String teacherId,
-    required String slotId,
     required MeetingMode mode,
     required String agenda,
+    String? preferred,
   }) async {
     if (fails != null) throw fails!;
-    log.add('book:$childId:$teacherId:$slotId:${mode.name}:$agenda');
-    return meeting;
-  }
-
-  @override
-  Future<Meeting> reschedule({required String childId, required String meetingId, required String slotId}) async {
-    if (fails != null) throw fails!;
-    log.add('reschedule:$childId:$meetingId:$slotId');
+    log.add('request:$childId:$teacherId:${mode.name}:$agenda:$preferred');
     return meeting;
   }
 
@@ -266,7 +267,11 @@ class _Fees implements IFeeRepository {
   final log = <String>[];
   Object? fails, downloadFails;
   @override
-  Future<FeeReceipt> pay({required String childId, required List<String> invoiceIds, required PaymentMethod method}) async {
+  Future<FeeReceipt> pay({
+    required String childId,
+    required List<String> invoiceIds,
+    required PaymentMethod method,
+  }) async {
     if (fails != null) throw fails!;
     log.add('pay:$childId:${invoiceIds.join(',')}:${method.name}');
     return _receipt;
@@ -333,10 +338,24 @@ Conversation _conv(String id, {int unread = 0, int messages = 1}) => Conversatio
 );
 
 Family _family(List<String> childIds) => Family(
-  guardian: const Guardian(id: 'par_1', name: 'Mr. Rajesh Sharma', email: 'r@example.com', phone: '9876543210', relation: 'Father'),
+  guardian: const Guardian(
+    id: 'par_1',
+    name: 'Mr. Rajesh Sharma',
+    email: 'r@example.com',
+    phone: '9876543210',
+    relation: 'Father',
+  ),
   children: [
     for (final id in childIds)
-      Child(id: id, name: 'Child $id', grade: '10', section: 'B', rollNo: 1, admissionNo: 'GIS-$id', classTeacher: 'Mrs. Anita Sharma'),
+      Child(
+        id: id,
+        name: 'Child $id',
+        grade: '10',
+        section: 'B',
+        rollNo: 1,
+        admissionNo: 'GIS-$id',
+        classTeacher: 'Mrs. Anita Sharma',
+      ),
   ],
 );
 
@@ -657,37 +676,57 @@ void main() {
       badge: 'Class Teacher',
       kind: ContactKind.classTeacher,
     );
-    NewMessageRequest req({String contactId = 'stf_025', String subject = 'Calculator', String body = 'Will Aarav need a calculator?', String? draftId}) =>
-        NewMessageRequest(childId: 'stu_1', contactId: contactId, category: MessageCategory.academic, subject: subject, body: body, draftId: draftId);
+    NewMessageRequest req({
+      String contactId = 'stf_025',
+      String subject = 'Calculator',
+      String body = 'Will Aarav need a calculator?',
+      String? draftId,
+    }) => NewMessageRequest(
+      childId: 'stu_1',
+      contactId: contactId,
+      category: MessageCategory.academic,
+      subject: subject,
+      body: body,
+      draftId: draftId,
+    );
 
-    test('start: contacts load (cache-first then fresh), error only without contacts, draft and contact prefill', () async {
-      final repo = _Messages();
-      repo.drafts['dr_1'] = MessageDraft(id: 'dr_1', childId: 'stu_1', updatedAt: DateTime(2026), contactId: 'stf_010', body: 'later');
-      final bloc = NewMessageBloc(repo)..add(const NewMessageStarted('stu_1', draftId: 'dr_1'));
-      await _tick();
-      expect(repo.log, ['contacts:stu_1']);
-      expect(bloc.state.status, LoadStatus.loading);
-      expect(bloc.state.draft?.body, 'later');
-      expect(bloc.state.contactId, 'stf_010');
-      repo.contacts.add(const [contact]);
-      await _tick();
-      expect(bloc.state.status, LoadStatus.loaded);
-      expect(bloc.state.contacts, [contact]);
-      repo.contacts.addError(_err('Offline'));
-      await _tick();
-      expect(bloc.state.status, LoadStatus.loaded);
-      await bloc.close();
+    test(
+      'start: contacts load (cache-first then fresh), error only without contacts, draft and contact prefill',
+      () async {
+        final repo = _Messages();
+        repo.drafts['dr_1'] = MessageDraft(
+          id: 'dr_1',
+          childId: 'stu_1',
+          updatedAt: DateTime(2026),
+          contactId: 'stf_010',
+          body: 'later',
+        );
+        final bloc = NewMessageBloc(repo)..add(const NewMessageStarted('stu_1', draftId: 'dr_1'));
+        await _tick();
+        expect(repo.log, ['contacts:stu_1']);
+        expect(bloc.state.status, LoadStatus.loading);
+        expect(bloc.state.draft?.body, 'later');
+        expect(bloc.state.contactId, 'stf_010');
+        repo.contacts.add(const [contact]);
+        await _tick();
+        expect(bloc.state.status, LoadStatus.loaded);
+        expect(bloc.state.contacts, [contact]);
+        repo.contacts.addError(_err('Offline'));
+        await _tick();
+        expect(bloc.state.status, LoadStatus.loaded);
+        await bloc.close();
 
-      final repo2 = _Messages();
-      final bloc2 = NewMessageBloc(repo2)..add(const NewMessageStarted('stu_1', contactId: 'stf_025'));
-      await _tick();
-      expect(bloc2.state.contactId, 'stf_025');
-      repo2.contacts.addError(_err('Could not load your child\'s teachers.'));
-      await _tick();
-      expect(bloc2.state.status, LoadStatus.error);
-      expect(bloc2.state.error, 'Could not load your child\'s teachers.');
-      await bloc2.close();
-    });
+        final repo2 = _Messages();
+        final bloc2 = NewMessageBloc(repo2)..add(const NewMessageStarted('stu_1', contactId: 'stf_025'));
+        await _tick();
+        expect(bloc2.state.contactId, 'stf_025');
+        repo2.contacts.addError(_err('Could not load your child\'s teachers.'));
+        await _tick();
+        expect(bloc2.state.status, LoadStatus.error);
+        expect(bloc2.state.error, 'Could not load your child\'s teachers.');
+        await bloc2.close();
+      },
+    );
 
     test('submit validates first, with the exact message, and never reaches the repository', () async {
       final repo = _Messages();
@@ -752,9 +791,23 @@ void main() {
 
   group('LeaveApplyBloc', () {
     const invite = LeaveSlipFile(name: 'invite.pdf', mime: 'application/pdf', size: 2048);
-    LeaveApplyEvent ev({String reason = 'Family function in Jaipur', DateTime? from, DateTime? to, int? daysLeft, LeaveType type = LeaveType.familyEvent}) {
+    LeaveApplyEvent ev({
+      String reason = 'Family function in Jaipur',
+      DateTime? from,
+      DateTime? to,
+      int? daysLeft,
+      LeaveType type = LeaveType.familyEvent,
+    }) {
       final f = from ?? _monday();
-      return LeaveApplyEvent(childId: 'stu_1', from: f, to: to ?? f, reason: reason, type: type, attachment: invite, daysLeft: daysLeft);
+      return LeaveApplyEvent(
+        childId: 'stu_1',
+        from: f,
+        to: to ?? f,
+        reason: reason,
+        type: type,
+        attachment: invite,
+        daysLeft: daysLeft,
+      );
     }
 
     test('validation: reason, date order, weekend-only, balance (exact messages and fields)', () async {
@@ -764,10 +817,26 @@ void main() {
       final sat = mon.subtract(const Duration(days: 2));
       for (final (e, field, msg) in [
         (ev(reason: '   '), LeaveField.reason, 'Please give a reason.'),
-        (ev(from: mon, to: mon.subtract(const Duration(days: 1))), LeaveField.dates, 'The end date cannot be before the start date.'),
-        (ev(from: sat, to: sat.add(const Duration(days: 1))), LeaveField.dates, 'Those dates fall on a weekend. Pick at least one school day.'),
-        (ev(from: mon, to: mon.add(const Duration(days: 2)), daysLeft: 2), LeaveField.balance, 'Only 2 casual leave days left this year.'),
-        (ev(from: mon, to: mon.add(const Duration(days: 1)), daysLeft: 1, type: LeaveType.medical), LeaveField.balance, 'Only 1 medical leave day left this year.'),
+        (
+          ev(from: mon, to: mon.subtract(const Duration(days: 1))),
+          LeaveField.dates,
+          'The end date cannot be before the start date.',
+        ),
+        (
+          ev(from: sat, to: sat.add(const Duration(days: 1))),
+          LeaveField.dates,
+          'Those dates fall on a weekend. Pick at least one school day.',
+        ),
+        (
+          ev(from: mon, to: mon.add(const Duration(days: 2)), daysLeft: 2),
+          LeaveField.balance,
+          'Only 2 casual leave days left this year.',
+        ),
+        (
+          ev(from: mon, to: mon.add(const Duration(days: 1)), daysLeft: 1, type: LeaveType.medical),
+          LeaveField.balance,
+          'Only 1 medical leave day left this year.',
+        ),
       ]) {
         bloc.add(e);
         await _tick();
@@ -805,10 +874,18 @@ void main() {
       final bloc = LeaveApplyBloc(repo);
       final f = _monday();
       for (final (file, msg) in [
-        (const LeaveSlipFile(name: 'scan.pdf', mime: 'application/pdf', size: 10 * 1024 * 1024 + 1), 'scan.pdf is larger than 10 MB.'),
-        (const LeaveSlipFile(name: 'note.docx', mime: 'application/msword', size: 100), 'Attach a photo (JPG, PNG, HEIC) or a PDF.'),
+        (
+          const LeaveSlipFile(name: 'scan.pdf', mime: 'application/pdf', size: 10 * 1024 * 1024 + 1),
+          'scan.pdf is larger than 10 MB.',
+        ),
+        (
+          const LeaveSlipFile(name: 'note.docx', mime: 'application/msword', size: 100),
+          'Attach a photo (JPG, PNG, HEIC) or a PDF.',
+        ),
       ]) {
-        bloc.add(LeaveApplyEvent(childId: 'stu_1', from: f, to: f, reason: 'Fever', type: LeaveType.medical, attachment: file));
+        bloc.add(
+          LeaveApplyEvent(childId: 'stu_1', from: f, to: f, reason: 'Fever', type: LeaveType.medical, attachment: file),
+        );
         await _tick();
         expect(bloc.state.errorFor(LeaveField.attachment), msg);
       }
@@ -830,76 +907,80 @@ void main() {
     late _Ptm repo;
     late PtmActionBloc bloc;
     setUp(() async {
-      final data = await getIt<IPtmRepository>().watchPtm(DemoData.aarav.id).first;
+      final data = await getIt<IPtmRepository>().watchMeetings(DemoData.aarav.id).first;
       repo = _Ptm(data.meetings.first);
       bloc = PtmActionBloc(repo);
     });
     tearDown(() => bloc.close());
 
-    test('book: every missing field is reported at once, with the exact text', () async {
-      bloc.add(const BookPtm(childId: 'stu_1', agenda: 'too short'));
+    test('request: every missing field is reported at once, with the exact text', () async {
+      bloc.add(const RequestPtm(childId: 'stu_1', agenda: '   '));
       await _tick();
       expect(bloc.state.status, PtmActionStatus.failure);
-      expect(bloc.state.action, PtmAction.book);
+      expect(bloc.state.action, PtmAction.request);
       expect(bloc.state.errors, {
         'teacher': 'Choose a teacher.',
-        'slot': 'Choose a time slot.',
-        'agenda': 'Describe what you want to discuss (at least 10 characters).',
+        'agenda': 'Tell the teacher what you would like to discuss.',
       });
       expect(repo.log, isEmpty);
     });
 
-    test('book: a 10-character agenda is enough; submitting -> success with the meeting', () async {
+    test('request: agenda up to 1000 and preferred up to 200 characters', () async {
+      bloc.add(RequestPtm(childId: 'stu_1', teacherId: 't', agenda: 'a' * 1001, preferred: 'p' * 201));
+      await _tick();
+      expect(bloc.state.errors, {
+        'agenda': 'Keep the agenda under 1000 characters.',
+        'preferred': 'Keep this under 200 characters.',
+      });
+      expect(repo.log, isEmpty);
+    });
+
+    test('request: trimmed text reaches the repository; submitting -> success with the request', () async {
       final states = <PtmActionState>[];
       final sub = bloc.stream.listen(states.add);
-      bloc.add(const BookPtm(childId: 'stu_1', teacherId: 'stf_025', slotId: 'pts_1', mode: MeetingMode.virtual, agenda: '0123456789'));
+      bloc.add(
+        const RequestPtm(
+          childId: 'stu_1',
+          teacherId: 'stf_025',
+          mode: MeetingMode.virtual,
+          agenda: ' Maths ',
+          preferred: '  ',
+        ),
+      );
       await _tick();
       expect(states.map((s) => s.status), [PtmActionStatus.submitting, PtmActionStatus.success]);
       expect(bloc.state.meeting, repo.meeting);
-      expect(repo.log, ['book:stu_1:stf_025:pts_1:virtual:0123456789']);
+      expect(repo.log, ['request:stu_1:stf_025:virtual:Maths:null']);
       await sub.cancel();
     });
 
-    test('book failure: the repository reason', () async {
-      repo.fails = _err('This slot was just taken. Pick another time.');
-      bloc.add(const BookPtm(childId: 'stu_1', teacherId: 't', slotId: 's', agenda: 'Progress in maths'));
+    test('request failure: the repository reason', () async {
+      repo.fails = _err('This teacher does not teach your child. Choose another teacher.');
+      bloc.add(const RequestPtm(childId: 'stu_1', teacherId: 't', agenda: 'Progress in maths', preferred: 'Friday'));
       await _tick();
       expect(bloc.state.status, PtmActionStatus.failure);
-      expect(bloc.state.error, 'This slot was just taken. Pick another time.');
+      expect(bloc.state.error, 'This teacher does not teach your child. Choose another teacher.');
     });
 
-    test('reschedule needs a slot, then moves the meeting; cancel; reset', () async {
-      bloc.add(const ReschedulePtm(childId: 'stu_1', meetingId: 'm1'));
-      await _tick();
-      expect(bloc.state.errors, {'slot': 'Choose a new time slot.'});
-      bloc.add(const ReschedulePtm(childId: 'stu_1', meetingId: 'm1', slotId: 'pts_2'));
-      await _tick();
-      expect(bloc.state.status, PtmActionStatus.success);
-      expect(bloc.state.action, PtmAction.reschedule);
+    test('cancel; reset; cancel failure; a failing join record never surfaces', () async {
       bloc.add(const CancelPtm(childId: 'stu_1', meetingId: 'm1'));
       await _tick();
       expect(bloc.state.status, PtmActionStatus.success);
       expect(bloc.state.action, PtmAction.cancel);
-      expect(repo.log, ['reschedule:stu_1:m1:pts_2', 'cancel:stu_1:m1']);
+      expect(repo.log, ['cancel:stu_1:m1']);
       bloc.add(const ResetPtmAction());
       await _tick();
       expect(bloc.state, const PtmActionState());
-    });
-
-    test('reschedule and cancel failures; a failing join record never surfaces', () async {
-      repo.fails = _err('This meeting can no longer be changed.');
-      bloc.add(const ReschedulePtm(childId: 'stu_1', meetingId: 'm1', slotId: 'pts_2'));
-      await _tick();
-      expect(bloc.state.error, 'This meeting can no longer be changed.');
+      repo.fails = _err('This meeting can no longer be cancelled.');
       bloc.add(const CancelPtm(childId: 'stu_1', meetingId: 'm1'));
       await _tick();
       expect(bloc.state.action, PtmAction.cancel);
-      expect(bloc.state.error, 'This meeting can no longer be changed.');
+      expect(bloc.state.error, 'This meeting can no longer be cancelled.');
       bloc.add(const ResetPtmAction());
       await _tick();
       bloc.add(const JoinPtm(childId: 'stu_1', meetingId: 'm1'));
       await _tick();
-      expect(repo.log, ['join:stu_1:m1']);
+      expect(repo.log, ['cancel:stu_1:m1', 'join:stu_1:m1']);
       expect(bloc.state, const PtmActionState());
     });
   });
@@ -949,7 +1030,9 @@ void main() {
       await _tick();
       expect(bloc.state.status, CertificateActionStatus.failure);
       expect(bloc.state.error, 'This certificate is still being prepared.');
-      bloc.add(const RequestCertificate(childId: 'stu_1', type: CertificateRequestType.transfer, purpose: 'School change'));
+      bloc.add(
+        const RequestCertificate(childId: 'stu_1', type: CertificateRequestType.transfer, purpose: 'School change'),
+      );
       await _tick();
       expect(bloc.state.action, CertificateAction.request);
       expect(bloc.state.error, 'This certificate is still being prepared.');
@@ -965,21 +1048,32 @@ void main() {
       final bloc = FeePaymentBloc(repo);
       final states = <FeePaymentState>[];
       final sub = bloc.stream.listen(states.add);
-      bloc.add(PaymentReported(
-        childId: 'stu_1',
-        invoiceId: 'inv_1',
-        amount: 12500,
-        mode: TransferMode.bankTransfer,
-        reference: 'UTR123456',
-        paidOn: DateTime(2026, 10, 20),
-        note: 'Paid from SBI',
-      ));
+      bloc.add(
+        PaymentReported(
+          childId: 'stu_1',
+          invoiceId: 'inv_1',
+          amount: 12500,
+          mode: TransferMode.bankTransfer,
+          reference: 'UTR123456',
+          paidOn: DateTime(2026, 10, 20),
+          note: 'Paid from SBI',
+        ),
+      );
       await _tick();
       expect(states.map((s) => s.status), [PaymentStatus.processing, PaymentStatus.reported]);
       expect(bloc.state.claim?.amount, 12500);
       expect(repo.log, ['report:stu_1:inv_1:12500.0:bankTransfer:UTR123456:20:Paid from SBI']);
       repo.fails = _err('This reference was already reported. The office is checking it.');
-      bloc.add(PaymentReported(childId: 'stu_1', invoiceId: 'inv_1', amount: 1, mode: TransferMode.upi, reference: 'UTR123456', paidOn: DateTime(2026, 10, 20)));
+      bloc.add(
+        PaymentReported(
+          childId: 'stu_1',
+          invoiceId: 'inv_1',
+          amount: 1,
+          mode: TransferMode.upi,
+          reference: 'UTR123456',
+          paidOn: DateTime(2026, 10, 20),
+        ),
+      );
       await _tick();
       expect(bloc.state.status, PaymentStatus.failure);
       expect(bloc.state.error, 'This reference was already reported. The office is checking it.');

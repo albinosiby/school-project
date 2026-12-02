@@ -10,6 +10,7 @@
 const { assessMark } = require("./examAssessment");
 const { handinFrom, homeworkOpen, mergedSubmission } = require("./homeworkHandins");
 const { slotBooked, newlyCancelled, cancellationNotice } = require("./ptmBookings");
+const { requestNotices } = require("./ptmRequests");
 const { FieldPath, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const { logger } = require("firebase-functions/v2");
@@ -769,6 +770,27 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     }
   }));
 
+  /** meeting requests (13.7a): the parent asks, the teacher schedules / declines / cancels / completes */
+  const onPtmRequestWritten = onDocumentWritten("schools/{sid}/ptm_requests/{id}", safe("onPtmRequestWritten", async (e) => {
+    const sid = e.params.sid, id = e.params.id;
+    const before = e.data?.before?.data(), after = e.data?.after?.data();
+    if (!after) return;
+    const who = `${after.studentName || "A student"}${after.classId ? ` (${clsLabel(after.classId)})` : ""}`;
+    const notices = requestNotices(before, after, { who, when: istWhen(after.startMs ?? after.start) });
+    if (!notices.length) return;
+    const toParents = notices.filter((n) => n.to === "parents");
+    if (toParents.length) {
+      const student = await studentDoc(sid, after.studentId);
+      const parents = uniq([after.parentUid, ...(student?.guardianUids ?? [])]);
+      await notifyParents(sid, toParents.flatMap((n) => parents.map((uid) => ({
+        id: `ptr_${id}_${n.key}_${uid}`, uid, studentId: after.studentId ?? "", type: "ptm", title: n.title, body: n.body, route: "/more/ptm",
+      }))));
+    }
+    for (const n of notices.filter((x) => x.to === "teacher")) {
+      if (after.teacherId) await notify(sid, [after.teacherId], { type: "ptm", category: "Duties", tag: "Parent Meeting", title: n.title, body: n.body, route: "/meetings" });
+    }
+  }));
+
   /** a withdrawn slot cancels its Scheduled booking */
   const onPtmSlotDeleted = onDocumentDeleted("schools/{sid}/ptm_slots/{slotId}", safe("onPtmSlotDeleted", async (e) => {
     const ref = S(e.params.sid).collection("ptm_bookings").doc(e.params.slotId);
@@ -876,6 +898,6 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     onStudentWritten, onClassTeacherNameSync, onStaffRenamed, onAttendanceForParents, onTeacherNoticeForParents, onHomeworkForParents, onHomeworkHandin, onResourceShared, onPaperForParents,
     onMarkForParents, onNoticeForParents, onCalendarForParents, onNoticeAck, onStudentLeaveRequested, onStudentLeaveDecided,
     onMessageCreated, onLiveClassForParents, onClassMeetingForParents, onFeeInvoiceCreated, onFeePaymentCreated, onConsentWritten, onPtmBookingWritten,
-    onPtmSlotDeleted, onCertificateWritten, onFeeClaimWritten, onFeeReminderCreated, feeDueReminders,
+    onPtmRequestWritten, onPtmSlotDeleted, onCertificateWritten, onFeeClaimWritten, onFeeReminderCreated, feeDueReminders,
   };
 };

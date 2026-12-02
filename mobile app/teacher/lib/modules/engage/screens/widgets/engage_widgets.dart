@@ -124,10 +124,19 @@ class DateTimeFields extends StatelessWidget {
     required this.onDate,
     required this.onTime,
     this.year = false,
+    this.firstDate,
   });
   final String date, time;
   final ValueChanged<String> onDate, onTime;
   final bool year;
+
+  /// Earliest day the date picker offers (default: a year back).
+  final DateTime? firstDate;
+  DateTime _initial(DateTime d) {
+    final f = firstDate;
+    return f != null && d.isBefore(DateTime(f.year, f.month, f.day)) ? f : d;
+  }
+
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -141,8 +150,8 @@ class DateTimeFields extends StatelessWidget {
           onTap: () async {
             final d = await showDatePicker(
               context: context,
-              initialDate: parseIso(date) ?? DateTime.now(),
-              firstDate: DateTime.now().subtract(const Duration(days: 365)),
+              initialDate: _initial(parseIso(date) ?? DateTime.now()),
+              firstDate: firstDate ?? DateTime.now().subtract(const Duration(days: 365)),
               lastDate: DateTime.now().add(const Duration(days: 730)),
             );
             if (d != null) onDate(isoOf(d));

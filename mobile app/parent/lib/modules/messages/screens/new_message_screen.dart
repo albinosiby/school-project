@@ -10,7 +10,7 @@ import '../bloc/new_message_bloc.dart';
 import '../models/message_models.dart';
 import 'widgets/contact_avatar.dart';
 
-/// New message: pick who to write to (search + teacher / office list), the topic, then subject and message.
+/// New message: pick who to write to (search + teacher / office list), then subject and message.
 /// Send creates a thread and opens it; leaving with unsaved changes offers to keep a draft.
 class NewMessageScreen extends StatelessWidget {
   const NewMessageScreen({super.key, this.contactId, this.draftId});
@@ -33,13 +33,6 @@ class NewMessageScreen extends StatelessWidget {
   }
 }
 
-IconData _topicIcon(MessageCategory c) => switch (c) {
-  MessageCategory.academic => Icons.menu_book_rounded,
-  MessageCategory.leave => Icons.event_busy_rounded,
-  MessageCategory.fees => Icons.receipt_long_rounded,
-  MessageCategory.ptm => Icons.groups_rounded,
-};
-
 class _NewMessageView extends StatefulWidget {
   const _NewMessageView({required this.child});
   final Child child;
@@ -55,6 +48,7 @@ class _NewMessageViewState extends State<_NewMessageView> {
   final _body = TextEditingController();
   String? _contactId;
   String? _draftId;
+  /// No topic picker: new messages are filed as academic queries; a reopened draft keeps its own category.
   MessageCategory _category = MessageCategory.academic;
   // Files kept from an older draft; new files cannot be attached here.
   final List<MessageAttachment> _files = [];
@@ -339,21 +333,6 @@ class _NewMessageViewState extends State<_NewMessageView> {
                       ],
                     ],
                   ),
-                SizedBox(height: 22.h),
-                const _Label('Topic'),
-                Wrap(
-                  spacing: 8.w,
-                  runSpacing: 8.h,
-                  children: [
-                    for (final c in MessageCategory.values)
-                      _TopicChip(
-                        label: c.label,
-                        icon: _topicIcon(c),
-                        selected: c == _category,
-                        onTap: () => _edit(() => _category = c),
-                      ),
-                  ],
-                ),
                 SizedBox(height: 22.h),
                 const _Label('Message'),
                 _Panel(
@@ -742,53 +721,6 @@ class _RecipientCard extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _TopicChip extends StatelessWidget {
-  const _TopicChip({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    child: Material(
-      color: selected ? C.primary : C.bg,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(R.pill),
-        side: BorderSide(color: selected ? C.primary : C.border),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(R.pill),
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16.r, color: selected ? Colors.white : C.slate),
-              SizedBox(width: 6.w),
-              Text(
-                label,
-                style: T.smallStrong.copyWith(
-                  fontSize: 13.sp,
-                  color: selected ? Colors.white : C.ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     ),
   );
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMins, blankClassMeeting, bookingBoard, buildTeacherSlots, cancelReasonError, slotTaken, teacherCancelPatch, bookingState, canJoinBooking, chatMeetingBoard, classMeetingBoard, classMeetingErrors, classMeetingFields, fmtTime,
-  formOf, soonLabel, spanLabel, type ClassMeeting, type PtmBooking, type PtmSlot,
+  addMins, blankClassMeeting, bookingBoard, cancelReasonError, teacherCancelPatch, bookingState, canJoinBooking, chatMeetingBoard, classMeetingBoard, classMeetingErrors, classMeetingFields, fmtTime,
+  completePatch, declinePatch, formOf, reasonError, requestBoard, scheduleErrors, scheduleFormOf, schedulePatch, soonLabel, spanLabel,
+  type ClassMeeting, type PtmBooking, type PtmRequest, type ScheduleForm,
 } from "./logic";
 
 const at = (d: string, t: string) => new Date(`${d}T${t}:00`).getTime();
@@ -62,30 +63,12 @@ describe("class meetings (pm_meetings)", () => {
   });
 });
 
-describe("teacher slots and cancellations", () => {
-  const when = (n: number) => new Date(n).toISOString();
-  const form = { date: "2026-11-28", from: "15:00", count: "3", mins: "15", gap: "5", room: "R-1", link: "", inPerson: true, virtual: false };
-  const now = new Date(2026, 10, 27, 12, 0).getTime();
-  it("builds own slots with the office's ids and shape, refusing overlaps with own slots only", () => {
-    const r = buildTeacherSlots(form, { staffId: "stf_1", teacher: "Anita", slots: [], now, when });
-    expect("rows" in r && r.rows.map((x) => x.id)).toEqual(["pts_stf_1_202611281500", "pts_stf_1_202611281520", "pts_stf_1_202611281540"]);
-    const at = new Date(2026, 10, 28, 15, 30).getTime();
-    expect(buildTeacherSlots(form, { staffId: "stf_1", teacher: "Anita", slots: [{ id: "x", teacherId: "stf_2", startMs: at, mins: 20 }], now, when })).toHaveProperty("rows");
-    expect(buildTeacherSlots(form, { staffId: "stf_1", teacher: "Anita", slots: [{ id: "x", teacherId: "stf_1", startMs: at, mins: 20 }], now, when }))
-      .toEqual({ error: `You already have a slot around ${when(new Date(2026, 10, 28, 15, 20).getTime())}.` });
-    expect(buildTeacherSlots({ ...form, inPerson: false }, { staffId: "stf_1", teacher: "Anita", slots: [], now, when })).toEqual({ error: "Offer at least one mode." });
-  });
+describe("teacher cancellations", () => {
   it("needs a reason to cancel and writes only the cancellation fields", () => {
     expect(cancelReasonError("  ")).toBe("Tell the parent why the meeting is cancelled");
     expect(cancelReasonError("x".repeat(501))).toBe("At most 500 characters");
     expect(cancelReasonError("Exam duty")).toBe("");
     expect(teacherCancelPatch(" Exam duty ", "T")).toEqual({ status: "Cancelled", cancelledBy: "teacher", cancelReason: "Exam duty", cancelledAt: "T" });
-  });
-  it("a slot is taken only while its booking is Scheduled", () => {
-    const b = (status: string) => [{ id: "s1", slotId: "s1", teacherId: "stf_1", status }];
-    expect(slotTaken("s1", b("Scheduled"))).toBe(true);
-    expect(slotTaken("s1", b("Cancelled"))).toBe(false);
-    expect(slotTaken("s2", b("Scheduled"))).toBe(false);
   });
 });
 
@@ -105,18 +88,60 @@ describe("parent bookings (ptm_slots / ptm_bookings)", () => {
     expect(canJoinBooking(b("1", "11:50", { link: "" }), now)).toBe(false);
   });
 
-  it("lists own bookings and the open future slots", () => {
-    const slots: PtmSlot[] = [
-      { id: "s1", teacherId: "stf_1", startMs: at("2026-11-27", "15:00"), booked: false },
-      { id: "s2", teacherId: "stf_1", startMs: at("2026-11-27", "14:00"), booked: true },
-      { id: "s3", teacherId: "stf_1", startMs: at("2026-11-27", "09:00") },
-      { id: "s4", teacherId: "stf_2", startMs: at("2026-11-27", "15:00") },
-      { id: "s5", teacherId: "stf_1", startMs: at("2026-11-27", "13:00") },
-    ];
-    const board = bookingBoard(slots, [b("s2", "14:00"), b("s5", "13:00"), b("old", "09:00"), b("x", "14:00", { status: "Cancelled" }), b("o", "14:00", { teacherId: "stf_2" })], "stf_1", now);
+  it("lists own bookings: upcoming soonest first, the rest latest first", () => {
+    const board = bookingBoard([b("s2", "14:00"), b("s5", "13:00"), b("old", "09:00"), b("x", "14:00", { status: "Cancelled" }), b("o", "14:00", { teacherId: "stf_2" })], "stf_1", now);
     expect(board.upcoming.map((x) => x.id)).toEqual(["s5", "s2"]);
     expect(board.past.map((x) => x.id)).toEqual(["x", "old"]);
-    expect(board.open.map((x) => x.id)).toEqual(["s1"]);
+  });
+});
+
+describe("parent meeting requests (ptm_requests)", () => {
+  const now = at("2026-11-27", "12:00");
+  const r = (id: string, extra: Partial<PtmRequest> = {}): PtmRequest => ({ id, teacherId: "stf_1", status: "Requested", mode: "In-Person", requestedAt: "2026-11-20T10:00:00.000Z", ...extra });
+
+  it("splits open requests, upcoming meetings and the past (a Scheduled one whose time is over is past)", () => {
+    const rows = [
+      r("new", { requestedAt: "2026-11-26T10:00:00.000Z" }), r("older"), r("other", { teacherId: "stf_2" }),
+      r("later", { status: "Scheduled", startMs: at("2026-11-30", "15:00"), mins: 20 }),
+      r("soon", { status: "Scheduled", startMs: at("2026-11-27", "11:50"), mins: 20 }),
+      r("over", { status: "Scheduled", startMs: at("2026-11-27", "11:00"), mins: 20 }),
+      r("dec", { status: "Declined" }), r("done", { status: "Completed", startMs: at("2026-11-25", "15:00") }),
+    ];
+    const b = requestBoard(rows, "stf_1", now);
+    expect(b.requests.map((x) => x.id)).toEqual(["older", "new"]);
+    expect(b.upcoming.map((x) => x.id)).toEqual(["soon", "later"]);
+    expect(b.past.map((x) => x.id)).toEqual(["over", "done", "dec"]);
+  });
+
+  it("starts the form from the parent's mode, or from the scheduled time", () => {
+    expect(scheduleFormOf(r("a", { mode: "Virtual" }), now, "R-1")).toEqual({ mode: "Virtual", date: "2026-11-28", time: "15:00", mins: 20, room: "R-1", link: "", note: "" });
+    expect(scheduleFormOf(r("a", { status: "Scheduled", startMs: at("2026-12-01", "16:30"), mins: 45, room: "Hall", note: "Bring report" }), now))
+      .toEqual({ mode: "In-Person", date: "2026-12-01", time: "16:30", mins: 45, room: "Hall", link: "", note: "Bring report" });
+  });
+
+  it("validates time, room, Meet link and note", () => {
+    const f: ScheduleForm = { mode: "In-Person", date: "2026-11-28", time: "15:00", mins: 20, room: "", link: "", note: "" };
+    expect(scheduleErrors(f, now)).toEqual({ room: "Enter where the parent should come" });
+    expect(scheduleErrors({ ...f, room: "x".repeat(121) }, now)).toEqual({ room: "At most 120 characters" });
+    expect(scheduleErrors({ ...f, room: "R-1", date: "2026-11-27", time: "11:00" }, now)).toEqual({ date: "Choose a future date and time" });
+    expect(scheduleErrors({ ...f, room: "R-1", date: "" }, now)).toEqual({ date: "Choose a date and time" });
+    expect(scheduleErrors({ ...f, room: "R-1", mins: 200, note: "x".repeat(501) }, now)).toEqual({ mins: "Use 5–120 minutes", note: "At most 500 characters" });
+    expect(scheduleErrors({ ...f, mode: "Virtual" }, now)).toEqual({ link: "Paste the Google Meet link" });
+    expect(scheduleErrors({ ...f, mode: "Virtual", link: "https://zoom.us/j/1" }, now)).toEqual({ link: "Use a Google Meet link like https://meet.google.com/abc-defg-hij" });
+    expect(scheduleErrors({ ...f, mode: "Virtual", link: "meet.google.com/abc-defg-hij" }, now)).toEqual({});
+  });
+
+  it("writes exactly the keys the rules allow for each change", () => {
+    const f: ScheduleForm = { mode: "Virtual", date: "2026-11-28", time: "15:00", mins: 30, room: "R-1", link: " meet.google.com/ABC-defg-hij ", note: " Hi " };
+    const start = new Date(2026, 10, 28, 15, 0);
+    expect(schedulePatch(f, "T")).toEqual({ status: "Scheduled", mode: "Virtual", start: start.toISOString(), startMs: start.getTime(), mins: 30, room: "",
+      link: "https://meet.google.com/abc-defg-hij", note: "Hi", scheduledAt: "T" });
+    expect(schedulePatch({ ...f, mode: "In-Person", room: " R-1 " }, "T")).toMatchObject({ mode: "In-Person", room: "R-1", link: "" });
+    expect(declinePatch(" Busy ", "T")).toEqual({ status: "Declined", declineReason: "Busy", declinedAt: "T" });
+    expect(completePatch("  ", "T")).toEqual({ status: "Completed", completedAt: "T" });
+    expect(completePatch(" Fine ", "T")).toEqual({ status: "Completed", minutes: "Fine", completedAt: "T" });
+    expect(reasonError("", "Why?")).toBe("Why?");
+    expect(reasonError("x".repeat(501), "Why?")).toBe("At most 500 characters");
   });
 });
 

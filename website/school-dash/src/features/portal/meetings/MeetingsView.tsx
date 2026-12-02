@@ -1,17 +1,16 @@
 "use client";
-// /me/meetings: the teacher's parent meetings (teacher app meetings_screen.dart + the PTM bookings parents make).
+// /me/meetings: the teacher's parent meetings (teacher app meetings_screen.dart + the meeting requests parents send).
 //   Class meetings — pm_meetings: schedule (or save a draft), edit, join the Google Meet, mark completed with a summary,
 //                    cancel (delete; the server tells the class's parents).
-//   Parent bookings — ptm_bookings parents made on the teacher's ptm_slots (published by the school office or the teacher):
-//                    who, when, how, the agenda, Join for virtual ones; Cancel a booking with a reason (the parent is told and
-//                    the slot is free again); the open slots, Publish slots and Withdraw an open slot.
+//   Parent requests — ptm_requests parents send (contract 13.7a): Requests (Schedule / Decline), Upcoming (Reschedule /
+//                    Cancel / Mark done / Open Meet) and Past; earlier ptm_bookings from the retired slot system as history.
 //   Chat meetings  — msg_meetings scheduled from a parent conversation: schedule, join, reschedule, cancel.
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  CalendarCheck, CalendarClock, CalendarPlus, Check, Clock, Copy, ExternalLink, FilePen, History, Info, MapPin, MessageSquareText, Pencil, Plus, Trash2, Users, Video, X,
+  CalendarCheck, CalendarClock, CalendarPlus, Check, Clock, Copy, ExternalLink, FilePen, History, Inbox, Info, MapPin, MessageSquareText, Pencil, Plus, Trash2, Users, Video, X,
 } from "lucide-react";
-import { Badge, Button, Checkbox, Field, Input, LoadingSkeleton, Modal, Select, Switch, Textarea, useToast } from "@/components/ui";
+import { Badge, Button, Field, Input, LoadingSkeleton, Modal, Select, Switch, Textarea, useToast } from "@/components/ui";
 import { Callout, IconTile, Panel, PortalHeader, PortalTabs, StatTile, Surface, type PortalTone } from "@/components/portal/kit";
 import { EmptyBlock } from "../behaviour/bits";
 import { cn } from "@/lib/cn";
@@ -22,20 +21,21 @@ import type { ThreadDoc } from "../exams";
 import { ChatMeetingDialog, useChatMeetings } from "../messages/chatMeetings";
 import { meetingWhen, type ChatMeetingDoc } from "../messages/logic";
 import {
-  CANCEL_REASON_MAX, CATEGORIES, DURATIONS, blankClassMeeting, blankSlotForm, bookingBoard, bookingState, buildTeacherSlots, canJoinBooking, cancelReasonError,
-  chatMeetingBoard, classMeetingBoard, classMeetingErrors, classMeetingFields, dayParts, fmtDay, formOf, isInPerson, newClassMeetingDefaults, slotTaken, slotsByDay,
-  soonLabel, spanLabel, startMsOf, statusOf, teacherCancelPatch, timeOfMs, whenMs,
-  type ClassMeeting, type ClassMeetingForm, type PtmBooking, type PtmSlot, type TeacherSlotForm,
+  CATEGORIES, DURATIONS, LINK_MAX, MEET_NEW, MINUTES_MAX, NOTE_MAX, REASON_MAX, REQUEST_DURATIONS, ROOM_MAX, blankClassMeeting, bookingBoard, bookingState,
+  canJoinBooking, chatMeetingBoard, classMeetingBoard, classMeetingErrors, classMeetingFields, completePatch, dayParts, declinePatch, endMsOf, fmtDay, formOf,
+  isInPerson, isVirtual, newClassMeetingDefaults, reasonError, requestBoard, schedulePatch, scheduleErrors, scheduleFormOf, soonLabel, spanLabel, startMsOf,
+  statusOf, teacherCancelPatch, whenMs,
+  type ClassMeeting, type ClassMeetingForm, type PtmBooking, type PtmRequest, type ScheduleForm,
 } from "./logic";
 
-type Tab = "class" | "bookings" | "chat";
+type Tab = "class" | "requests" | "chat";
 const fail = (toast: ReturnType<typeof useToast>, error: unknown, fallback: string) => toast(error instanceof Error && error.message ? error.message : fallback, "error");
 
 export function MeetingsView() {
   const data = useTeachingData();
   const { staffId, teaching } = data;
   const store = useCollection<ClassMeeting>("pm_meetings", teaching, [["teacherId", "==", staffId]]);
-  const slots = useCollection<PtmSlot>("ptm_slots", teaching, [["teacherId", "==", staffId]]);
+  const requests = useCollection<PtmRequest>("ptm_requests", teaching, [["teacherId", "==", staffId]]);
   const bookings = useCollection<PtmBooking>("ptm_bookings", teaching, [["teacherId", "==", staffId]]);
   const chat = useChatMeetings();
   const threads = useCollection<ThreadDoc>("msg_threads", teaching, [["teacherId", "==", staffId]]);
@@ -44,28 +44,28 @@ export function MeetingsView() {
   const now = useNow();
   const mine = useMemo(() => store.rows.filter((m) => m.teacherId === staffId), [store.rows, staffId]);
   const board = classMeetingBoard(mine, today);
-  const ptm = bookingBoard(slots.rows, bookings.rows, staffId, now);
+  const ptm = requestBoard(requests.rows, staffId, now);
   const chats = chatMeetingBoard(chat.rows, staffId, now);
 
   if (!teaching) return <EmptyBlock icon={Users} title="Only teachers hold parent meetings" hint="Your account is not a teaching account. Ask the school office if this is wrong." />;
   if (!data.ready || !store.ready) return <LoadingSkeleton variant="table" label="Loading meetings…" />;
 
   return <div className="space-y-6">
-    <PortalHeader title="Parent meetings" icon={CalendarClock} eyebrow="Students & parents" subtitle="Class meetings, the slots parents booked with you, and meetings from your chats." />
+    <PortalHeader title="Parent meetings" icon={CalendarClock} eyebrow="Students & parents" subtitle="Class meetings, meetings parents ask you for, and meetings from your chats." />
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Overview">
       <StatTile label="Class meetings ahead" value={board.upcoming.length} icon={CalendarClock} tone="brand" />
       <StatTile label="This week" value={board.thisWeek} icon={CalendarPlus} tone="success" />
-      <StatTile label="Booked by parents" value={ptm.upcoming.length} icon={Users} tone="purple" />
+      <StatTile label="Parent requests" value={ptm.requests.length} icon={Inbox} tone="purple" />
       <StatTile label="Chat meetings ahead" value={chats.upcoming.length} icon={MessageSquareText} tone="warning" />
     </div>
     <PortalTabs label="Meeting type" value={tab} onChange={(t) => setTab(t)} items={[
       { id: "class", label: "Class meetings", icon: Users, count: board.upcoming.length + board.drafts.length },
-      { id: "bookings", label: "Parent bookings", icon: CalendarCheck, count: ptm.upcoming.length },
+      { id: "requests", label: "Parent requests", icon: Inbox, count: ptm.requests.length },
       { id: "chat", label: "Chat meetings", icon: MessageSquareText, count: chats.upcoming.length },
     ]} />
     {tab === "class" && <ClassMeetings data={data} board={board} store={store} today={today} />}
-    {tab === "bookings" && <Bookings board={ptm} now={now} ready={slots.ready && bookings.ready} slots={slots} bookings={bookings}
-      staffId={staffId} teacher={data.staffName(staffId)} />}
+    {tab === "requests" && <ParentRequests board={ptm} requests={requests} bookings={bookings} staffId={staffId} now={now}
+      room={data.classIds.map((id) => data.classOf(id)?.room ?? "").find(Boolean) ?? ""} />}
     {tab === "chat" && <ChatMeetings chat={chat} board={chats} threads={threads.rows.filter((t) => t.teacherId === staffId)} />}
   </div>;
 }
@@ -293,147 +293,225 @@ function CompleteDialog({ meeting, busy, onClose, onDone }: { meeting: ClassMeet
   </Modal>;
 }
 
-// ---- parent bookings -------------------------------------------------------------------------------------------
+// ---- parent meeting requests (ptm_requests) and earlier slot bookings -------------------------------------------
+
+type RequestStore = ReturnType<typeof useCollection<PtmRequest>>;
+type BookingStore = ReturnType<typeof useCollection<PtmBooking>>;
+type RequestBoard = ReturnType<typeof requestBoard>;
+
+const REQUEST_BADGE: Record<string, [string, "brand" | "success" | "danger" | "neutral" | "warning" | "info"]> = {
+  Requested: ["Requested", "warning"], Scheduled: ["Scheduled", "brand"], Declined: ["Declined", "danger"], Cancelled: ["Cancelled", "danger"], Completed: ["Done", "success"],
+};
+const modeLabel = (mode?: string) => (isVirtual(mode) ? "Google Meet" : "In person");
+
+function ParentRequests({ board, requests, bookings, staffId, now, room }: { board: RequestBoard; requests: RequestStore; bookings: BookingStore; staffId: string; now: number; room: string }) {
+  const toast = useToast();
+  const [scheduling, setScheduling] = useState<PtmRequest | null>(null);
+  const [declining, setDeclining] = useState<PtmRequest | null>(null);
+  const [cancelling, setCancelling] = useState<PtmRequest | null>(null);
+  const [completing, setCompleting] = useState<PtmRequest | null>(null);
+  const [cancellingBooking, setCancellingBooking] = useState<PtmBooking | null>(null);
+  const legacy = bookingBoard(bookings.rows, staffId, now);
+  if (!requests.ready) return <LoadingSkeleton variant="card" label="Loading meeting requests…" />;
+
+  const schedule = async (r: PtmRequest, f: ScheduleForm) => {
+    const again = r.status === "Scheduled";
+    await requests.update(r.id, schedulePatch(f));
+    setScheduling(null);
+    toast(again ? "Meeting rescheduled. The parent is told." : "Meeting scheduled. The parent is told.");
+  };
+  const decline = async (r: PtmRequest, reason: string) => { await requests.update(r.id, declinePatch(reason)); setDeclining(null); toast("Request declined. The parent is told."); };
+  const cancel = async (r: PtmRequest, reason: string) => { await requests.update(r.id, teacherCancelPatch(reason)); setCancelling(null); toast("Meeting cancelled. The parent is told."); };
+  const complete = async (r: PtmRequest, minutes: string) => { await requests.update(r.id, completePatch(minutes)); setCompleting(null); toast("Marked as done"); };
+  const cancelBooking = async (b: PtmBooking, reason: string) => { await bookings.update(b.id, teacherCancelPatch(reason)); setCancellingBooking(null); toast("Meeting cancelled. The parent is told."); };
+
+  return <section aria-label="Parent requests" className="space-y-5">
+    <Callout icon={Info} className="flex-wrap">
+      Parents ask for a meeting from the parent app. Choose a time and a room, or a Google Meet link for an online meeting; the parent is told each time you schedule, change or cancel it.
+    </Callout>
+    <Panel title="Requests" icon={Inbox} tone="warning" subtitle={`${board.requests.length} waiting for a time`}>
+      {!board.requests.length ? <EmptyBlock card={false} icon={Inbox} title="No open requests" hint="Meeting requests from parents show here." className="!py-8" />
+        : <div className="grid gap-3 md:grid-cols-2">{board.requests.map((r) => <RequestCard key={r.id} r={r} now={now}
+          onSchedule={() => setScheduling(r)} onDecline={() => setDeclining(r)} />)}</div>}
+    </Panel>
+    <Panel title="Upcoming" icon={CalendarCheck} tone="purple" subtitle={`${board.upcoming.length} scheduled`}>
+      {!board.upcoming.length ? <EmptyBlock card={false} icon={CalendarCheck} title="No meetings scheduled" hint="Meetings you schedule from a request show here." className="!py-8" />
+        : <div className="grid gap-3 md:grid-cols-2">{board.upcoming.map((r) => <RequestCard key={r.id} r={r} now={now}
+          onSchedule={() => setScheduling(r)} onCancel={() => setCancelling(r)} onComplete={() => setCompleting(r)} />)}</div>}
+    </Panel>
+    {board.past.length > 0 && <Surface className="p-4"><details className="group"><summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-on-surface-variant"><History size={14} aria-hidden />Past ({board.past.length})</summary>
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{board.past.map((r) => <RequestCard key={r.id} r={r} now={now}
+        onComplete={r.status === "Scheduled" ? () => setCompleting(r) : undefined} />)}</div></details></Surface>}
+    {legacy.upcoming.length + legacy.past.length > 0 && <Surface className="p-4"><details className="group"><summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-on-surface-variant"><History size={14} aria-hidden />Earlier slot bookings ({legacy.upcoming.length + legacy.past.length})</summary>
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[...legacy.upcoming, ...legacy.past].map((b) => <BookingCard key={b.id} b={b} now={now} onCancel={() => setCancellingBooking(b)} />)}</div></details></Surface>}
+
+    <ScheduleDialog request={scheduling} now={now} room={room} onClose={() => setScheduling(null)} onSave={schedule} />
+    <ReasonDialog target={declining} title="Decline this request?" label="Reason for the parent" cta="Decline request" empty="Tell the parent why you are declining"
+      placeholder="e.g. We discussed this at the PTM last week. Message me if you need more." onClose={() => setDeclining(null)} onConfirm={decline} />
+    <ReasonDialog target={cancelling} title="Cancel this meeting?" label="Note to the parent" cta="Cancel meeting" empty="Tell the parent why the meeting is cancelled"
+      placeholder="e.g. I am on exam duty then. Please send another request." onClose={() => setCancelling(null)} onConfirm={cancel} />
+    <ReasonDialog target={cancellingBooking} title="Cancel this meeting?" label="Note to the parent" cta="Cancel meeting" empty="Tell the parent why the meeting is cancelled"
+      placeholder="e.g. I am on exam duty then." onClose={() => setCancellingBooking(null)} onConfirm={cancelBooking} />
+    <DoneDialog request={completing} onClose={() => setCompleting(null)} onDone={complete} />
+  </section>;
+}
+
+function RequestCard({ r, now, onSchedule, onDecline, onCancel, onComplete }: {
+  r: PtmRequest; now: number; onSchedule?: () => void; onDecline?: () => void; onCancel?: () => void; onComplete?: () => void;
+}) {
+  const status = r.status ?? "Requested";
+  const requested = status === "Requested";
+  const scheduled = status === "Scheduled";
+  const ended = scheduled && endMsOf(r) <= now;
+  const [label, tone] = ended ? ["Not marked done", "neutral"] as const : REQUEST_BADGE[status] ?? [status, "neutral"] as const;
+  const virtual = isVirtual(r.mode);
+  return <article aria-label={`Request ${r.studentName ?? r.studentId ?? ""}`} className="flex h-full flex-col rounded-lg border border-outline-variant/80 bg-surface-container-lowest p-4 shadow-card">
+    <div className="flex items-start gap-3">
+      <IconTile icon={virtual ? Video : Users} tone={requested ? "warning" : scheduled && !ended ? "purple" : status === "Completed" ? "success" : status === "Scheduled" ? "neutral" : "danger"} size={40} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{r.studentName || "Student"}{r.classId ? <span className="font-normal text-on-surface-variant"> · {classIdLabel(r.classId)}</span> : null}</p>
+        <p className="truncate text-xs text-on-surface-variant">{r.parentName ? `Requested by ${r.parentName}` : "Requested by a parent"}</p>
+      </div>
+      <Badge tone={tone}>{label}</Badge>
+    </div>
+    <ul className="mt-3 space-y-1.5 rounded-md bg-surface-container-low px-3 py-2.5 text-sm">
+      {requested ? <>
+        <li className="flex items-center gap-2.5">{virtual ? <Video size={15} className="shrink-0 text-secondary" /> : <MapPin size={15} className="shrink-0 text-secondary" />}Prefers {virtual ? "online (Google Meet)" : "in person"}</li>
+        {r.preferred && <li className="flex items-center gap-2.5"><Clock size={15} className="shrink-0 text-secondary" />{r.preferred}</li>}
+      </> : startMsOf(r) > 0 && <>
+        <li className="flex items-center gap-2.5"><Clock size={15} className="shrink-0 text-secondary" />{whenMs(startMsOf(r))} · {r.mins ?? 20} min</li>
+        <li className="flex min-w-0 items-center gap-2.5">{virtual ? <Video size={15} className="shrink-0 text-secondary" /> : <MapPin size={15} className="shrink-0 text-secondary" />}
+          <span className="truncate">{virtual ? (r.link ? r.link.replace("https://", "") : "Google Meet") : `${modeLabel(r.mode)}${r.room ? ` · ${r.room}` : ""}`}</span></li>
+      </>}
+    </ul>
+    {r.agenda && <p className="mt-2.5 text-sm"><span className="font-semibold">Agenda: </span><span className="text-on-surface-variant">{r.agenda}</span></p>}
+    {r.note && !requested && <p className="mt-2 text-sm"><span className="font-semibold">Note: </span><span className="text-on-surface-variant">{r.note}</span></p>}
+    {status === "Declined" && <p className="mt-2 rounded-md bg-error-container/60 px-3 py-1.5 text-xs text-error">Declined{r.declineReason ? ` · ${r.declineReason}` : ""}</p>}
+    {status === "Cancelled" && <p className="mt-2 rounded-md bg-error-container/60 px-3 py-1.5 text-xs text-error">Cancelled{r.cancelledBy ? ` by the ${r.cancelledBy}` : ""}{r.cancelReason ? ` · ${r.cancelReason}` : ""}</p>}
+    {r.minutes && <p className="mt-2 text-sm text-on-surface-variant"><span className="font-semibold">Notes: </span>{r.minutes}</p>}
+    {(onSchedule || onDecline || onCancel || onComplete) && <>
+      <div aria-hidden className="min-h-3 flex-1" />
+      <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/60 pt-3">
+        {scheduled && !ended && virtual && r.link && <a href={r.link} target="_blank" rel="noopener noreferrer" className={cn(pill, "bg-secondary text-on-secondary hover:bg-secondary-container")}><Video size={14} />Open Meet</a>}
+        {onSchedule && <Button size="sm" variant={requested ? "primary" : "outline"} className="!rounded-full" onClick={onSchedule}>{requested ? <><CalendarPlus size={14} />Schedule</> : <><Pencil size={14} />Reschedule</>}</Button>}
+        {onComplete && <Button size="sm" variant="ghost" className="!rounded-full" onClick={onComplete}><Check size={14} />Mark done</Button>}
+        {onDecline && <Button size="sm" variant="ghost" className="!rounded-full text-error" onClick={onDecline}><X size={14} />Decline</Button>}
+        {onCancel && <Button size="sm" variant="ghost" className="!rounded-full text-error" onClick={onCancel}><X size={14} />Cancel</Button>}
+      </div>
+    </>}
+  </article>;
+}
+
+function ScheduleDialog({ request, now, room, onClose, onSave }: {
+  request: PtmRequest | null; now: number; room: string; onClose: () => void; onSave: (r: PtmRequest, f: ScheduleForm) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [f, setF] = useState<ScheduleForm | null>(null);
+  const [shown, setShown] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(0); // the real clock at the last Schedule press (`now` can be a minute old)
+  const [busy, setBusy] = useState(false);
+  const [forId, setForId] = useState<string | null>(null);
+  if ((request?.id ?? null) !== forId) { setForId(request?.id ?? null); setF(request ? scheduleFormOf(request, now, room) : null); setShown(false); }
+  const form = f ?? (request ? scheduleFormOf(request, now, room) : null);
+  if (!request || !form) return null;
+  const errors = shown ? scheduleErrors(form, Math.max(now, checkedAt)) : {};
+  const set = <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => setF({ ...form, [k]: v });
+  const again = request.status === "Scheduled";
+  const durations: number[] = (REQUEST_DURATIONS as readonly number[]).includes(form.mins) ? [...REQUEST_DURATIONS] : [...REQUEST_DURATIONS, form.mins].sort((a, b) => a - b);
+  async function submit() {
+    if (!request || !form) return;
+    const at = Date.now();
+    setShown(true); setCheckedAt(at);
+    if (Object.keys(scheduleErrors(form, at)).length) return;
+    setBusy(true);
+    try { await onSave(request, form); } catch (error) { fail(toast, error, "Could not save the meeting"); } finally { setBusy(false); }
+  }
+  return <Modal open onClose={onClose} width="max-w-xl" title={again ? "Reschedule meeting" : "Schedule meeting"}
+    subtitle={`${request.studentName || "Student"}${request.parentName ? ` · ${request.parentName}` : ""}${request.preferred ? ` · prefers ${request.preferred}` : ""}`}
+    footer={<><Button variant="ghost" onClick={onClose}>Close</Button><Button disabled={busy} onClick={() => void submit()}>{again ? "Save changes" : "Schedule"}</Button></>}>
+    <div className="space-y-4">
+      {request.agenda && <p className="rounded-md bg-surface-container-low px-3 py-2 text-sm"><span className="font-semibold">Agenda: </span><span className="text-on-surface-variant">{request.agenda}</span></p>}
+      <div role="group" aria-label="Mode" className="grid grid-cols-2 gap-2">
+        {([["In-Person", "In person", MapPin], ["Virtual", "Online (Google Meet)", Video]] as const).map(([mode, label, Icon]) =>
+          <button key={mode} type="button" aria-pressed={form.mode === mode} onClick={() => set("mode", mode)}
+            className={cn("flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-semibold transition",
+              form.mode === mode ? "border-secondary bg-info-container text-secondary ring-2 ring-secondary/15" : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low")}>
+            <Icon size={16} />{label}</button>)}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Date" required error={errors.date}><Input type="date" value={form.date} onChange={(e) => set("date", e.target.value)} /></Field>
+        <Field label="Time" required><Input type="time" value={form.time} onChange={(e) => set("time", e.target.value)} /></Field>
+        <Field label="Duration" error={errors.mins}>
+          <Select value={String(form.mins)} onChange={(e) => set("mins", Number(e.target.value))}>{durations.map((d) => <option key={d} value={d}>{d} min</option>)}</Select>
+        </Field>
+      </div>
+      {form.mode === "Virtual"
+        ? <div>
+          <Field label="Google Meet link" required error={errors.link} hint="Create the meeting in Google Meet and paste its link">
+            <Input value={form.link} maxLength={LINK_MAX} placeholder="https://meet.google.com/abc-defg-hij" onChange={(e) => set("link", e.target.value)} />
+          </Field>
+          <a href={MEET_NEW} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-secondary hover:underline"><ExternalLink size={12} />Create a Meet</a>
+        </div>
+        : <Field label="Room" required error={errors.room} hint="Where the parent should come"><Input value={form.room} maxLength={ROOM_MAX} placeholder="e.g. Room 204" onChange={(e) => set("room", e.target.value)} /></Field>}
+      <Field label="Note to the parent" error={errors.note} hint={`Optional. ${form.note.length} / ${NOTE_MAX}`}>
+        <Textarea value={form.note} onChange={(e) => set("note", e.target.value)} placeholder="e.g. Please bring the last test paper." />
+      </Field>
+    </div>
+  </Modal>;
+}
+
+function ReasonDialog<T extends { id: string; studentName?: string; startMs?: number; start?: string }>({ target, title, label, cta, empty, placeholder, onClose, onConfirm }: {
+  target: T | null; title: string; label: string; cta: string; empty: string; placeholder: string; onClose: () => void; onConfirm: (t: T, reason: string) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [forId, setForId] = useState<string | null>(null);
+  if ((target?.id ?? null) !== forId) { setForId(target?.id ?? null); setReason(""); setErr(""); }
+  async function go() {
+    if (!target) return;
+    const e = reasonError(reason, empty);
+    if (e) { setErr(e); return; }
+    setBusy(true);
+    try { await onConfirm(target, reason); } catch (error) { fail(toast, error, `Could not ${cta.toLowerCase()}`); } finally { setBusy(false); }
+  }
+  const when = target && startMsOf(target) ? ` · ${whenMs(startMsOf(target))}` : "";
+  return <Modal open={!!target} onClose={onClose} title={title} subtitle={target ? `${target.studentName || "Student"}${when}` : undefined}
+    footer={<><Button variant="ghost" onClick={onClose}>Keep</Button><Button variant="danger" disabled={busy} onClick={() => void go()}>{cta}</Button></>}>
+    <Field label={label} required error={err || undefined} hint={`The parent is told, with this note. ${reason.length} / ${REASON_MAX}`}>
+      <Textarea value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} placeholder={placeholder} />
+    </Field>
+  </Modal>;
+}
+
+function DoneDialog({ request, onClose, onDone }: { request: PtmRequest | null; onClose: () => void; onDone: (r: PtmRequest, minutes: string) => Promise<void> }) {
+  const toast = useToast();
+  const [minutes, setMinutes] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [forId, setForId] = useState<string | null>(null);
+  if ((request?.id ?? null) !== forId) { setForId(request?.id ?? null); setMinutes(""); setErr(""); }
+  async function go() {
+    if (!request) return;
+    if (minutes.trim().length > MINUTES_MAX) { setErr(`At most ${MINUTES_MAX} characters`); return; }
+    setBusy(true);
+    try { await onDone(request, minutes); } catch (error) { fail(toast, error, "Could not update the meeting"); } finally { setBusy(false); }
+  }
+  return <Modal open={!!request} onClose={onClose} title="Mark meeting done" subtitle={request ? `${request.studentName || "Student"} · ${whenMs(startMsOf(request))}` : undefined}
+    footer={<><Button variant="ghost" onClick={onClose}>Close</Button><Button disabled={busy} onClick={() => void go()}>Mark done</Button></>}>
+    <Field label="Notes for the parent" error={err || undefined} hint={`Optional: what was discussed and agreed. The parent sees these. ${minutes.length} / ${MINUTES_MAX}`}>
+      <Textarea value={minutes} onChange={(e) => { setMinutes(e.target.value); setErr(""); }} placeholder="Key points and follow-ups" />
+    </Field>
+  </Modal>;
+}
 
 const STATE_BADGE: Record<ReturnType<typeof bookingState>, [string, "brand" | "success" | "danger" | "neutral" | "warning"]> = {
   upcoming: ["Scheduled", "brand"], live: ["Now", "success"], ended: ["Held", "neutral"], attended: ["Attended", "success"], missed: ["Missed", "warning"], cancelled: ["Cancelled", "danger"],
 };
-
-type SlotStore = ReturnType<typeof useCollection<PtmSlot>>;
-type BookingStore = ReturnType<typeof useCollection<PtmBooking>>;
-
-function Bookings({ board, now, ready, slots, bookings, staffId, teacher }: {
-  board: ReturnType<typeof bookingBoard>; now: number; ready: boolean; slots: SlotStore; bookings: BookingStore; staffId: string; teacher: string;
-}) {
-  const toast = useToast();
-  const [showPast, setShowPast] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [cancelling, setCancelling] = useState<PtmBooking | null>(null);
-  const [withdrawing, setWithdrawing] = useState<PtmSlot | null>(null);
-  const [busy, setBusy] = useState(false);
-  if (!ready) return <LoadingSkeleton variant="card" label="Loading bookings…" />;
-
-  const publish = async (rows: Parameters<typeof slots.create>[0][]) => {
-    for (const r of rows) await slots.create(r);
-    toast(`${rows.length} slot${rows.length === 1 ? "" : "s"} published. Parents can book ${rows.length === 1 ? "it" : "them"} in the parent app.`);
-  };
-  const withdraw = async (slot: PtmSlot) => {
-    if (slotTaken(slot.id, bookings.rows)) { toast("A parent has booked this slot. Cancel the meeting first.", "error"); return; }
-    setBusy(true);
-    try { await slots.remove(slot.id); setWithdrawing(null); toast("Slot withdrawn"); }
-    catch (error) { fail(toast, error, "Could not withdraw the slot"); }
-    finally { setBusy(false); }
-  };
-  const cancel = async (b: PtmBooking, reason: string, alsoWithdraw: boolean) => {
-    await bookings.update(b.id, teacherCancelPatch(reason));
-    let note = "Meeting cancelled. The parent is told and the slot is open again.";
-    if (alsoWithdraw) {
-      try { await slots.remove(b.slotId || b.id); note = "Meeting cancelled and the slot withdrawn. The parent is told."; }
-      catch { note = "Meeting cancelled (the parent is told), but the slot could not be withdrawn."; }
-    }
-    setCancelling(null);
-    toast(note);
-  };
-
-  return <section aria-label="Parent bookings" className="space-y-5">
-    <Callout icon={Info} action={<Button size="sm" className="!h-9 !rounded-full" onClick={() => setPublishing(true)}><Plus size={16} />Publish slots</Button>} className="flex-wrap">
-      Parents of your students book these slots in the parent app. You and the school office can publish slots; you can cancel a booked meeting with a note to the parent.
-    </Callout>
-    <div className="grid gap-5 xl:grid-cols-3">
-      <Panel title="Booked" icon={CalendarCheck} tone="purple" subtitle={`${board.upcoming.length} upcoming`} className="xl:col-span-2">
-        {!board.upcoming.length ? <EmptyBlock card={false} icon={CalendarCheck} title="No bookings yet" hint="Meetings parents book on your slots show here." className="!py-8" />
-          : <div className="grid gap-3 md:grid-cols-2">{board.upcoming.map((b) => <BookingCard key={b.id} b={b} now={now} onCancel={() => setCancelling(b)} />)}</div>}
-      </Panel>
-      <Panel title="Open slots" icon={Clock} tone="success" subtitle={`${board.open.length} free to book`}>
-        {!board.open.length ? <p className="text-sm text-on-surface-variant">No open slots. Use Publish slots to offer times to parents.</p>
-          : <div className="space-y-3.5">{slotsByDay(board.open).map((g) => <div key={g.day} className="space-y-2">
-            <p className="text-xs font-bold text-on-surface">{g.day}</p>
-            <ul className="flex flex-wrap gap-2" aria-label={`Open slots ${g.day}`}>{g.slots.map((s) => <li key={s.id}
-              className="inline-flex items-center gap-1 rounded-full bg-success-container/60 py-1 pr-1 pl-3 text-sm font-medium ring-1 ring-success/15" title={[s.room, ...(s.modes ?? [])].filter(Boolean).join(" · ")}>
-              {timeOfMs(startMsOf(s))} <span className="text-on-surface-variant">· {s.mins ?? 20} min</span>
-              <button type="button" aria-label={`Withdraw slot ${timeOfMs(startMsOf(s))} ${g.day}`} onClick={() => setWithdrawing(s)}
-                className="grid size-6 cursor-pointer place-items-center rounded-full text-on-surface-variant hover:bg-white hover:text-error"><X size={14} /></button></li>)}</ul>
-          </div>)}</div>}
-      </Panel>
-    </div>
-    {board.past.length > 0 && <div className="space-y-3">
-      <button type="button" onClick={() => setShowPast(!showPast)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-lowest px-3.5 py-1.5 text-xs font-semibold text-on-surface-variant hover:text-on-surface"><History size={14} aria-hidden />{showPast ? "Hide" : "Show"} past and cancelled ({board.past.length})</button>
-      {showPast && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{board.past.map((b) => <BookingCard key={b.id} b={b} now={now} />)}</div>}
-    </div>}
-
-    <PublishSlotsDialog open={publishing} onClose={() => setPublishing(false)} onPublish={publish}
-      build={(f) => buildTeacherSlots(f, { staffId, teacher, slots: slots.rows, now: Math.max(now, Date.now()), when: whenMs })} />
-    <CancelBookingDialog booking={cancelling} onClose={() => setCancelling(null)} onConfirm={cancel} />
-    <Modal open={!!withdrawing} onClose={() => setWithdrawing(null)} title="Withdraw this slot?"
-      footer={<><Button variant="ghost" onClick={() => setWithdrawing(null)}>Keep</Button>
-        <Button variant="danger" disabled={busy} onClick={() => withdrawing && withdraw(withdrawing)}>Withdraw slot</Button></>}>
-      <p>{withdrawing ? `Parents can no longer book ${whenMs(startMsOf(withdrawing))}.` : ""}</p>
-    </Modal>
-  </section>;
-}
-
-function PublishSlotsDialog({ open, onClose, onPublish, build }: {
-  open: boolean; onClose: () => void; onPublish: (rows: Parameters<SlotStore["create"]>[0][]) => Promise<void>;
-  build: (f: TeacherSlotForm) => ReturnType<typeof buildTeacherSlots>;
-}) {
-  const [f, setF] = useState<TeacherSlotForm>(blankSlotForm);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const set = <K extends keyof TeacherSlotForm>(k: K, v: TeacherSlotForm[K]) => { setF((p) => ({ ...p, [k]: v })); setErr(""); };
-  const close = () => { setF(blankSlotForm()); setErr(""); onClose(); };
-  async function submit() {
-    const r = build(f);
-    if ("error" in r) { setErr(r.error); return; }
-    setBusy(true);
-    try { await onPublish(r.rows); close(); } catch { setErr("Could not publish the slots. Check that each slot is in the future and try again."); } finally { setBusy(false); }
-  }
-  return <Modal open={open} onClose={close} title="Publish meeting slots" subtitle="Parents of your students can book them in the parent app."
-    footer={<><Button variant="outline" onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void submit()}>{busy ? "Publishing…" : "Publish"}</Button></>}>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Date" required><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
-      <Field label="First slot at" required><Input type="time" value={f.from} onChange={(e) => set("from", e.target.value)} /></Field>
-      <Field label="Number of slots"><Input type="number" min={1} max={20} value={f.count} onChange={(e) => set("count", e.target.value)} /></Field>
-      <Field label="Minutes each"><Input type="number" min={5} max={120} value={f.mins} onChange={(e) => set("mins", e.target.value)} /></Field>
-      <Field label="Gap between slots (min)"><Input type="number" min={0} max={60} value={f.gap} onChange={(e) => set("gap", e.target.value)} /></Field>
-      <div className="flex items-end gap-4 pb-2 text-sm">
-        <label className="flex items-center gap-2"><Checkbox checked={f.inPerson} onChange={(e) => set("inPerson", e.target.checked)} />In person</label>
-        <label className="flex items-center gap-2"><Checkbox checked={f.virtual} onChange={(e) => set("virtual", e.target.checked)} />Virtual</label>
-      </div>
-      {f.inPerson && <Field label="Room" required hint="Where the parent should come" className="sm:col-span-2"><Input value={f.room} onChange={(e) => set("room", e.target.value)} placeholder="e.g. Room 204" /></Field>}
-      {f.virtual && <Field label="Google Meet link" hint="Optional" className="sm:col-span-2"><Input value={f.link} onChange={(e) => set("link", e.target.value)} placeholder="https://meet.google.com/…" /></Field>}
-    </div>
-    {err && <p className="mt-3 text-sm text-error" role="alert">{err}</p>}
-  </Modal>;
-}
-
-function CancelBookingDialog({ booking, onClose, onConfirm }: { booking: PtmBooking | null; onClose: () => void; onConfirm: (b: PtmBooking, reason: string, alsoWithdraw: boolean) => Promise<void> }) {
-  const toast = useToast();
-  const [reason, setReason] = useState("");
-  const [withdraw, setWithdraw] = useState(false);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [forId, setForId] = useState<string | null>(null);
-  if ((booking?.id ?? null) !== forId) { setForId(booking?.id ?? null); setReason(""); setWithdraw(false); setErr(""); }
-  async function go() {
-    if (!booking) return;
-    const e = cancelReasonError(reason);
-    if (e) { setErr(e); return; }
-    setBusy(true);
-    try { await onConfirm(booking, reason, withdraw); } catch (error) { fail(toast, error, "Could not cancel the meeting"); } finally { setBusy(false); }
-  }
-  return <Modal open={!!booking} onClose={onClose} title="Cancel this meeting?" subtitle={booking ? `${booking.studentName || "Student"} · ${whenMs(startMsOf(booking))}` : undefined}
-    footer={<><Button variant="ghost" onClick={onClose}>Keep</Button><Button variant="danger" disabled={busy} onClick={() => void go()}>Cancel meeting</Button></>}>
-    <div className="space-y-3">
-      <Field label="Note to the parent" required error={err || undefined} hint={`The parent is told the meeting is cancelled, with this note. ${reason.length} / ${CANCEL_REASON_MAX}`}>
-        <Textarea value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} placeholder="e.g. I am on exam duty then. Please book another time." />
-      </Field>
-      <Switch checked={withdraw} onChange={setWithdraw} label="Also withdraw this slot (otherwise it is open for booking again)" />
-    </div>
-  </Modal>;
-}
-
 const STATE_PTONE: Record<string, PortalTone> = { brand: "brand", success: "success", danger: "danger", neutral: "neutral", warning: "warning" };
 
+/** An earlier slot booking (ptm_bookings): read-only history, plus Join / Cancel while it is still ahead. */
 function BookingCard({ b, now, onCancel }: { b: PtmBooking; now: number; onCancel?: () => void }) {
   const state = bookingState(b, now);
   const [label, tone] = STATE_BADGE[state];

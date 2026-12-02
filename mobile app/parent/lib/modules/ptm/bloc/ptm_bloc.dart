@@ -5,7 +5,7 @@ import '../repositories/ptm_repository_interface.dart';
 export 'ptm_events.dart';
 export 'ptm_states.dart';
 
-/// Meetings, teachers and slots of the selected child (cache-first; bookings push fresh data).
+/// Meeting requests and teachers of the selected child (cache-first; writes push fresh data).
 class PtmBloc extends ChildDataBloc<PtmData> {
-  PtmBloc(IPtmRepository repo) : super(repo.watchPtm);
+  PtmBloc(IPtmRepository repo) : super(repo.watchMeetings);
 }

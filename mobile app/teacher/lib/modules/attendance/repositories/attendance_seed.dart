@@ -188,6 +188,27 @@ final Seed attendanceSeed = {
       'id': 'ls_2', 'studentId': 'stu_150', 'type': 'Family', 'from': _k(_today().add(const Duration(days: 1))), 'to': _k(_today().add(const Duration(days: 1))),
       'reason': 'Family', 'parent': 'Parent / Guardian', 'note': 'We need to travel out of town for a family event. Kindly grant one day leave.', 'files': [], 'status': 'Pending',
     },
+    // shaped like the parent app's student_leaves docs (cat, appliedOn, attachment)
+    {
+      'id': 'ls_3', 'studentId': 'stu_105', 'classId': 'cls_10B', 'name': 'Aditya Kapoor', 'roll': 5, 'type': 'Personal Leave', 'cat': 'leave',
+      'from': _k(_today().add(const Duration(days: 3))), 'to': _k(_today().add(const Duration(days: 4))), 'reason': 'Cousin\'s wedding in Jaipur',
+      'parent': 'Mr. Patel (Father)', 'appliedOn': DateTime.now().subtract(const Duration(hours: 5)).toIso8601String(),
+      'attachment': {'name': 'Wedding_Invitation.pdf', 'size': 240000}, 'files': [], 'status': 'Pending',
+    },
+    {
+      'id': 'ls_4', 'studentId': 'stu_108', 'classId': 'cls_10B', 'name': 'Meera Khan', 'roll': 8, 'type': 'Medical Leave', 'cat': 'medical',
+      'from': _k(_today().subtract(const Duration(days: 6))), 'to': _k(_today().subtract(const Duration(days: 5))), 'reason': 'Dental surgery',
+      'parent': 'Mrs. Singh (Mother)', 'appliedOn': DateTime.now().subtract(const Duration(days: 8)).toIso8601String(), 'files': [],
+      'status': 'Approved', 'decisionNote': 'Get well soon. Notes will be shared on the class group.',
+      'decidedAt': DateTime.now().subtract(const Duration(days: 7)).toIso8601String(),
+    },
+    {
+      'id': 'ls_5', 'studentId': 'stu_111', 'classId': 'cls_10B', 'name': 'Rohan Nair', 'roll': 11, 'type': 'Personal Leave', 'cat': 'leave',
+      'from': _k(_today().subtract(const Duration(days: 2))), 'to': _k(_today().subtract(const Duration(days: 2))), 'reason': 'Family trip',
+      'parent': 'Mr. Sharma (Father)', 'appliedOn': DateTime.now().subtract(const Duration(days: 4)).toIso8601String(), 'files': [],
+      'status': 'Rejected', 'decisionNote': 'The unit test is on that day. Please plan the trip for the weekend.',
+      'decidedAt': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
+    },
   ],
   'att_medical': [
     {

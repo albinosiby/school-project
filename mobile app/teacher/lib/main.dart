@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -65,21 +66,33 @@ void _listenForPush() {
   });
 }
 
+/// Largest ScreenUtil scale: sizes never grow past the design on big screens.
+const double kMaxUiScale = 1.0;
+
 class TeacherApp extends StatelessWidget {
   const TeacherApp({super.key});
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) {
-          // Phones in portrait use the 390x844 Figma frame. A phone held sideways keeps 1:1 sizes (scaling up would
-          // waste its short height). Tablets and desktops scale like the phone column (kContentMaxWidth).
+          // ScreenUtil scales the 390x844 Figma frame to the screen. Smaller phones scale down; on bigger phones (or a
+          // small "Display size" setting) the scale is capped at 1, so they show more content instead of larger
+          // buttons and cards. A phone held sideways keeps 1:1 sizes. Tablets and desktops scale like the phone
+          // column (kContentMaxWidth), with the same cap.
           final mobile = box.maxWidth < Breakpoints.mobile;
-          const k = kContentMaxWidth / AppConstants.designWidth;
-          final design = mobile
-              ? const Size(AppConstants.designWidth, AppConstants.designHeight)
-              : isPhoneLandscape(box.biggest)
-                  ? box.biggest
-                  : Size(box.maxWidth / k, box.maxHeight / k);
+          final Size design;
+          if (mobile) {
+            design = Size(
+              math.max(AppConstants.designWidth, box.maxWidth / kMaxUiScale),
+              math.max(AppConstants.designHeight, box.maxHeight / kMaxUiScale),
+            );
+          } else if (isPhoneLandscape(box.biggest)) {
+            design = box.biggest;
+          } else {
+            // ScreenUtil measures the whole window: pick the design size that gives the column's scale
+            final scale = math.min(kContentMaxWidth / AppConstants.designWidth, kMaxUiScale);
+            design = Size(box.maxWidth / scale, box.maxHeight / scale);
+          }
           return ScreenUtilInit(
             designSize: design,
             minTextAdapt: true,

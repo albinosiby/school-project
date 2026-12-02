@@ -98,7 +98,7 @@ String notificationActionLabel(AppNotification n) {
     'fees' => 'View fees',
     'message' || 'chat' || 'meeting' => 'Open conversation',
     'transport' => 'Track the bus',
-    'ptm' => 'Open PTM bookings',
+    'ptm' => 'Open meetings',
     'behaviour' => 'View behaviour',
     'documents' => 'Open document requests',
     'certificate' => 'View certificates',

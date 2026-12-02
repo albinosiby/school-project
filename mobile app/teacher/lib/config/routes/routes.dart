@@ -108,7 +108,12 @@ class RoutePaths {
   static String liveClassJoin(String id) => '/live-classes/join/$id';
   static const String liveClassSchedule = '/live-classes/schedule';
   static const String leaveManagement = '/leave-management';
+  /// Parents' leave requests for students of the teacher's classes (push notifications for a new request open it).
+  static const String studentLeaves = '/leave-management/students';
+  /// Parent meeting requests (schedule / decline / cancel / mark done); push notifications for new requests open it.
   static const String meetings = '/meetings';
+  /// Class-wide parent meetings the teacher organises (`pm_meetings`), opened from the Meetings page.
+  static const String classMeetings = '/meetings/class';
   static const String meetingSchedule = '/meetings/schedule';
   static const String meetingJoinPath = '/meetings/join/:id';
   static String meetingJoin(String id) => '/meetings/join/$id';

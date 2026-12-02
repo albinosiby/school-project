@@ -145,9 +145,10 @@ void main() {
       expect(find.text('fitness.pdf'), findsOneWidget);
     });
 
-    testWidgets('More links to Documents', (tester) async {
+    testWidgets('More no longer lists Documents or Behaviour', (tester) async {
       await pumpApp(tester, location: RoutePaths.more);
-      expect(find.text('Documents'), findsWidgets);
+      expect(find.text('Requested by teachers'), findsNothing);
+      expect(find.text('Merits & notes'), findsNothing);
     });
   });
 }

@@ -26,7 +26,7 @@ bool queryAllowed(RemoteQuery q, String staffId) {
   if (const {'staff_leaves', 'staff_attendance', 'staff_regularizations'}.contains(q.collection)) return q.eq['staffId'] == staffId;
   // own HR card and photo: read by document id only (rules: docId == staff)
   if (const {'staff_self', 'staff_hr_photos'}.contains(q.collection)) return q.eq['__name__'] == staffId;
-  if (_private.hasMatch(q.collection) || const {'msg_threads', 'msg_messages', 'msg_meetings', 'ptm_slots', 'ptm_bookings'}.contains(q.collection)) return q.eq['teacherId'] == staffId;
+  if (_private.hasMatch(q.collection) || const {'msg_threads', 'msg_messages', 'msg_meetings', 'ptm_slots', 'ptm_bookings', 'ptm_requests'}.contains(q.collection)) return q.eq['teacherId'] == staffId;
   return false;
 }
 
@@ -60,6 +60,15 @@ bool writeAllowed(RemoteWrite w, String staffId) {
     case 'msg_meetings':
       // own thread's meeting; `reminders` may only be cleared, never set
       return !w.delete && d['teacherId'] == staffId && (!d.containsKey('reminders') || (d['reminders'] as Map).isEmpty) && const {'scheduled', 'cancelled'}.contains(d['status']);
+    case 'ptm_requests':
+      // teacher steps of contract 13.7a: exactly the keys of one transition (affectedKeys().hasOnly)
+      const steps = {
+        'Scheduled': {'status', 'mode', 'start', 'startMs', 'mins', 'room', 'link', 'note', 'scheduledAt', 'updatedAt', 'updatedBy'},
+        'Declined': {'status', 'declineReason', 'declinedAt', 'updatedAt', 'updatedBy'},
+        'Cancelled': {'status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'updatedAt', 'updatedBy'},
+        'Completed': {'status', 'minutes', 'completedAt', 'updatedAt', 'updatedBy'},
+      };
+      return !w.delete && steps[d['status']] != null && d.keys.toSet().difference(steps[d['status']]!).isEmpty;
     default:
       return _private.hasMatch(w.collection) && (w.delete || d['teacherId'] == staffId);
   }
@@ -299,6 +308,8 @@ void main() {
       final remote = {
         'student_leaves': [{'id': 'sl_1', 'studentId': 'stu_1', 'classId': 'cls_10B', 'status': 'Pending', 'by': 'Mr. X (Father)', 'decidedBy': null}],
         'staff': [{'id': 'stf_025', 'name': 'Mrs. Anita Sharma'}],
+        // the rules let only the class teacher decide
+        'classes': [{'id': 'cls_10B', 'classTeacherId': 'stf_025'}],
       };
       final c = slip.write(ctx, remote, {'id': 'sl_1', 'status': 'Clarify', 'decisionNote': 'Which dates?'});
       expect(c.map((w) => w.collection), ['student_leaves', 'att_slip_state']);
@@ -329,6 +340,7 @@ void main() {
           {'id': 'p1', 'studentId': 'stu_3', 'classId': 'cls_10B', 'type': 'Personal Leave', 'cat': 'leave', 'status': 'Pending'},
         ],
         'staff': [{'id': 'stf_025', 'name': 'Mrs. Anita Sharma'}],
+        'classes': [{'id': 'cls_10B', 'classTeacherId': 'stf_025'}],
       };
       final rows = a.build(ctx, remote);
       expect(rows.map((r) => r['id']), ['m1', 'm2']);

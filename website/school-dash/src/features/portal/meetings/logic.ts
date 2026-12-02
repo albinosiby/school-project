@@ -2,13 +2,13 @@
 //   - Class meetings: the teacher app's `pm_meetings` (teacher-private, teacherId = staffId; meeting_models.dart Meeting,
 //     meeting_schedule_screen.dart, LocalMeetingRepository.save). Scheduling / changing / deleting one makes the
 //     `onClassMeetingForParents` function notify the class's parents (functions/parent.js).
-//   - Parent bookings: `ptm_slots` the school office publishes per teacher and the `ptm_bookings/{slotId}` parents make
-//     (contract 13.7; parent app FirebasePtmRepository). Teachers read their own, publish and withdraw their own open slots
-//     (never one with a Scheduled booking) and cancel a booking on their own slot with a reason (cancelledBy "teacher");
-//     onPtmBookingWritten tells the parent and frees the slot (firestore.rules teacherSlotOk / ptmSlotTaken).
+//   - Parent requests: `ptm_requests` (contract 13.7a). A parent asks one of the child's teachers for a meeting; the teacher
+//     schedules / reschedules it (room or Google Meet link), declines it, cancels it or marks it done, each with exactly the
+//     fields firestore.rules allows (affectedKeys().hasOnly); onPtmRequestWritten tells the parent.
+//   - Earlier slot bookings: `ptm_bookings` from the retired slot system (13.7), kept as history; a Scheduled one can still
+//     be cancelled with a reason (cancelledBy "teacher").
 //   - Chat meetings: `msg_meetings` scheduled from a parent conversation (see ../messages/logic.ts).
 import { normalizeMeetLink } from "../messages/logic";
-import { buildSlots, type SlotDoc, type SlotForm } from "@/features/people/studentLogic";
 
 export type AgendaTopic = { title: string; mins: number; objective?: string; resource?: string | null };
 export type ClassMeetingStatus = "draft" | "upcoming" | "completed";
@@ -138,30 +138,12 @@ export function bookingState(b: PtmBooking, now: number): BookingState {
 export const canJoinBooking = (b: PtmBooking, now: number) =>
   b.mode === "Virtual" && !!b.link && (b.status ?? "Scheduled") === "Scheduled" && now >= startMsOf(b) - JOIN_LEAD_MS && now < endMsOf(b);
 
-/** The teacher's booked meetings (upcoming soonest first, the rest latest first) and open future slots. */
-export function bookingBoard(slots: PtmSlot[], bookings: PtmBooking[], staffId: string, now: number) {
+/** The teacher's earlier slot bookings: upcoming soonest first, the rest latest first. */
+export function bookingBoard(bookings: PtmBooking[], staffId: string, now: number) {
   const mine = bookings.filter((b) => b.teacherId === staffId);
   const upcoming = mine.filter((b) => ["upcoming", "live"].includes(bookingState(b, now))).sort((a, b) => startMsOf(a) - startMsOf(b));
   const past = mine.filter((b) => !["upcoming", "live"].includes(bookingState(b, now))).sort((a, b) => startMsOf(b) - startMsOf(a));
-  const taken = new Set(mine.filter((b) => b.status === "Scheduled").map((b) => b.slotId || b.id));
-  const open = slots.filter((s) => s.teacherId === staffId && startMsOf(s) > now && !s.booked && !taken.has(s.id)).sort((a, b) => startMsOf(a) - startMsOf(b));
-  return { upcoming, past, open };
-}
-
-/** A Scheduled booking holds the slot: it cannot be withdrawn until the booking is cancelled. */
-export const slotTaken = (slotId: string, bookings: PtmBooking[]) => bookings.some((b) => (b.slotId || b.id) === slotId && b.status === "Scheduled");
-
-export type TeacherSlotForm = Omit<SlotForm, "teacherId">;
-export const blankSlotForm = (): TeacherSlotForm => ({ date: "", from: "15:00", count: "4", mins: "15", gap: "5", room: "", link: "", inPerson: true, virtual: false });
-/**
- * The teacher's own Publish slots: the office's rules (studentLogic.buildSlots: 1–20 future slots of 5–120 minutes, a mode,
- * a room for in-person, an https link) for this teacher only, not overlapping their existing future slots.
- */
-export function buildTeacherSlots(f: TeacherSlotForm, ctx: { staffId: string; teacher: string; slots: PtmSlot[]; now: number; when: (ms: number) => string }):
-  { error: string } | { rows: SlotDoc[] } {
-  const existing = ctx.slots.filter((s) => s.teacherId === ctx.staffId).map((s) => ({ teacherId: s.teacherId, startMs: startMsOf(s), mins: s.mins ?? 20 }));
-  const r = buildSlots({ ...f, teacherId: ctx.staffId }, { staff: [{ id: ctx.staffId, name: ctx.teacher }], existing, now: ctx.now, when: ctx.when });
-  return "error" in r ? { error: r.error.replace(`${ctx.teacher} already has`, "You already have") } : r;
+  return { upcoming, past };
 }
 
 export const CANCEL_REASON_MAX = 500;
@@ -185,16 +167,94 @@ export function whenMs(ms: number) {
   const d = new Date(ms);
   return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${timeOfMs(ms)}`;
 }
-/** Slots grouped by local day, in order. */
-export function slotsByDay(slots: PtmSlot[]) {
-  const out: { day: string; slots: PtmSlot[] }[] = [];
-  for (const s of slots) {
-    const d = new Date(startMsOf(s));
-    const day = `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-    const g = out.find((x) => x.day === day);
-    if (g) g.slots.push(s); else out.push({ day, slots: [s] });
+// ---- parent meeting requests (ptm_requests, contract 13.7a) ---------------------------------------------------------
+
+export type RequestMode = "In-Person" | "Virtual";
+export type RequestStatus = "Requested" | "Scheduled" | "Declined" | "Cancelled" | "Completed";
+export type PtmRequest = {
+  id: string; studentId?: string; classId?: string; studentName?: string; teacherId: string; teacher?: string; parentUid?: string; parentName?: string;
+  mode?: string; agenda?: string; preferred?: string; status?: string; requestedAt?: string;
+  start?: string; startMs?: number; mins?: number; room?: string; link?: string; note?: string; scheduledAt?: string;
+  declineReason?: string; declinedAt?: string; cancelledBy?: string; cancelReason?: string; cancelledAt?: string;
+  minutes?: string; completedAt?: string; joinedAt?: string;
+};
+
+export const REQUEST_DURATIONS = [15, 20, 30, 45, 60] as const;
+export const NOTE_MAX = 500;
+export const ROOM_MAX = 120;
+export const LINK_MAX = 500;
+export const MINUTES_MAX = 2000;
+export const REASON_MAX = 500;
+export const MEET_NEW = "https://meet.google.com/new";
+export const MEET_PREFIX = "https://meet.google.com/";
+export const isVirtual = (mode?: string) => mode === "Virtual";
+
+/** Open requests (oldest first), upcoming scheduled meetings (soonest first) and the rest (latest first). A Scheduled meeting
+ *  whose start + length has passed counts as past (13.7a). */
+export function requestBoard(rows: PtmRequest[], staffId: string, now: number) {
+  const mine = rows.filter((r) => r.teacherId === staffId);
+  const asked = (r: PtmRequest) => Date.parse(r.requestedAt ?? "") || 0;
+  const requests = mine.filter((r) => (r.status ?? "Requested") === "Requested").sort((a, b) => asked(a) - asked(b));
+  const upcoming = mine.filter((r) => r.status === "Scheduled" && endMsOf(r) > now).sort((a, b) => startMsOf(a) - startMsOf(b));
+  const past = mine.filter((r) => !requests.includes(r) && !upcoming.includes(r))
+    .sort((a, b) => (startMsOf(b) || asked(b)) - (startMsOf(a) || asked(a)));
+  return { requests, upcoming, past };
+}
+
+export type ScheduleForm = { mode: RequestMode; date: string; time: string; mins: number; room: string; link: string; note: string };
+const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** The Schedule form of a request: a Scheduled one starts from its current time and place; a new one from the parent's mode,
+ *  tomorrow at 15:00, 20 minutes. */
+export function scheduleFormOf(r: PtmRequest, now: number, room = ""): ScheduleForm {
+  const mode: RequestMode = isVirtual(r.mode) ? "Virtual" : "In-Person";
+  if (r.status === "Scheduled" && startMsOf(r)) {
+    const d = new Date(startMsOf(r));
+    return { mode, date: localDate(d), time: localTime(d), mins: r.mins ?? 20, room: r.room ?? "", link: r.link ?? "", note: r.note ?? "" };
   }
-  return out;
+  const d = new Date(now); d.setDate(d.getDate() + 1);
+  return { mode, date: localDate(d), time: "15:00", mins: 20, room, link: "", note: "" };
+}
+
+/** Inline errors of the Schedule form (the rules: future start, 5–120 minutes, a room or a Meet link, note ≤ 500). */
+export function scheduleErrors(f: ScheduleForm, now: number) {
+  const e: Partial<Record<"date" | "mins" | "room" | "link" | "note", string>> = {};
+  const start = new Date(`${f.date}T${f.time}:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || !/^\d{2}:\d{2}$/.test(f.time) || isNaN(start.getTime())) e.date = "Choose a date and time";
+  else if (start.getTime() <= now) e.date = "Choose a future date and time";
+  if (!(Number.isInteger(f.mins) && f.mins >= 5 && f.mins <= 120)) e.mins = "Use 5–120 minutes";
+  if (f.mode === "Virtual") {
+    const link = normalizeMeetLink(f.link);
+    if (!f.link.trim()) e.link = "Paste the Google Meet link";
+    else if (!link || !link.startsWith(MEET_PREFIX) || link.length > LINK_MAX) e.link = "Use a Google Meet link like https://meet.google.com/abc-defg-hij";
+  } else if (!f.room.trim()) e.room = "Enter where the parent should come";
+  else if (f.room.trim().length > ROOM_MAX) e.room = `At most ${ROOM_MAX} characters`;
+  if (f.note.trim().length > NOTE_MAX) e.note = `At most ${NOTE_MAX} characters`;
+  return e;
+}
+
+/** The ptm_requests patch of schedule / reschedule (the store adds updatedAt / updatedBy). Exactly the keys the rules allow. */
+export function schedulePatch(f: ScheduleForm, nowIso = new Date().toISOString()) {
+  const start = new Date(`${f.date}T${f.time}:00`);
+  const virtual = f.mode === "Virtual";
+  return {
+    status: "Scheduled", mode: f.mode, start: start.toISOString(), startMs: start.getTime(), mins: f.mins,
+    room: virtual ? "" : f.room.trim(), link: virtual ? normalizeMeetLink(f.link) ?? f.link.trim() : "", note: f.note.trim(), scheduledAt: nowIso,
+  };
+}
+
+/** "" when a decline / cancel reason is fine (1–500 characters: the parent sees it). */
+export function reasonError(reason: string, empty: string) {
+  const r = reason.trim();
+  if (!r) return empty;
+  if (r.length > REASON_MAX) return `At most ${REASON_MAX} characters`;
+  return "";
+}
+export const declinePatch = (reason: string, now = new Date().toISOString()) => ({ status: "Declined", declineReason: reason.trim(), declinedAt: now });
+/** Complete: minutes are optional (left out when empty), at most 2000 characters. */
+export function completePatch(minutes: string, now = new Date().toISOString()): { status: "Completed"; completedAt: string; minutes?: string } {
+  const m = minutes.trim();
+  return m ? { status: "Completed", minutes: m, completedAt: now } : { status: "Completed", completedAt: now };
 }
 
 // ---- chat meetings (msg_meetings) ---------------------------------------------------------------------------------

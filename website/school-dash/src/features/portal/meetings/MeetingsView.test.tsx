@@ -21,10 +21,14 @@ const base = () => seed({
     { id: "pm_3", teacherId: "stf_1", title: "Orientation", classId: "cls_10B", format: "In-Person Meeting", date: "2026-06-05", time: "09:00", venue: "Hall", status: "completed", summary: "All good" },
     { id: "pm_x", teacherId: "stf_2", title: "Not mine", classId: "cls_10B", date: "2026-11-29", time: "09:00", status: "upcoming" },
   ],
-  ptm_slots: [
-    { id: "pts_stf_1_a", teacherId: "stf_1", startMs: ms("2026-11-27", "14:00"), mins: 20, modes: ["Virtual"], booked: true },
-    { id: "pts_stf_1_b", teacherId: "stf_1", startMs: ms("2026-11-27", "15:00"), mins: 20, modes: ["In-Person"], room: "R-1", booked: false },
-    { id: "pts_stf_2_c", teacherId: "stf_2", startMs: ms("2026-11-27", "15:00"), mins: 20, booked: false },
+  ptm_requests: [
+    { id: "ptr_uid_p1_1", studentId: "s1", classId: "cls_10B", studentName: "Aarav", teacherId: "stf_1", teacher: "Anita Rao", parentUid: "uid_p1", parentName: "Rahul",
+      mode: "Virtual", agenda: "Maths progress", preferred: "Weekday after 3 pm", status: "Requested", requestedAt: "2026-11-25T10:00:00.000Z" },
+    { id: "ptr_uid_p2_2", studentId: "s2", classId: "cls_10B", studentName: "Bina", teacherId: "stf_1", parentName: "Meera", mode: "In-Person", agenda: "Reading",
+      status: "Scheduled", start: new Date(ms("2026-11-30", "15:00")).toISOString(), startMs: ms("2026-11-30", "15:00"), mins: 20, room: "R-204", link: "", note: "Bring the diary" },
+    { id: "ptr_uid_p2_3", studentId: "s2", classId: "cls_10B", studentName: "Bina", teacherId: "stf_1", parentName: "Meera", mode: "Virtual", agenda: "Sports",
+      status: "Declined", declineReason: "Discussed at PTM", requestedAt: "2026-11-10T10:00:00.000Z" },
+    { id: "ptr_x", studentId: "s9", studentName: "Other", teacherId: "stf_2", status: "Requested", mode: "In-Person", agenda: "x" },
   ],
   ptm_bookings: [
     { id: "pts_stf_1_a", slotId: "pts_stf_1_a", teacherId: "stf_1", teacher: "Anita Rao", studentId: "s1", studentName: "Aarav", classId: "cls_10B", parentName: "Rahul",
@@ -45,7 +49,7 @@ describe("Parent meetings", () => {
   it("shows the overview and the class meetings, with join, agenda and actions", async () => {
     base();
     const { user } = renderUI(<MeetingsView />);
-    expect(screen.getByLabelText("Overview")).toHaveTextContent("1Class meetings ahead1This week1Booked by parents1Chat meetings ahead");
+    expect(screen.getByLabelText("Overview")).toHaveTextContent("1Class meetings ahead1This week1Parent requests1Chat meetings ahead");
     const card = screen.getByRole("article", { name: "Meeting Term 1 review" });
     expect(card).toHaveTextContent("10-B parents • Academic Review");
     expect(card).toHaveTextContent("Tomorrow");
@@ -126,67 +130,119 @@ describe("Parent meetings", () => {
     expect(getRow("pm_meetings", "pm_1")).toMatchObject({ title: "Term 1 results", status: "upcoming", invite: true, agenda: expect.arrayContaining([expect.objectContaining({ title: "Trips" })]) });
   });
 
-  it("lists parent bookings and the open slots", async () => {
+  it("lists requests, upcoming and past meetings, and old slot bookings, with no slot publishing", async () => {
     base();
     const { user } = renderUI(<MeetingsView />);
-    await user.click(screen.getByRole("tab", { name: /Parent bookings/ }));
-    const card = screen.getByRole("article", { name: "Booking Aarav" });
-    expect(card).toHaveTextContent("Aarav · 10-B");
-    expect(card).toHaveTextContent("Booked by Rahul");
-    expect(card).toHaveTextContent("Agenda: Maths progress");
-    expect(card).toHaveTextContent("Fri 27 Nov, 2:00 PM · 20 min");
-    expect(card).toHaveTextContent("Join opens 10 minutes before the start");
-    expect(screen.getByRole("list", { name: /Open slots/ })).toHaveTextContent("3:00 PM · 20 min");
-    expect(screen.getAllByRole("list", { name: /Open slots/ })).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: /Show past and cancelled \(1\)/ }));
+    await user.click(screen.getByRole("tab", { name: /Parent requests/ }));
+    const reqs = screen.getAllByRole("article", { name: "Request Aarav" });
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]).toHaveTextContent("Aarav · 10-B");
+    expect(reqs[0]).toHaveTextContent("Requested by Rahul");
+    expect(reqs[0]).toHaveTextContent("Prefers online (Google Meet)");
+    expect(reqs[0]).toHaveTextContent("Weekday after 3 pm");
+    expect(reqs[0]).toHaveTextContent("Agenda: Maths progress");
+    expect(screen.queryByText("Other")).not.toBeInTheDocument();
+    const up = screen.getAllByRole("article", { name: "Request Bina" })[0]!;
+    expect(up).toHaveTextContent("Mon 30 Nov, 3:00 PM · 20 min");
+    expect(up).toHaveTextContent("In person · R-204");
+    expect(up).toHaveTextContent("Note: Bring the diary");
+    expect(within(up).getByRole("button", { name: "Reschedule" })).toBeInTheDocument();
+    expect(within(up).getByRole("button", { name: "Mark done" })).toBeInTheDocument();
+    expect(screen.getByText("Past (1)")).toBeInTheDocument();
+    expect(screen.getAllByRole("article", { name: "Request Bina" })[1]).toHaveTextContent("Declined · Discussed at PTM");
+    expect(screen.getByText("Earlier slot bookings (2)")).toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Booking Bina" })).toHaveTextContent("Cancelled by the parent");
-    expect(within(screen.getByRole("article", { name: "Booking Bina" })).queryByRole("button", { name: /Cancel meeting/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Publish slots/ })).not.toBeInTheDocument();
     expect(writes).toHaveLength(0);
   });
 
-  it("publishes own slots, refusing past and overlapping ones", async () => {
+  it("schedules a request online with a Meet link, writing only the allowed keys", async () => {
     base();
     const { user } = renderUI(<MeetingsView />);
-    await user.click(screen.getByRole("tab", { name: /Parent bookings/ }));
-    await user.click(screen.getByRole("button", { name: "Publish slots" }));
-    const d = dialog("Publish meeting slots");
-    await user.click(within(d).getByRole("button", { name: "Publish" }));
-    expect(d).toHaveTextContent("Choose a date and a start time.");
-    await user.type(field("Date", d), "2026-11-26");
-    await user.click(within(d).getByRole("button", { name: "Publish" }));
-    expect(d).toHaveTextContent("The first slot must be in the future.");
-    await user.clear(field("Date", d)); await user.type(field("Date", d), "2026-11-27");
-    await user.type(field("Room", d), "R-204");
-    await user.click(within(d).getByRole("button", { name: "Publish" }));
-    expect(d).toHaveTextContent("You already have a slot around Fri 27 Nov, 3:00 PM.");
-    await user.clear(field("Date", d)); await user.type(field("Date", d), "2026-11-28");
-    await user.clear(field("Number of slots", d)); await user.type(field("Number of slots", d), "2");
-    await user.click(within(d).getByRole("button", { name: "Publish" }));
-    expect(writesTo("ptm_slots").map((w) => w.id)).toEqual(["pts_stf_1_202611281500", "pts_stf_1_202611281520"]);
-    expect(getRow("ptm_slots", "pts_stf_1_202611281520")).toMatchObject({ teacherId: "stf_1", teacher: "Anita Rao", startMs: ms("2026-11-28", "15:20"), mins: 15, modes: ["In-Person"], room: "R-204", link: "", booked: false });
-    expect(screen.getByText("2 slots published. Parents can book them in the parent app.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Parent requests/ }));
+    await user.click(within(screen.getByRole("article", { name: "Request Aarav" })).getByRole("button", { name: "Schedule" }));
+    const d = dialog("Schedule meeting");
+    expect(within(d).getByRole("button", { name: "Online (Google Meet)" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(d).getByRole("link", { name: "Create a Meet" })).toHaveAttribute("href", "https://meet.google.com/new");
+    expect(within(d).getByRole("link", { name: "Create a Meet" })).toHaveAttribute("target", "_blank");
+    expect(field("Duration", d)).toHaveValue("20");
+    await user.click(within(d).getByRole("button", { name: "Schedule" }));
+    expect(d).toHaveTextContent("Paste the Google Meet link");
+    await user.type(field("Google Meet link", d), "https://zoom.us/j/1");
+    await user.click(within(d).getByRole("button", { name: "Schedule" }));
+    expect(d).toHaveTextContent("Use a Google Meet link like https://meet.google.com/abc-defg-hij");
+    expect(writes).toHaveLength(0);
+    await user.clear(field("Google Meet link", d)); await user.type(field("Google Meet link", d), "meet.google.com/abc-defg-hij");
+    await user.selectOptions(field("Duration", d), "30");
+    await user.type(field("Note to the parent", d), "See you then");
+    await user.click(within(d).getByRole("button", { name: "Schedule" }));
+    expect(await screen.findByText("Meeting scheduled. The parent is told.")).toBeInTheDocument();
+    const start = new Date(2026, 10, 28, 15, 0);
+    expect(getRow("ptm_requests", "ptr_uid_p1_1")).toMatchObject({ status: "Scheduled", mode: "Virtual", start: start.toISOString(), startMs: start.getTime(), mins: 30,
+      room: "", link: "https://meet.google.com/abc-defg-hij", note: "See you then", agenda: "Maths progress" });
+    expect(Object.keys(writesTo("ptm_requests")[0]!.data!).sort()).toEqual(["link", "mins", "mode", "note", "room", "scheduledAt", "start", "startMs", "status", "updatedAt", "updatedBy"]);
   });
 
-  it("cancels a booked meeting with a note (optionally withdrawing the slot) and withdraws open slots", async () => {
+  it("reschedules in person, declines, cancels and marks done with reasons and notes", async () => {
     base();
     const { user } = renderUI(<MeetingsView />);
-    await user.click(screen.getByRole("tab", { name: /Parent bookings/ }));
-    await user.click(within(screen.getByRole("article", { name: "Booking Aarav" })).getByRole("button", { name: /Cancel meeting/ }));
+    await user.click(screen.getByRole("tab", { name: /Parent requests/ }));
+    const up = () => screen.getAllByRole("article", { name: "Request Bina" })[0]!;
+    await user.click(within(up()).getByRole("button", { name: "Reschedule" }));
+    let d = dialog("Reschedule meeting");
+    expect(field("Room", d)).toHaveValue("R-204");
+    expect(field("Date", d)).toHaveValue("2026-11-30");
+    await user.clear(field("Room", d));
+    await user.click(within(d).getByRole("button", { name: "Save changes" }));
+    expect(d).toHaveTextContent("Enter where the parent should come");
+    await user.type(field("Room", d), "Staff room");
+    await user.clear(field("Time", d)); await user.type(field("Time", d), "16:00");
+    await user.click(within(d).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Meeting rescheduled. The parent is told.")).toBeInTheDocument();
+    expect(getRow("ptm_requests", "ptr_uid_p2_2")).toMatchObject({ status: "Scheduled", mode: "In-Person", room: "Staff room", link: "", startMs: ms("2026-11-30", "16:00") });
+
+    await user.click(within(screen.getByRole("article", { name: "Request Aarav" })).getByRole("button", { name: "Decline" }));
+    d = dialog("Decline this request?");
+    await user.click(within(d).getByRole("button", { name: "Decline request" }));
+    expect(d).toHaveTextContent("Tell the parent why you are declining");
+    await user.type(field("Reason for the parent", d), "Already discussed");
+    await user.click(within(d).getByRole("button", { name: "Decline request" }));
+    expect(getRow("ptm_requests", "ptr_uid_p1_1")).toMatchObject({ status: "Declined", declineReason: "Already discussed" });
+    expect(Object.keys(writesTo("ptm_requests")[1]!.data!).sort()).toEqual(["declineReason", "declinedAt", "status", "updatedAt", "updatedBy"]);
+
+    await user.click(within(up()).getByRole("button", { name: "Mark done" }));
+    d = dialog("Mark meeting done");
+    await user.type(field("Notes for the parent", d), "Read 20 minutes daily");
+    await user.click(within(d).getByRole("button", { name: "Mark done" }));
+    expect(getRow("ptm_requests", "ptr_uid_p2_2")).toMatchObject({ status: "Completed", minutes: "Read 20 minutes daily" });
+    expect(Object.keys(writesTo("ptm_requests")[2]!.data!).sort()).toEqual(["completedAt", "minutes", "status", "updatedAt", "updatedBy"]);
+  });
+
+  it("cancels a scheduled meeting with a reason", async () => {
+    base();
+    const { user } = renderUI(<MeetingsView />);
+    await user.click(screen.getByRole("tab", { name: /Parent requests/ }));
+    await user.click(within(screen.getAllByRole("article", { name: "Request Bina" })[0]!).getByRole("button", { name: "Cancel" }));
     const d = dialog("Cancel this meeting?");
     await user.click(within(d).getByRole("button", { name: "Cancel meeting" }));
     expect(d).toHaveTextContent("Tell the parent why the meeting is cancelled");
-    await user.type(field("Note to the parent", d), "Exam duty at that time");
-    await user.click(within(d).getByRole("switch"));
+    await user.type(field("Note to the parent", d), "Exam duty");
     await user.click(within(d).getByRole("button", { name: "Cancel meeting" }));
-    expect(getRow("ptm_bookings", "pts_stf_1_a")).toMatchObject({ status: "Cancelled", cancelledBy: "teacher", cancelReason: "Exam duty at that time", studentId: "s1" });
-    expect(Object.keys(writesTo("ptm_bookings")[0]!.data!).sort()).toEqual(["cancelReason", "cancelledAt", "cancelledBy", "status", "updatedAt", "updatedBy"]);
-    expect(writesTo("ptm_slots")).toEqual([expect.objectContaining({ op: "delete", id: "pts_stf_1_a" })]);
-    expect(screen.getByText("Meeting cancelled and the slot withdrawn. The parent is told.")).toBeInTheDocument();
+    expect(getRow("ptm_requests", "ptr_uid_p2_2")).toMatchObject({ status: "Cancelled", cancelledBy: "teacher", cancelReason: "Exam duty" });
+    expect(Object.keys(writesTo("ptm_requests")[0]!.data!).sort()).toEqual(["cancelReason", "cancelledAt", "cancelledBy", "status", "updatedAt", "updatedBy"]);
+  });
 
-    await user.click(screen.getByRole("button", { name: /Withdraw slot 3:00 PM/ }));
-    await user.click(within(dialog("Withdraw this slot?")).getByRole("button", { name: "Withdraw slot" }));
-    expect(getRow("ptm_slots", "pts_stf_1_b")).toBeUndefined();
-    expect(getRow("ptm_slots", "pts_stf_2_c")).toBeDefined();
+  it("still cancels an earlier slot booking with a note", async () => {
+    base();
+    const { user } = renderUI(<MeetingsView />);
+    await user.click(screen.getByRole("tab", { name: /Parent requests/ }));
+    await user.click(within(screen.getByRole("article", { name: "Booking Aarav" })).getByRole("button", { name: /Cancel meeting/ }));
+    const d = dialog("Cancel this meeting?");
+    await user.type(field("Note to the parent", d), "Exam duty at that time");
+    await user.click(within(d).getByRole("button", { name: "Cancel meeting" }));
+    expect(getRow("ptm_bookings", "pts_stf_1_a")).toMatchObject({ status: "Cancelled", cancelledBy: "teacher", cancelReason: "Exam duty at that time" });
+    expect(Object.keys(writesTo("ptm_bookings")[0]!.data!).sort()).toEqual(["cancelReason", "cancelledAt", "cancelledBy", "status", "updatedAt", "updatedBy"]);
+    expect(writesTo("ptm_slots")).toHaveLength(0);
   });
 
   it("schedules, reschedules and cancels chat meetings with a card in the thread", async () => {

@@ -9,6 +9,7 @@ import '../../../modules/attendance/screens/marks_entry_screen.dart';
 import '../../../modules/attendance/screens/marks_screen.dart';
 import '../../../modules/attendance/screens/medical_slips_screen.dart';
 import '../../../modules/attendance/screens/self_log_screen.dart';
+import '../../../modules/attendance/screens/student_leaves_screen.dart';
 import '../../../modules/attendance/screens/trends_screen.dart';
 import '../routes.dart';
 
@@ -27,6 +28,7 @@ final List<RouteBase> attendanceRoutes = [
   GoRoute(path: RoutePaths.medicalSlips, builder: (_, st) => MedicalSlipsScreen(studentId: st.uri.queryParameters['student'])),
   GoRoute(path: RoutePaths.attendanceHistory, builder: (_, _) => const AttendanceOverviewScreen()),
   GoRoute(path: RoutePaths.leaveSlipDetail, builder: (_, st) => LeaveSlipScreen(id: st.pathParameters['id']!)),
+  GoRoute(path: RoutePaths.studentLeaves, builder: (_, _) => const StudentLeavesScreen()),
   GoRoute(path: RoutePaths.marks, builder: (_, st) => MarksScreen(classId: st.uri.queryParameters['class'])),
   GoRoute(
     path: RoutePaths.marksEnter,

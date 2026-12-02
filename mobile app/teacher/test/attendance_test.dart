@@ -127,10 +127,10 @@ void main() {
 
     test('overview bloc approves a pending slip', () async {
       final bloc = getIt<OverviewBloc>()..add(const OverviewLoadRequested());
-      await expectLater(bloc.stream, emitsThrough(predicate<OverviewState>((s) => s.status == LoadStatus.loaded && s.pendingSlips.length == 2)));
+      await expectLater(bloc.stream, emitsThrough(predicate<OverviewState>((s) => s.status == LoadStatus.loaded && s.pendingSlips.length == 3))); // ls_1, ls_2, ls_3
       expect(bloc.state.schedule.length, 3);
       bloc.add(const OverviewLeaveSlipApproved('ls_2'));
-      await expectLater(bloc.stream, emitsThrough(predicate<OverviewState>((s) => s.pendingSlips.length == 1)));
+      await expectLater(bloc.stream, emitsThrough(predicate<OverviewState>((s) => s.pendingSlips.length == 2)));
       await bloc.close();
     });
 
@@ -276,7 +276,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('Approve').first);
         await t.pumpAndSettle();
-        expect(db.list('att_slips').where((s) => s['status'] == 'Approved').length, 1);
+        expect(db.list('att_slips').where((s) => s['status'] == 'Approved').length, 2); // + the seeded ls_4
       }));
 
   testWidgets('leave slip approve', (t) => quiet(() async {

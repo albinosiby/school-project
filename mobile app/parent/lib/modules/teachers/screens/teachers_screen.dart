@@ -19,7 +19,7 @@ enum TeacherSort {
 }
 
 /// Figma 5.6 "View Teachers List": class teacher card, searchable / filterable subject faculty,
-/// call (simulated), message (chat thread) and book PTM per teacher. Follows the child switcher.
+/// call (simulated), message (chat thread) and request a PTM per teacher. Follows the child switcher.
 class TeachersScreen extends StatelessWidget {
   const TeachersScreen({super.key});
 
@@ -72,9 +72,7 @@ class _TeachersBodyState extends State<_TeachersBody> {
         TeacherSort.name =>
           a.name
               .replaceAll(RegExp(r'^(Mr|Mrs|Ms|Dr)\.?\s+'), '')
-              .compareTo(
-                b.name.replaceAll(RegExp(r'^(Mr|Mrs|Ms|Dr)\.?\s+'), ''),
-              ),
+              .compareTo(b.name.replaceAll(RegExp(r'^(Mr|Mrs|Ms|Dr)\.?\s+'), '')),
         TeacherSort.subject => a.subject.compareTo(b.subject),
         TeacherSort.designation => a.designation.compareTo(b.designation),
       },
@@ -182,83 +180,69 @@ class _TeachersBodyState extends State<_TeachersBody> {
   }
 }
 
-void _message(BuildContext context, Teacher t) => context.push(
-  RoutePaths.chatWith(t.threadId, teacher: t.name, role: t.role),
-);
+void _message(BuildContext context, Teacher t) =>
+    context.push(RoutePaths.chatWith(t.threadId, teacher: t.name, role: t.role));
 
 /// Teacher detail sheet: contact details and the three actions.
-Future<void> showTeacherSheet(BuildContext context, Teacher t) =>
-    showAppSheet<void>(
-      context,
-      title: t.displayName,
-      subtitle: [t.subject, t.designation, t.room].where((s) => s.isNotEmpty).join(' • '),
-      builder: (ctx) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+Future<void> showTeacherSheet(BuildContext context, Teacher t) => showAppSheet<void>(
+  context,
+  title: t.displayName,
+  subtitle: [t.subject, t.designation, t.room].where((s) => s.isNotEmpty).join(' • '),
+  builder: (ctx) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (t.isClassTeacher) ...[
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Pill('Class Teacher', icon: Icons.star_rounded),
+        ),
+        SizedBox(height: 12.h),
+      ],
+      AppInfoTile(icon: Icons.schedule_rounded, label: 'OFFICE HOURS', value: t.officeHours),
+      SizedBox(height: 8.h),
+      AppInfoTile(icon: Icons.call_outlined, label: 'PHONE', value: t.phone),
+      SizedBox(height: 8.h),
+      AppInfoTile(icon: Icons.alternate_email_rounded, label: 'EMAIL', value: t.email),
+      SizedBox(height: 16.h),
+      Row(
         children: [
-          if (t.isClassTeacher) ...[
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Pill('Class Teacher', icon: Icons.star_rounded),
+          Expanded(
+            child: AppButton(
+              'Call',
+              icon: Icons.call_rounded,
+              kind: BtnKind.outline,
+              onPressed: () {
+                Navigator.pop(ctx);
+                simulateCall(context, t.name, t.phone);
+              },
             ),
-            SizedBox(height: 12.h),
-          ],
-          AppInfoTile(
-            icon: Icons.schedule_rounded,
-            label: 'OFFICE HOURS',
-            value: t.officeHours,
           ),
-          SizedBox(height: 8.h),
-          AppInfoTile(
-            icon: Icons.call_outlined,
-            label: 'PHONE',
-            value: t.phone,
-          ),
-          SizedBox(height: 8.h),
-          AppInfoTile(
-            icon: Icons.alternate_email_rounded,
-            label: 'EMAIL',
-            value: t.email,
-          ),
-          SizedBox(height: 16.h),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  'Call',
-                  icon: Icons.call_rounded,
-                  kind: BtnKind.outline,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    simulateCall(context, t.name, t.phone);
-                  },
-                ),
-              ),
-              SizedBox(width: 10.w),
-              Expanded(
-                child: AppButton(
-                  'Message',
-                  icon: Icons.chat_outlined,
-                  kind: BtnKind.soft,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _message(context, t);
-                  },
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 10.h),
-          AppButton(
-            'Book PTM',
-            icon: Icons.event_available_rounded,
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.push(RoutePaths.ptmWith(t.id));
-            },
+          SizedBox(width: 10.w),
+          Expanded(
+            child: AppButton(
+              'Message',
+              icon: Icons.chat_outlined,
+              kind: BtnKind.soft,
+              onPressed: () {
+                Navigator.pop(ctx);
+                _message(context, t);
+              },
+            ),
           ),
         ],
       ),
-    );
+      SizedBox(height: 10.h),
+      AppButton(
+        'Request PTM',
+        icon: Icons.event_available_rounded,
+        onPressed: () {
+          Navigator.pop(ctx);
+          context.push(RoutePaths.ptmWith(t.id));
+        },
+      ),
+    ],
+  ),
+);
 
 class _ClassTeacherCard extends StatelessWidget {
   const _ClassTeacherCard({required this.teacher});
@@ -286,11 +270,7 @@ class _ClassTeacherCard extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 2),
                 ),
-                child: Icon(
-                  Icons.star_rounded,
-                  size: 12.r,
-                  color: Colors.white,
-                ),
+                child: Icon(Icons.star_rounded, size: 12.r, color: Colors.white),
               ),
             ),
           ],
@@ -306,38 +286,21 @@ class _ClassTeacherCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 8.w,
-                      vertical: 3.h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: C.primary,
-                      borderRadius: BorderRadius.circular(R.pill),
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                    decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(R.pill)),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.star_rounded,
-                          size: 12.r,
-                          color: Colors.white,
-                        ),
+                        Icon(Icons.star_rounded, size: 12.r, color: Colors.white),
                         SizedBox(width: 3.w),
                         Text(
                           'Class Teacher',
-                          style: T.small.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11.sp,
-                          ),
+                          style: T.small.copyWith(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 11.sp),
                         ),
                       ],
                     ),
                   ),
-                  Text(
-                    '${teacher.room} • ${teacher.designation}',
-                    style: T.small.copyWith(color: C.onSurfaceVariant),
-                  ),
+                  Text('${teacher.room} • ${teacher.designation}', style: T.small.copyWith(color: C.onSurfaceVariant)),
                 ],
               ),
               SizedBox(height: 4.h),
@@ -356,11 +319,7 @@ class _ClassTeacherCard extends StatelessWidget {
               SizedBox(height: 2.h),
               Row(
                 children: [
-                  Icon(
-                    Icons.schedule_rounded,
-                    size: 13.r,
-                    color: C.onSurfaceVariant,
-                  ),
+                  Icon(Icons.schedule_rounded, size: 13.r, color: C.onSurfaceVariant),
                   SizedBox(width: 4.w),
                   Flexible(
                     child: Text(
@@ -394,11 +353,7 @@ class _TeacherRow extends StatelessWidget {
     onTap: () => showTeacherSheet(context, teacher),
     child: Row(
       children: [
-        _TeacherPhoto(
-          teacher.name,
-          size: 56,
-          tone: teacher.isClassTeacher ? Tone.brand : Tone.neutral,
-        ),
+        _TeacherPhoto(teacher.name, size: 56, tone: teacher.isClassTeacher ? Tone.brand : Tone.neutral),
         SizedBox(width: 12.w),
         Expanded(
           child: Column(
@@ -407,20 +362,11 @@ class _TeacherRow extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 6.w,
-                      vertical: 2.h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: C.surfaceLow,
-                      borderRadius: BorderRadius.circular(4.r),
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                    decoration: BoxDecoration(color: C.surfaceLow, borderRadius: BorderRadius.circular(4.r)),
                     child: Text(
                       teacher.designation,
-                      style: T.small.copyWith(
-                        fontSize: 11.sp,
-                        color: C.onSurfaceVariant,
-                      ),
+                      style: T.small.copyWith(fontSize: 11.sp, color: C.onSurfaceVariant),
                     ),
                   ),
                   SizedBox(width: 6.w),
@@ -474,11 +420,7 @@ class _MessageButton extends StatelessWidget {
         child: SizedBox(
           width: 44.r,
           height: 44.r,
-          child: Icon(
-            Icons.chat_outlined,
-            size: 20.r,
-            color: solid ? Colors.white : C.primary,
-          ),
+          child: Icon(Icons.chat_outlined, size: 20.r, color: solid ? Colors.white : C.primary),
         ),
       ),
     ),
@@ -511,17 +453,12 @@ class _TeacherPhoto extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: tone == Tone.neutral
-              ? [C.tealSoft, C.primarySoft]
-              : [c.bg, C.indigoSoft],
+          colors: tone == Tone.neutral ? [C.tealSoft, C.primarySoft] : [c.bg, C.indigoSoft],
         ),
       ),
       child: Text(
         initials,
-        style: T.h3.copyWith(
-          color: tone == Tone.neutral ? C.teal : c.fg,
-          fontSize: (size * .3).sp,
-        ),
+        style: T.h3.copyWith(color: tone == Tone.neutral ? C.teal : c.fg, fontSize: (size * .3).sp),
       ),
     );
   }
@@ -548,11 +485,7 @@ class _DirectoryFooter extends StatelessWidget {
           subtitle: 'Reach the school office for anything not listed here.',
           builder: (ctx) => Column(
             children: [
-              AppInfoTile(
-                icon: Icons.support_agent_rounded,
-                label: 'RECEPTION',
-                value: receptionPhone,
-              ),
+              AppInfoTile(icon: Icons.support_agent_rounded, label: 'RECEPTION', value: receptionPhone),
               SizedBox(height: 8.h),
               const AppInfoTile(
                 icon: Icons.schedule_rounded,
@@ -572,10 +505,7 @@ class _DirectoryFooter extends StatelessWidget {
           ),
         ),
         icon: Icon(Icons.help_outline_rounded, size: 16.r, color: C.primary),
-        label: Text(
-          'Directory Help',
-          style: T.smallStrong.copyWith(color: C.primary),
-        ),
+        label: Text('Directory Help', style: T.smallStrong.copyWith(color: C.primary)),
       ),
     ],
   );

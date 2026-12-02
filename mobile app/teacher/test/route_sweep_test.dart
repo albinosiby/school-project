@@ -14,8 +14,8 @@ const _routes = [
   '/timetable/weekly', '/classes/behaviour', '/classes/behaviour/new', '/classes/resources', '/students', '/homework/new', '/tasks/add',
   '/duties', '/attendance/mark', '/attendance/trends', '/attendance/self-log', '/attendance/medical-slips', '/attendance/history',
   '/marks', '/marks/enter', '/leave/apply', '/circulars', '/lesson-plans', '/tests', '/tests/new',
-  '/live-classes', '/live-classes/schedule', '/leave-management',
-  '/meetings', '/meetings/schedule', '/exam-duties', '/messages', '/messages/new', '/messages/drafts',
+  '/live-classes', '/live-classes/schedule', '/leave-management', '/leave-management/students',
+  '/meetings', '/meetings/class', '/meetings/schedule', '/exam-duties', '/messages', '/messages/new', '/messages/drafts',
 ];
 final _bad = RegExp(r'\b(null|NaN|undefined|Invalid Date|Instance of)\b');
 

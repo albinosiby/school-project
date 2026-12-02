@@ -2,6 +2,7 @@ import '../../lessons/models/lesson_plan_models.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../../utils/services/data_store.dart';
 import '../../home/models/timetable_models.dart';
+import '../../engage/models/meeting_request_models.dart' show meetingWhen;
 import '../models/more_models.dart';
 import 'more_repository_interface.dart';
 
@@ -9,7 +10,7 @@ class LocalMoreRepository implements IMoreRepository {
   LocalMoreRepository(this._db);
   final DataStore _db;
 
-  static const _collections = {'ls_plans', 'ts_tests', 'tk_tasks', 'ms_messages', 'tt_periods', 'lm_my', 'lm_balance', 'pm_meetings', 'ed_duties', 'lv_sessions'};
+  static const _collections = {'ls_plans', 'ts_tests', 'tk_tasks', 'ms_messages', 'tt_periods', 'lm_my', 'lm_balance', 'pm_meetings', 'ptm_requests', 'ed_duties', 'lv_sessions', 'att_slips', 'classes', 'students'};
 
   @override
   Future<MoreSummary> getSummary() async {
@@ -25,6 +26,8 @@ class LocalMoreRepository implements IMoreRepository {
       nextClass: _nextClass(),
       leaveBadge: _leaveBadge(),
       meetingBadge: _meetingBadge(),
+      studentLeaves: _pendingStudentLeaves(),
+      meetingRequests: _db.list('ptm_requests').where((r) => (r['status'] ?? 'Requested') == 'Requested').length,
       dutyBadge: _dutyBadge(),
       nextLive: _nextLive(),
     );
@@ -60,7 +63,26 @@ class LocalMoreRepository implements IMoreRepository {
     return '${'${b['type']}'.replaceAll(' Leave', '')} • $txt Days Available';
   }
 
+  /// Pending student leave requests of the classes the teacher is class teacher of (only she can decide them).
+  int _pendingStudentLeaves() {
+    final mine = {for (final c in _db.list('classes')) if (c['classTeacher'] == true) '${c['id']}'};
+    final classOf = {for (final s in _db.list('students')) '${s['id']}': '${s['classId']}'};
+    return _db.list('att_slips').where((l) {
+      final status = '${l['status'] ?? 'Pending'}';
+      final cls = '${l['classId'] ?? classOf['${l['studentId']}'] ?? ''}';
+      return status != 'Approved' && status != 'Rejected' && mine.contains(cls);
+    }).length;
+  }
+
+  /// The next scheduled parent meeting (`ptm_requests`), else the next class meeting (`pm_meetings`).
   String _meetingBadge() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final next = _db
+        .list('ptm_requests')
+        .where((r) => r['status'] == 'Scheduled' && (r['startMs'] as num? ?? 0) > now)
+        .map((r) => (r['startMs'] as num).toInt())
+        .fold<int?>(null, (a, b) => a == null || b < a ? b : a);
+    if (next != null) return 'Next: ${meetingWhen(DateTime.fromMillisecondsSinceEpoch(next))}';
     final today = todayIso();
     final up = _db.list('pm_meetings').where((m) => m['status'] != 'completed' && '${m['date']}'.compareTo(today) >= 0).toList()
       ..sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));

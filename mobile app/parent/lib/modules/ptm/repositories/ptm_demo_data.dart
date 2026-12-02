@@ -1,138 +1,179 @@
 import '../../../di/demo_data.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../teachers/models/teacher_models.dart';
+import '../../teachers/repositories/teachers_demo_data.dart';
 import '../models/ptm_models.dart';
 
-/// Demo meetings and teacher slots, relative to "now" (one upcoming meeting tomorrow, past ones this year).
+/// Demo meeting requests relative to "now", a few in each state: waiting for the teacher, scheduled (online and in
+/// person), completed with notes, declined, cancelled and one scheduled meeting whose time has passed.
 class PtmDemoData {
   PtmDemoData._();
 
-  static const slotMinutes = 20;
-
-  /// Afternoon PTM slots (minutes since midnight): 3:00 PM .. 4:20 PM.
-  static const slotStarts = [900, 920, 940, 960, 980];
+  static Meeting _m(
+    String childId,
+    String id,
+    Teacher? t, {
+    required DateTime requestedAt,
+    required String agenda,
+    MeetingMode mode = MeetingMode.inPerson,
+    MeetingStatus status = MeetingStatus.requested,
+    String? preferred,
+    DateTime? start,
+    int? mins,
+    String? room,
+    String? link,
+    String? note,
+    String? declineReason,
+    String? cancelledBy,
+    String? cancelReason,
+    String? minutes,
+  }) => Meeting(
+    id: 'ptr_demo_${childId}_$id',
+    childId: childId,
+    teacherId: t?.id ?? '',
+    teacherName: t?.name ?? 'Teacher',
+    teacherRole: teacherRoleOf(t),
+    title: meetingTitle(t),
+    agenda: agenda,
+    preferred: preferred,
+    mode: mode,
+    status: status,
+    requestedAt: requestedAt,
+    start: start,
+    mins: mins,
+    room: room,
+    link: link,
+    note: note,
+    declineReason: declineReason,
+    cancelledBy: cancelledBy,
+    cancelReason: cancelReason,
+    minutes: minutes,
+    updatedAt: requestedAt,
+  );
 
   static List<Meeting> meetings(String childId, {DateTime? now}) {
     final n = now ?? DateTime.now();
     final d = dateOnly(n);
-    final aarav = childId == DemoData.aarav.id;
-    if (aarav) {
+    final teachers = TeachersDemoData.forChild(childId);
+    Teacher? t(String id) => teachers.byId(id);
+    if (childId == DemoData.aarav.id) {
       return [
-        Meeting(
-          id: 'ptm_${childId}_1',
-          childId: childId,
-          title: 'Term 2 Academic Review & Pre-Board Road Map',
-          agenda: 'Class 10 board timelines, mock exams, and guidance',
-          teacherId: 'tch_anita',
-          teacherName: 'Mrs. Anita Sharma',
-          teacherRole: 'Mathematics • Class Lead',
+        _m(
+          childId,
+          'r1',
+          t('tch_kavita'),
+          requestedAt: n.subtract(const Duration(hours: 5)),
+          agenda: 'Aarav finds Hindi grammar hard. How can we help him practise at home?',
+          preferred: 'Weekday after 3 pm',
+          mode: MeetingMode.virtual,
+        ),
+        _m(
+          childId,
+          's1',
+          t('tch_anita'),
+          requestedAt: n.subtract(const Duration(days: 3)),
+          agenda: 'Term 2 review and the pre-board road map',
+          mode: MeetingMode.virtual,
+          status: MeetingStatus.scheduled,
           start: d.add(const Duration(days: 1, hours: 10, minutes: 30)),
           mins: 30,
-          mode: MeetingMode.virtual,
-          location: 'Google Meet',
           link: 'https://meet.google.com/ptm-revw-10b',
+          note: 'Please keep the half-yearly report card handy.',
         ),
-        Meeting(
-          id: 'ptm_${childId}_2',
-          childId: childId,
-          title: 'Term 1 Mid-Term Comprehensive Review',
-          agenda: 'Mid-term results, study plan and Science practicals',
-          teacherId: 'tch_anita',
-          teacherName: 'Mrs. Anita Sharma & Mr. Joseph Mathew',
-          teacherRole: 'Class Lead & Social Science',
-          start: d
-              .subtract(const Duration(days: 74))
-              .add(const Duration(hours: 11)),
+        _m(
+          childId,
+          's2',
+          t('tch_imran'),
+          requestedAt: n.subtract(const Duration(days: 2)),
+          agenda: 'Computer Science project marks and the group work',
+          status: MeetingStatus.scheduled,
+          start: d.add(const Duration(days: 4, hours: 15)),
+          mins: 20,
+          room: 'Computer Lab 2',
+        ),
+        _m(
+          childId,
+          'p1',
+          t('tch_anita'),
+          requestedAt: d.subtract(const Duration(days: 80)),
+          agenda: 'Mid-term results and study plan',
+          status: MeetingStatus.completed,
+          start: d.subtract(const Duration(days: 74)).add(const Duration(hours: 11)),
           mins: 30,
-          mode: MeetingMode.inPerson,
-          location: 'Room 204',
-          status: MeetingStatus.attended,
+          room: 'Room 204',
           minutes:
               'Aarav scored well in Mathematics and Science. Agreed to two extra practice papers a week for '
-              'Social Science before the half-yearly exams. Next review after Term 2 mock exams.',
+              'Social Science before the half-yearly exams. Next review after the Term 2 mock exams.',
         ),
-        Meeting(
-          id: 'ptm_${childId}_3',
-          childId: childId,
-          title: 'Class 10 Annual Orientation',
-          agenda: 'Board exam pattern, syllabus and school calendar',
-          teacherId: 'tch_anita',
-          teacherName: 'Class 10 Core Faculty Panel',
-          teacherRole: 'All subject teachers',
-          start: d
-              .subtract(const Duration(days: 170))
-              .add(const Duration(hours: 10)),
-          mins: 60,
+        _m(
+          childId,
+          'p2',
+          t('tch_priya'),
+          requestedAt: d.subtract(const Duration(days: 20)),
+          agenda: 'English essay writing',
+          status: MeetingStatus.declined,
+          declineReason: 'We covered this at the open house on Saturday. Please see the notes in the diary.',
+        ),
+        _m(
+          childId,
+          'p3',
+          t('tch_joseph'),
+          requestedAt: d.subtract(const Duration(days: 30)),
+          agenda: 'Social Science project deadline',
           mode: MeetingMode.virtual,
-          location: 'Google Meet',
-          link: 'https://meet.google.com/ori-entn-10b',
-          status: MeetingStatus.attended,
-          minutes:
-              'Board exam pattern, internal assessment weightage and the year calendar were presented. '
-              'Parents were asked to review the syllabus booklet and the attendance policy (75% minimum).',
+          status: MeetingStatus.cancelled,
+          cancelledBy: 'teacher',
+          cancelReason: 'I am away for the district science fair that day. Please send a new request.',
+          start: d.subtract(const Duration(days: 25)).add(const Duration(hours: 16)),
+          mins: 15,
+          link: 'https://meet.google.com/ssc-proj-10b',
+        ),
+        _m(
+          childId,
+          'p4',
+          t('tch_daniel'),
+          requestedAt: d.subtract(const Duration(days: 12)),
+          agenda: 'Sports day participation',
+          status: MeetingStatus.scheduled,
+          start: d.subtract(const Duration(days: 6)).add(const Duration(hours: 14)),
+          mins: 15,
+          room: 'Sports Room',
         ),
       ];
     }
     return [
-      Meeting(
-        id: 'ptm_${childId}_1',
-        childId: childId,
-        title: 'Term 1 Progress Discussion',
-        agenda: 'Reading habits, Mathematics practice and class participation',
-        teacherId: 'tch_vikram',
-        teacherName: 'Mr. Vikram Nair',
-        teacherRole: 'Library • Class Teacher',
+      _m(
+        childId,
+        'r1',
+        t('tch_vikram'),
+        requestedAt: n.subtract(const Duration(days: 1)),
+        agenda: 'Reading habits and library books for the holidays',
+        preferred: 'Friday morning',
+      ),
+      _m(
+        childId,
+        's1',
+        t('tch_vikram'),
+        requestedAt: n.subtract(const Duration(days: 4)),
+        agenda: 'Term 1 progress, Mathematics practice and class participation',
+        status: MeetingStatus.scheduled,
         start: d.add(const Duration(days: 3, hours: 15)),
         mins: 20,
-        mode: MeetingMode.inPerson,
-        location: 'Library',
+        room: 'Library',
       ),
-      Meeting(
-        id: 'ptm_${childId}_2',
-        childId: childId,
-        title: 'Class 8 Annual Orientation',
+      _m(
+        childId,
+        'p1',
+        t('tch_vikram'),
+        requestedAt: d.subtract(const Duration(days: 170)),
         agenda: 'Curriculum overview and co-curricular activities',
-        teacherId: 'tch_vikram',
-        teacherName: 'Class 8 Core Faculty Panel',
-        teacherRole: 'All subject teachers',
-        start: d
-            .subtract(const Duration(days: 165))
-            .add(const Duration(hours: 10)),
-        mins: 60,
         mode: MeetingMode.virtual,
-        location: 'Google Meet',
+        status: MeetingStatus.completed,
+        start: d.subtract(const Duration(days: 165)).add(const Duration(hours: 10)),
+        mins: 30,
         link: 'https://meet.google.com/ori-entn-08c',
-        status: MeetingStatus.attended,
-        minutes:
-            'Curriculum overview, clubs and the co-curricular calendar were shared with parents.',
+        minutes: 'Curriculum overview, clubs and the co-curricular calendar were shared.',
       ),
     ];
-  }
-
-  /// Slots for the next six school days (Mon-Fri). Some are already taken by other parents.
-  static List<PtmSlot> slots(List<Teacher> teachers, {DateTime? now}) {
-    final out = <PtmSlot>[];
-    var day = dateOnly(now ?? DateTime.now());
-    var days = 0;
-    while (days < 6) {
-      day = day.add(const Duration(days: 1));
-      if (day.weekday > DateTime.friday) continue;
-      for (final t in teachers) {
-        for (var i = 0; i < slotStarts.length; i++) {
-          final start = day.add(Duration(minutes: slotStarts[i]));
-          out.add(
-            PtmSlot(
-              id: 'slot_${t.id}_${day.month}${day.day}_${slotStarts[i]}',
-              teacherId: t.id,
-              start: start,
-              mins: slotMinutes,
-              booked: (days + i + t.id.length) % 3 == 0,
-            ),
-          );
-        }
-      }
-      days++;
-    }
-    return out;
   }
 }
