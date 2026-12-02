@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14B3C7"/>
+      <stop offset="1" stop-color="#0A5A73"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CFE7EF"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EAF6F9"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#06394A" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+
+  <g transform="translate(512 530) scale(0.86) translate(-512 -530)">
+  <g filter="url(#shadow)">
+    <!-- head -->
+    <circle cx="512" cy="318" r="112" fill="url(#body)"/>
+    <!-- shoulders -->
+    <path d="M262 726 C262 590 372 486 512 486 C652 486 762 590 762 726 L762 742 Q762 782 722 782 L302 782 Q262 782 262 742 Z" fill="url(#body)"/>
+  </g>
+
+  <!-- lanyard -->
+  <path d="M432 500 L500 618" stroke="#FBBF24" stroke-width="26" stroke-linecap="round" fill="none"/>
+  <path d="M592 500 L524 618" stroke="#FBBF24" stroke-width="26" stroke-linecap="round" fill="none"/>
+
+  <!-- ID badge -->
+  <g filter="url(#shadow)">
+    <rect x="404" y="600" width="216" height="252" rx="34" fill="url(#card)"/>
+  </g>
+  <rect x="404" y="600" width="216" height="64" rx="34" fill="#FBBF24"/>
+  <rect x="404" y="632" width="216" height="32" fill="#FBBF24"/>
+  <rect x="482" y="620" width="60" height="18" rx="9" fill="#FFFFFF" opacity="0.85"/>
+  <circle cx="512" cy="722" r="36" fill="#0E8BA3"/>
+  <rect x="452" y="782" width="120" height="16" rx="8" fill="#0A5A73"/>
+  <rect x="472" y="810" width="80" height="14" rx="7" fill="#7CC3D3"/>
+  </g>
+</svg>
