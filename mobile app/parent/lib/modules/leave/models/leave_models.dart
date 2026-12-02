@@ -52,6 +52,79 @@ int workingDaysBetween(DateTime from, DateTime to) {
   return n;
 }
 
+/// A medical slip / supporting document picked for a leave request: a photo (camera / gallery) or a PDF, uploaded to
+/// Storage `schools/{sid}/leave-slips/{classId}/{studentId}/…` with the request (storage.rules, at most 10 MB).
+class LeaveSlipFile extends Equatable {
+  const LeaveSlipFile({
+    required this.name,
+    required this.mime,
+    required this.size,
+    this.bytes,
+    this.path,
+  });
+  final String name, mime;
+  final int size;
+  final List<int>? bytes;
+
+  /// Local file path (camera / gallery / file picker); [bytes] wins when both are set.
+  final String? path;
+
+  static const maxBytes = 10 * 1024 * 1024;
+
+  /// MIME type of [name] for the allowed kinds (photos and PDF), else null.
+  static String? mimeOf(String name) {
+    final n = name.toLowerCase();
+    if (n.endsWith('.pdf')) return 'application/pdf';
+    if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg';
+    if (n.endsWith('.png')) return 'image/png';
+    if (n.endsWith('.heic')) return 'image/heic';
+    if (n.endsWith('.heif')) return 'image/heif';
+    if (n.endsWith('.webp')) return 'image/webp';
+    return null;
+  }
+
+  /// The type stored and checked by the rules: the name's type, else the picker's when it is an allowed one.
+  String get type {
+    final byName = mimeOf(name);
+    if (byName != null) return byName;
+    const allowed = {
+      'image/jpeg',
+      'image/png',
+      'image/heic',
+      'image/heif',
+      'image/webp',
+      'application/pdf',
+    };
+    return allowed.contains(mime) ? mime : '';
+  }
+
+  bool get isPdf => type == 'application/pdf';
+
+  /// "860 KB" / "1.2 MB"
+  String get sizeLabel => size < 1024 * 1024
+      ? '${(size / 1024).ceil()} KB'
+      : '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
+
+  /// The problem to show for this file, or null.
+  String? get problem {
+    if (type.isEmpty) return 'Attach a photo (JPG, PNG, HEIC) or a PDF.';
+    if (size <= 0) return '$name is empty.';
+    if (size > maxBytes) return '$name is larger than 10 MB.';
+    return null;
+  }
+
+  /// Storage-safe file name: characters outside [A-Za-z0-9._-] become `_`, at most 80 characters.
+  static String safeName(String name) {
+    final base = name.split(RegExp(r'[\\/]')).last;
+    final safe = base.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final s = safe.isEmpty ? 'slip' : safe;
+    return s.length <= 80 ? s : s.substring(s.length - 80);
+  }
+
+  @override
+  List<Object?> get props => [name, mime, size, path, bytes?.length];
+}
+
 class LeaveRequest extends Equatable {
   const LeaveRequest({
     required this.id,
@@ -64,6 +137,9 @@ class LeaveRequest extends Equatable {
     this.reviewerNote,
     this.type = LeaveType.other,
     this.attachment,
+    this.attachmentUrl,
+    this.attachmentType,
+    this.excusedMarks,
     this.reviewer,
   });
   final String id, childId, reason;
@@ -74,6 +150,12 @@ class LeaveRequest extends Equatable {
 
   /// Name of the attached slip / prescription, if any.
   final String? attachment;
+
+  /// Download URL and type of the uploaded file (null for requests sent before files were uploaded).
+  final String? attachmentUrl, attachmentType;
+
+  /// Register entries the school marked Excused for this approved leave (set by the server; null until then).
+  final int? excusedMarks;
 
   /// Teacher who reviewed it.
   final String? reviewer;
@@ -93,6 +175,9 @@ class LeaveRequest extends Equatable {
     reviewerNote,
     type,
     attachment,
+    attachmentUrl,
+    attachmentType,
+    excusedMarks,
     reviewer,
   ];
 }

@@ -1,95 +1,50 @@
 import '../../../constants/app_constants.dart';
 import '../../../di/demo_data.dart';
 import '../../../utils/exceptions/app_exception.dart';
+import '../../../utils/mixins/validation_mixins.dart';
 import '../../../utils/services/local_storage_service.dart';
 import '../../../utils/services/mock_latency.dart';
 import '../../family/models/family_models.dart';
-import '../models/auth_models.dart';
 import 'auth_demo_data.dart';
 import 'auth_repository_interface.dart';
 
-/// Accepts the demo guardian only (mobile [DemoData.guardian] phone, or [DemoData.demoEmail] / [DemoData.demoPassword]).
-/// Every passcode is [AuthDemoData.demoOtp]; the session is kept in local storage.
-class MockAuthRepository implements IAuthRepository {
-  MockAuthRepository(this._storage, {DateTime Function()? clock})
-    : _now = clock ?? DateTime.now;
+/// Accepts the demo guardian only ([DemoData.demoEmail] / [DemoData.demoPassword], or Google), who belongs to
+/// [AuthDemoData.schoolId]. The session is kept in local storage.
+class MockAuthRepository with ValidationMixin implements IAuthRepository {
+  MockAuthRepository(this._storage);
   final LocalStorageService _storage;
-  final DateTime Function() _now;
-  int _seq = 0;
 
-  static String digitsOf(String s) => s.replaceAll(RegExp(r'\D'), '');
-  static final _guardianMobile = digitsOf(DemoData.guardian.phone).substring(2);
+  /// Emails a reset link was "sent" to (for tests).
+  final List<String> resetEmails = [];
 
-  OtpChallenge _challenge(OtpChannel channel) {
-    final now = _now();
-    return OtpChallenge(
-      id: 'otp_${++_seq}',
-      phone: DemoData.guardian.phone,
-      channel: channel,
-      sentAt: now,
-      expiresAt: now.add(const Duration(minutes: 10)),
-    );
-  }
+  static AppException otherSchool() => AppException(
+    message: 'This account belongs to a different school. Choose the right school and try again.',
+    statusCode: 403,
+  );
 
   @override
-  Future<OtpChallenge> requestOtpForMobile(String mobile) async {
+  Future<Guardian> signInWithEmail({required String schoolId, required String email, required String password}) async {
     await MockLatency.wait();
-    final d = digitsOf(mobile);
-    if (d.length != 10) {
-      throw AppException(message: 'Enter a valid 10-digit mobile number.');
+    if (email.trim().toLowerCase() != DemoData.demoEmail || password != DemoData.demoPassword) {
+      throw AppException(message: 'Incorrect email or password.', statusCode: 401);
     }
-    if (d != _guardianMobile) {
-      throw AppException(
-        message: 'This number is not linked to any admission record.',
-        statusCode: 404,
-      );
-    }
-    return _challenge(OtpChannel.sms);
-  }
-
-  @override
-  Future<OtpChallenge> requestOtpWithPassword(
-    String email,
-    String password,
-  ) async {
-    await MockLatency.wait();
-    if (email.trim().toLowerCase() != DemoData.demoEmail ||
-        password != DemoData.demoPassword) {
-      throw AppException(
-        message: 'Incorrect email or password.',
-        statusCode: 401,
-      );
-    }
-    return _challenge(OtpChannel.sms);
-  }
-
-  @override
-  Future<OtpChallenge> resendOtp(
-    OtpChallenge challenge,
-    OtpChannel channel,
-  ) async {
-    await MockLatency.wait();
-    return _challenge(channel);
-  }
-
-  @override
-  Future<Guardian> verifyOtp(OtpChallenge challenge, String code) async {
-    await MockLatency.wait();
-    if (challenge.isExpiredAt(_now())) {
-      throw AppException(
-        message: 'This passcode has expired. Request a new one.',
-      );
-    }
-    if (code != AuthDemoData.demoOtp) {
-      throw AppException(message: 'Incorrect passcode.', statusCode: 401);
-    }
+    if (schoolId != AuthDemoData.schoolId) throw otherSchool();
     return _startSession();
   }
 
   @override
-  Future<Guardian> signInWithProvider(SocialProvider provider) async {
+  Future<Guardian?> signInWithGoogle({required String schoolId}) async {
     await MockLatency.wait();
+    if (schoolId != AuthDemoData.schoolId) throw otherSchool();
     return _startSession();
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    final invalid = validateEmail(email);
+    if (invalid != null) throw AppException(message: '$invalid.');
+    await MockLatency.wait();
+    resetEmails.add(email.trim());
   }
 
   Future<Guardian> _startSession() async {
@@ -99,9 +54,7 @@ class MockAuthRepository implements IAuthRepository {
 
   @override
   Future<Guardian?> currentGuardian() async =>
-      _storage.getString(AppConstants.sessionKey) == DemoData.guardian.id
-      ? DemoData.guardian
-      : null;
+      _storage.getString(AppConstants.sessionKey) == DemoData.guardian.id ? DemoData.guardian : null;
 
   @override
   Future<void> logout() => _storage.remove(AppConstants.sessionKey);

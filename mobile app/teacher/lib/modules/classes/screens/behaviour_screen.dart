@@ -175,7 +175,9 @@ class _LogCard extends StatelessWidget {
   Future<void> _menu(BuildContext context, String v) async {
     final bloc = context.read<BehaviourBloc>();
     if (v == 'parent') bloc.add(BehaviourParentNotified(l));
-    if (v == 'delete' && await AppDialogs.showConfirmDialog(context, title: 'Delete log?', message: 'This conduct record will be removed.', confirm: 'Delete', danger: true)) {
+    if (v == 'unshare') bloc.add(BehaviourParentNotified(l, share: false));
+    final message = l.sharedWithParents ? 'This conduct record will be removed, also from the parent app.' : 'This conduct record will be removed.';
+    if (v == 'delete' && await AppDialogs.showConfirmDialog(context, title: 'Delete log?', message: message, confirm: 'Delete', danger: true)) {
       bloc.add(BehaviourLogDeleted(l.id));
     }
   }
@@ -213,7 +215,12 @@ class _LogCard extends StatelessWidget {
                   ),
                   PopupMenuButton<String>(
                     tooltip: 'Log options', onSelected: (v) => _menu(context, v),
-                    itemBuilder: (_) => const [PopupMenuItem(value: 'parent', child: Text('Notify parent')), PopupMenuItem(value: 'delete', child: Text('Delete log'))],
+                    itemBuilder: (_) => [
+                      l.sharedWithParents
+                          ? const PopupMenuItem(value: 'unshare', child: Text('Remove from parent app'))
+                          : const PopupMenuItem(value: 'parent', child: Text('Notify parent')),
+                      const PopupMenuItem(value: 'delete', child: Text('Delete log')),
+                    ],
                   ),
                 ]),
                 Padding(
@@ -229,7 +236,15 @@ class _LogCard extends StatelessWidget {
                     Row(children: [
                       Icon(Icons.mark_email_read_outlined, size: 14.r, color: C.primary),
                       SizedBox(width: 6.w),
-                      Expanded(child: Text(l.status, style: T.smallStrong.copyWith(color: C.primary), overflow: TextOverflow.ellipsis)),
+                      Expanded(
+                        child: Text(
+                          l.sharedWithParents && l.deliveredTo != null
+                              ? '${l.status} • ${l.deliveredTo == 0 ? 'no parent login yet' : 'sent to ${l.deliveredTo} parent app ${l.deliveredTo == 1 ? 'login' : 'logins'}'}'
+                              : l.status,
+                          style: T.smallStrong.copyWith(color: C.primary),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ]),
                   ]),
                 ),

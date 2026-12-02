@@ -19,7 +19,6 @@ class HubHeaderActions extends StatelessWidget {
     buildWhen: (a, b) => a.guardian != b.guardian,
     builder: (context, state) => AppHeaderActions(
       userName: state.guardian?.name ?? 'Parent',
-      onBell: () => context.push(RoutePaths.notifications),
       onAvatar: () => context.push(RoutePaths.profile),
     ),
   );

@@ -205,6 +205,45 @@ void main() {
     expect(back.reviewerNote, 'Get well soon');
   });
 
+  test('leave: the uploaded slip and the excusal count are read back; a bad file is refused before any upload', () async {
+    await db.doc('schools/$sid/student_leaves/lv_slip').set({
+      'studentId': child, 'classId': 'cls_10B', 'from': '2026-11-02', 'to': '2026-11-03', 'reason': 'Fever', 'cat': 'medical', 'status': 'Approved',
+      'attachmentName': 'slip.pdf', 'excusedMarks': 6,
+      'attachment': {'name': 'slip.pdf', 'url': 'https://files.example/slip.pdf', 'path': 'schools/$sid/leave-slips/cls_10B/$child/1_slip.pdf', 'type': 'application/pdf', 'size': 2048},
+    });
+    final r = (await FirebaseLeaveRepository(session).watchLeaves(child).first).single;
+    expect(r.attachment, 'slip.pdf');
+    expect(r.attachmentUrl, 'https://files.example/slip.pdf');
+    expect(r.attachmentType, 'application/pdf');
+    expect(r.excusedMarks, 6);
+
+    // an old request with only a name: no url to open
+    await db.doc('schools/$sid/student_leaves/lv_slip').update({'attachment': null, 'excusedMarks': null});
+    final old = (await FirebaseLeaveRepository(session).watchLeaves(child).first).single;
+    expect(old.attachment, 'slip.pdf');
+    expect(old.attachmentUrl, isNull);
+    expect(old.excusedMarks, isNull);
+
+    const tooBig = LeaveSlipFile(name: 'scan.pdf', mime: 'application/pdf', size: 11 * 1024 * 1024);
+    await expectLater(
+      FirebaseLeaveRepository(session).apply(childId: child, from: DateTime(2026, 11, 5), to: DateTime(2026, 11, 5), reason: 'Fever', attachment: tooBig),
+      throwsA(isA<AppException>().having((e) => e.message, 'message', 'scan.pdf is larger than 10 MB.')),
+    );
+    expect((await db.collection('schools/$sid/student_leaves').get()).docs.length, 1);
+  });
+
+  test('leave slip files: type from the name, size label, Storage-safe name', () {
+    const photo = LeaveSlipFile(name: 'IMG 0001.HEIC', mime: '', size: 860 * 1024);
+    expect(photo.type, 'image/heic');
+    expect(photo.problem, isNull);
+    expect(photo.sizeLabel, '860 KB');
+    expect(const LeaveSlipFile(name: 'x', mime: 'image/png', size: 5).type, 'image/png');
+    expect(const LeaveSlipFile(name: 'x.txt', mime: 'text/plain', size: 5).problem, 'Attach a photo (JPG, PNG, HEIC) or a PDF.');
+    expect(const LeaveSlipFile(name: 'empty.pdf', mime: 'application/pdf', size: 0).problem, 'empty.pdf is empty.');
+    expect(LeaveSlipFile.safeName('Dr. Rao (slip) #2.pdf'), 'Dr._Rao__slip___2.pdf');
+    expect(LeaveSlipFile.safeName('${'a' * 100}.pdf').length, 80);
+  });
+
   test('messages: contacts from the timetable, start a thread with every guardian, send, read resets own counter', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStorageService();

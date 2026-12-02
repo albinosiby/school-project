@@ -26,7 +26,9 @@ class HomeBusCard extends StatelessWidget {
     };
     final route = trip.route.isEmpty ? '' : ' (ROUTE ${trip.route})';
     void track() => context.push(RoutePaths.trackLive);
-    return AppElevatedCard(
+    return AppCard(
+      radius: R.xl,
+      padding: EdgeInsets.all(14.r),
       onTap: track,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

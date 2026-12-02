@@ -16,6 +16,10 @@ import 'package:parent_app/modules/auth/bloc/auth_bloc.dart';
 const _email = String.fromEnvironment('E2E_EMAIL');
 const _password = String.fromEnvironment('E2E_PASSWORD');
 const _school = String.fromEnvironment('E2E_SCHOOL', defaultValue: 'e2e_school');
+
+/// What the sign-in school search types to find [_school] (seeded as "Greenfield International School (E2E)").
+const _schoolSearch = String.fromEnvironment('E2E_SCHOOL_SEARCH', defaultValue: '(E2E)');
+
 /// "after_teacher": second pass after the teacher app approved the leave and marked Aarav absent
 const _phase = String.fromEnvironment('E2E_PHASE');
 
@@ -49,9 +53,11 @@ Future<void> reveal(WidgetTester t, Finder f) async {
     for (var i = 0; i < 30 && !found(f); i++) {
       // the page's list is the largest vertical scrollable by area (a multi-line text field and the side rail have small ones)
       double area(Element e) => (e.size?.width ?? 0) * (e.size?.height ?? 0);
-      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).evaluate().toList()
-        ..sort((a, b) => area(b).compareTo(area(a)));
-      if (lists.isNotEmpty) await t.dragFrom(t.getCenter(find.byElementPredicate((e) => e == lists.first)), Offset(0, dy));
+      final lists =
+          find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).evaluate().toList()
+            ..sort((a, b) => area(b).compareTo(area(a)));
+      if (lists.isNotEmpty)
+        await t.dragFrom(t.getCenter(find.byElementPredicate((e) => e == lists.first)), Offset(0, dy));
       await t.pump(const Duration(milliseconds: 250));
     }
   }
@@ -72,12 +78,15 @@ Future<void> type(WidgetTester t, Finder f, String text) async {
   await t.pump(const Duration(milliseconds: 300));
 }
 
-Finder field(String label) => find.descendant(of: find.widgetWithText(AppTextField, label), matching: find.byType(TextFormField));
+Finder field(String label) =>
+    find.descendant(of: find.widgetWithText(AppTextField, label), matching: find.byType(TextFormField));
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('parent: sign in, child, bus card, track live, transport alerts, student transport, apply leave', (t) async {
+  testWidgets('parent: sign in, child, bus card, track live, transport alerts, student transport, apply leave', (
+    t,
+  ) async {
     expect(_email, isNotEmpty, reason: 'pass --dart-define=E2E_EMAIL / E2E_PASSWORD');
     final app = await bootstrap();
     if (getIt<AuthBloc>().state.isAuthenticated) {
@@ -86,16 +95,22 @@ void main() {
     }
     await t.pumpWidget(app);
 
-    // sign in with the login the admin web created and linked to Aarav + Meera
-    await tapIn(t, find.text('Sign In with Mobile / School ID'));
-    await tapIn(t, find.text('School ID / Email').first);
-    await type(t, field('School ID / Email'), _email);
+    // choose the school (step 1; a remembered school opens sign-in, "Change" goes back), then sign in with the
+    // login the admin web created and linked to Aarav + Meera
+    await t.pumpAndSettle();
+    if (found(find.byKey(const Key('login-change-school'))))
+      await tapIn(t, find.byKey(const Key('login-change-school')));
+    await until(t, find.byKey(const Key('school-search')));
+    await t.enterText(find.byKey(const Key('school-search')), _schoolSearch);
+    await until(t, find.byKey(const ValueKey('school-$_school')));
+    await tapIn(t, find.byKey(const ValueKey('school-$_school')));
+    await until(t, find.byKey(const Key('login-email')));
+    await type(t, field('Email'), _email);
     await type(t, field('Password'), _password);
     await t.testTextInput.receiveAction(TextInputAction.done);
     await tapIn(t, find.byKey(const Key('login-submit')));
-    await until(t, find.text('Select Student Profile'));
+    await until(t, find.text('Who are you checking on today?'));
     await tapIn(t, find.byKey(const ValueKey('select-child-stu_101')));
-    await tapIn(t, find.byKey(const Key('select-child-continue')));
 
     if (_phase == 'after_teacher') {
       // the class teacher's decision and attendance reached the parent as in-app notifications
@@ -161,12 +176,17 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
     }
     // ignore: avoid_print
-    print('E2E TEXTS: ${t.widgetList<Text>(find.byType(Text)).map((w) => w.data).whereType<String>().take(60).join(' | ')}');
+    print(
+      'E2E TEXTS: ${t.widgetList<Text>(find.byType(Text)).map((w) => w.data).whereType<String>().take(60).join(' | ')}',
+    );
     await tapIn(t, find.text('Submit Leave Application'));
     final uid = FirebaseAuth.instance.currentUser!.uid;
     Map<String, dynamic>? leave;
     for (var i = 0; i < 60 && leave == null; i++) {
-      final q = await FirebaseFirestore.instance.collection('schools/$_school/student_leaves').where('studentId', isEqualTo: 'stu_101').get();
+      final q = await FirebaseFirestore.instance
+          .collection('schools/$_school/student_leaves')
+          .where('studentId', isEqualTo: 'stu_101')
+          .get();
       leave = q.docs.where((d) => d.data()['parentUid'] == uid).firstOrNull?.data();
       if (leave == null) await t.pump(const Duration(milliseconds: 500));
     }

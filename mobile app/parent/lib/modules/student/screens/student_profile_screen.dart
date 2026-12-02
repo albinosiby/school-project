@@ -8,19 +8,32 @@ import '../../../di/injection.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../family/bloc/family_bloc.dart';
 import '../../family/models/family_models.dart';
+import '../../academics/screens/widgets/academic_widgets.dart';
+import '../../attendance/bloc/attendance_bloc.dart';
+import '../../attendance/models/attendance_models.dart';
+import '../../attendance/screens/attendance_view.dart';
+import '../../homework/bloc/homework_bloc.dart';
+import '../../homework/models/homework_models.dart';
+import '../../homework/screens/homework_list.dart' show homeworkTone;
+import '../../marks/bloc/marks_bloc.dart';
+import '../../marks/models/marks_models.dart';
+import '../../marks/screens/marks_list.dart' show gradeTone;
 import '../../teachers/screens/widgets/contact_actions.dart';
 import '../bloc/student_profile_bloc.dart';
 import '../models/student_models.dart';
+import 'widgets/child_section.dart';
 
-/// Figma 5.1 "Student Profile": identity, academic standing (linking to Academics), honours, personal and
-/// medical details, transport, guardians, residence and documents of the selected child.
+/// Student profile in the teacher app's layout: a header card (photo, class, house, attendance, quick actions),
+/// then Overview / Attendance / Academics / Details tabs. Overview has the standing, honours and transport;
+/// Attendance the month calendar and absences; Academics exams, marks per subject and assignments; Details the
+/// personal, medical, guardian and document records.
 class StudentProfileScreen extends StatelessWidget {
   const StudentProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) => DetailScaffold(
     title: 'Student Profile',
-    subtitle: 'Identity, academics and records',
+    subtitle: 'Overview, academics and records',
     fallbackRoute: RoutePaths.more,
     actions: const [HubHeaderActions()],
     body: ColoredBox(
@@ -33,9 +46,27 @@ class StudentProfileScreen extends StatelessWidget {
   );
 }
 
-class _ProfileBody extends StatelessWidget {
+enum _Tab { overview, attendance, academics, details }
+
+const _tabLabels = {
+  _Tab.overview: 'Overview',
+  _Tab.attendance: 'Attendance',
+  _Tab.academics: 'Academics',
+  _Tab.details: 'Details',
+};
+
+class _ProfileBody extends StatefulWidget {
   const _ProfileBody({required this.p});
   final StudentProfile p;
+
+  @override
+  State<_ProfileBody> createState() => _ProfileBodyState();
+}
+
+class _ProfileBodyState extends State<_ProfileBody> {
+  _Tab _tab = _Tab.overview;
+
+  StudentProfile get p => widget.p;
 
   void _academics(BuildContext context, String section) =>
       context.go(RoutePaths.academicsSection(section));
@@ -68,23 +99,14 @@ class _ProfileBody extends StatelessWidget {
       children: [
         Expanded(
           child: ListView(
-            padding: EdgeInsets.fromLTRB(S.page, 14.h, S.page, 24.h),
+            padding: EdgeInsets.fromLTRB(S.page, 12.h, S.page, 24.h),
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 7.r,
-                    height: 7.r,
-                    decoration: const BoxDecoration(
-                      color: C.primary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: 6.w),
                   Expanded(
                     child: Text(
                       'ACADEMIC YEAR ${p.academicYear}',
-                      style: T.capsMuted.copyWith(color: C.onSurfaceVariant),
+                      style: T.capsMuted,
                     ),
                   ),
                   if (hasSiblings)
@@ -98,83 +120,35 @@ class _ProfileBody extends StatelessWidget {
                     ),
                 ],
               ),
-              SizedBox(height: 12.h),
-              _IdentityCard(p: p),
-              SectionHeader(
-                'Academic & Standing',
-                icon: Icons.insights_rounded,
-                action: p.evaluation,
-                onAction: () => _academics(context, 'marks'),
-              ),
-              _AttendanceCard(
+              SizedBox(height: 10.h),
+              _Header(
                 p: p,
-                onTap: () => _academics(context, 'attendance'),
+                onAttendance: () => _academics(context, 'attendance'),
               ),
-              SizedBox(height: 12.h),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _StandingTile(
-                        icon: Icons.military_tech_outlined,
-                        tag: p.cgpaTag,
-                        value: p.cgpa?.toStringAsFixed(1) ?? '--',
-                        unit: '/10',
-                        label: '${p.evaluation} CGPA',
-                        progress: (p.cgpa ?? 0) / 10,
-                        onTap: () => _academics(context, 'marks'),
-                      ),
-                    ),
-                    SizedBox(width: 10.w),
-                    Expanded(
-                      child: _StandingTile(
-                        icon: Icons.star_outline_rounded,
-                        tag: p.meritTag,
-                        value: '${p.meritPoints}',
-                        unit: 'pts',
-                        label: 'Merit Points & Honors',
-                        footer: 'House Honors',
-                        tone: Tone.success,
-                        onTap: () => context.push(RoutePaths.behaviour),
-                      ),
-                    ),
-                  ],
+              SizedBox(height: 14.h),
+              AppSegmented(
+                key: const Key('profile-tabs'),
+                items: [for (final t in _Tab.values) _tabLabels[t]!],
+                value: _tabLabels[_tab]!,
+                track: true,
+                onChanged: (v) => setState(
+                  () => _tab = _Tab.values.firstWhere(
+                    (t) => _tabLabels[t] == v,
+                  ),
                 ),
               ),
-              SizedBox(height: 12.h),
-              Wrap(
-                spacing: 8.w,
-                runSpacing: 8.h,
-                children: [
-                  for (final (label, section, icon) in const [
-                    ('Attendance', 'attendance', Icons.fact_check_outlined),
-                    ('Homework', 'homework', Icons.menu_book_outlined),
-                    ('Marks', 'marks', Icons.grading_rounded),
-                    (
-                      'Timetable',
-                      'timetable',
-                      Icons.calendar_view_week_outlined,
-                    ),
-                  ])
-                    ActionChip(
-                      avatar: Icon(icon, size: 16.r, color: C.primary),
-                      label: Text(
-                        label,
-                        style: T.smallStrong.copyWith(color: C.primary),
-                      ),
-                      backgroundColor: C.bg,
-                      side: const BorderSide(color: C.panelBorder),
-                      onPressed: () => _academics(context, section),
-                    ),
+              SizedBox(height: 14.h),
+              ...switch (_tab) {
+                _Tab.overview => _overview(context),
+                _Tab.attendance => _attendance(context),
+                _Tab.academics => _academicsTab(context),
+                _Tab.details => [
+                  _PersonalSection(p: p),
+                  _MedicalSection(p: p),
+                  _GuardiansSection(p: p),
+                  _DocumentsSection(p: p),
                 ],
-              ),
-              _HonorsSection(p: p),
-              _PersonalSection(p: p),
-              _MedicalSection(p: p),
-              _TransportSection(p: p),
-              _GuardiansSection(p: p),
-              _DocumentsSection(p: p),
+              },
             ],
           ),
         ),
@@ -196,198 +170,536 @@ class _ProfileBody extends StatelessWidget {
       ],
     );
   }
-}
 
-class _IdentityCard extends StatelessWidget {
-  const _IdentityCard({required this.p});
-  final StudentProfile p;
-
-  @override
-  Widget build(BuildContext context) => AppSurfaceCard(
-    hero: true,
-    padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
-    child: Column(
-      children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              padding: EdgeInsets.all(4.r),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [C.primary, C.primaryDark]),
-              ),
-              child: Avatar(p.child.name, size: 100),
-            ),
-            Positioned(
-              right: 2.r,
-              bottom: 6.r,
-              child: Container(
-                width: 28.r,
-                height: 28.r,
-                decoration: BoxDecoration(
-                  color: C.bg,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: C.border),
-                ),
-                child: Icon(
-                  Icons.workspace_premium_rounded,
-                  size: 16.r,
-                  color: C.primary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: 12.h),
-        Text(
-          p.child.name,
-          textAlign: TextAlign.center,
-          style: T.title.copyWith(color: C.onSurface),
-        ),
-        SizedBox(height: 8.h),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
-          decoration: BoxDecoration(
-            color: C.surfaceLow,
-            borderRadius: BorderRadius.circular(R.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.school_outlined, size: 15.r, color: C.primary),
-              SizedBox(width: 6.w),
-              Text(
-                'Class ${p.child.className} • Roll #${p.child.rollNo}',
-                style: T.small.copyWith(color: C.onSurface),
-              ),
-            ],
-          ),
-        ),
-        // house chip only when the school records a house
-        if (p.house.isNotEmpty) ...[
-          SizedBox(height: 6.h),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
-            decoration: BoxDecoration(
-              color: C.indigoSoft,
-              borderRadius: BorderRadius.circular(R.pill),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.shield_outlined, size: 15.r, color: C.primaryDark),
-                SizedBox(width: 6.w),
-                Flexible(
-                  child: Text(
-                    p.houseRole.isEmpty
-                        ? p.house
-                        : '${p.house} • ${p.houseRole}',
-                    overflow: TextOverflow.ellipsis,
-                    style: T.smallStrong.copyWith(color: C.primaryDark),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-        SizedBox(height: 8.h),
-        Text('Admission No. ${p.child.admissionNo}', style: T.small),
-      ],
-    ),
-  );
-}
-
-class _AttendanceCard extends StatelessWidget {
-  const _AttendanceCard({required this.p, required this.onTap});
-  final StudentProfile p;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tone = p.attendancePercent >= 90
-        ? Tone.success
-        : p.attendancePercent >= 75
-        ? Tone.warning
-        : Tone.danger;
-    Widget stat(String label, int value, {Color? color}) => Expanded(
+  List<Widget> _overview(BuildContext context) => [
+    TitledCard(
+      title: 'Attendance',
+      action: 'Calendar',
+      onAction: () => setState(() => _tab = _Tab.attendance),
       child: Column(
         children: [
-          Text(label, style: T.small.copyWith(color: C.onSurface)),
-          SizedBox(height: 2.h),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '$value ',
-                  style: T.h3.copyWith(color: color ?? C.onSurface),
-                ),
-                TextSpan(text: 'days', style: T.small),
-              ],
+          Row(
+            children: [
+              NumStat('${p.present}', 'Present', C.successDark),
+              NumStat('${p.absent}', 'Absent', C.danger),
+              NumStat('${p.workingDays}', 'School days', C.ink),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          AppProgress(
+            p.attendancePercent / 100,
+            tone: _attendanceTone(p.attendancePercent),
+            height: 6,
+          ),
+        ],
+      ),
+    ),
+    IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _StandingTile(
+              icon: Icons.military_tech_outlined,
+              tag: p.cgpaTag,
+              value: p.cgpa?.toStringAsFixed(1) ?? '--',
+              unit: '/10',
+              label: '${p.evaluation} CGPA',
+              progress: (p.cgpa ?? 0) / 10,
+              onTap: () => _academics(context, 'marks'),
+            ),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: _StandingTile(
+              icon: Icons.star_outline_rounded,
+              tag: p.meritTag,
+              value: '${p.meritPoints}',
+              unit: 'pts',
+              label: 'Merit Points & Honors',
+              footer: 'House Honors',
+              tone: Tone.success,
+              onTap: () => context.push(RoutePaths.behaviour),
             ),
           ),
         ],
       ),
-    );
-    return AppSurfaceCard(
-      onTap: onTap,
-      semanticLabel:
-          'Attendance ${p.attendancePercent.toStringAsFixed(1)} percent',
+    ),
+    SizedBox(height: 12.h),
+    TitledCard(
+      title: 'Academics',
+      action: 'Open',
+      onAction: () => setState(() => _tab = _Tab.academics),
+      child: Wrap(
+        spacing: 8.w,
+        runSpacing: 8.h,
+        children: [
+          for (final (label, section, icon) in const [
+            ('Attendance', 'attendance', Icons.fact_check_outlined),
+            ('Homework', 'homework', Icons.assignment_outlined),
+            ('Marks', 'marks', Icons.grading_rounded),
+            ('Timetable', 'timetable', Icons.calendar_view_day_outlined),
+            ('Tests', 'tests', Icons.quiz_outlined),
+          ])
+            ActionChip(
+              avatar: Icon(icon, size: 16.r, color: C.primary),
+              label: Text(
+                label,
+                style: T.smallStrong.copyWith(color: C.primary),
+              ),
+              backgroundColor: C.panel,
+              side: const BorderSide(color: C.panelBorder),
+              onPressed: () => _academics(context, section),
+            ),
+        ],
+      ),
+    ),
+    _HonorsSection(p: p),
+    _TransportSection(p: p),
+  ];
+
+  List<Widget> _attendance(BuildContext context) => [
+    TitledCard(
+      title: 'This year',
+      action: 'Academics',
+      onAction: () => _academics(context, 'attendance'),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Text(
+                '${p.attendancePercent.toStringAsFixed(1)}%',
+                style: T.title.copyWith(
+                  color: toneColors(_attendanceTone(p.attendancePercent)).fg,
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Pill(p.attendanceLabel, tone: _attendanceTone(p.attendancePercent)),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  'of ${p.workingDays} school days',
+                  style: T.small,
+                  maxLines: 2,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Row(
+            children: [
+              NumStat('${p.present}', 'Present', C.successDark),
+              NumStat('${p.absent}', 'Absent', C.danger),
+              NumStat('${p.workingDays}', 'School days', C.ink),
+            ],
+          ),
+        ],
+      ),
+    ),
+    ChildSection<AttendanceBloc, AttendanceData>(
+      childId: p.child.id,
+      create: () => getIt<AttendanceBloc>(),
+      builder: (context, data) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AttendanceCalendarCard(data: data),
+          SizedBox(height: 12.h),
+          AbsenceLogCard(data: data, limit: 12),
+        ],
+      ),
+    ),
+  ];
+
+  List<Widget> _academicsTab(BuildContext context) => [
+    ChildSection<MarksBloc, List<ExamResult>>(
+      childId: p.child.id,
+      create: () => getIt<MarksBloc>(),
+      builder: (context, exams) {
+        final sorted = [...exams]..sort((a, b) => b.date.compareTo(a.date));
+        final latest = sorted.where((e) => e.published).firstOrNull;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TitledCard(
+              title: 'Exams',
+              action: 'Marks',
+              onAction: () => _academics(context, 'marks'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (sorted.isEmpty) const MutedNote('No exams yet.'),
+                  for (final e in sorted.take(6)) _ExamRow(e),
+                ],
+              ),
+            ),
+            if (latest != null && latest.subjects.isNotEmpty)
+              TitledCard(
+                title: 'Marks per subject',
+                trailing: Text(latest.name, style: T.small),
+                child: Column(
+                  children: [
+                    for (final m in latest.subjects)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: 5.h),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 104.w,
+                              child: Text(
+                                m.subject,
+                                style: T.bodyStrong.copyWith(fontSize: 13.sp),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Expanded(
+                              child: m.excluded
+                                  ? const SizedBox.shrink()
+                                  : AppProgress(
+                                      m.percent / 100,
+                                      tone: gradeTone(m.percent),
+                                      height: 6,
+                                    ),
+                            ),
+                            SizedBox(width: 10.w),
+                            SizedBox(
+                              width: 52.w,
+                              child: Text(
+                                m.excluded
+                                    ? m.grade
+                                    : '${m.obtained.toStringAsFixed(0)}/${m.max.toStringAsFixed(0)}',
+                                textAlign: TextAlign.end,
+                                style: T.smallStrong,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+    ChildSection<HomeworkBloc, List<Homework>>(
+      childId: p.child.id,
+      create: () => getIt<HomeworkBloc>(),
+      builder: (context, items) {
+        final now = DateTime.now();
+        final sorted = [...items]..sort((a, b) => b.due.compareTo(a.due));
+        final open = items.where((h) {
+          final s = h.statusAt(now);
+          return s == HomeworkStatus.pending || s == HomeworkStatus.overdue;
+        }).length;
+        return TitledCard(
+          title: 'Assignments',
+          action: 'All',
+          onAction: () => _academics(context, 'homework'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (items.isEmpty)
+                const MutedNote('No assignments yet.')
+              else
+                Text(
+                  open == 0
+                      ? 'All ${items.length} assignments handed in'
+                      : '$open of ${items.length} assignments still to hand in',
+                  style: T.small.copyWith(
+                    color: open == 0 ? C.successDark : C.warningDark,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              for (final h in sorted.take(8)) _HomeworkRow(h, now: now),
+            ],
+          ),
+        );
+      },
+    ),
+  ];
+}
+
+Tone _attendanceTone(double pct) => pct >= 90
+    ? Tone.success
+    : pct >= 75
+    ? Tone.warning
+    : Tone.danger;
+
+/// Avatar, name, class and roll, house and admission number, the attendance rate and quick actions.
+class _Header extends StatelessWidget {
+  const _Header({required this.p, required this.onAttendance});
+  final StudentProfile p;
+  final VoidCallback onAttendance;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = _attendanceTone(p.attendancePercent);
+    return AppCard(
+      radius: R.xxl,
+      padding: EdgeInsets.all(16.r),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Avatar(p.child.name, size: 68),
+              SizedBox(width: 14.w),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 7.r,
-                          height: 7.r,
-                          decoration: BoxDecoration(
-                            color: toneColors(tone).fg,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        SizedBox(width: 6.w),
-                        Text('ATTENDANCE STATUS', style: T.capsMuted),
-                      ],
+                    Text(
+                      p.child.name,
+                      style: T.h2,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Class ${p.child.className} • Roll #${p.child.rollNo}',
+                      style: T.small,
                     ),
                     SizedBox(height: 6.h),
-                    Row(
+                    Wrap(
+                      spacing: 6.w,
+                      runSpacing: 4.h,
                       children: [
-                        Text(
-                          '${p.attendancePercent.toStringAsFixed(1)}%',
-                          key: const Key('profile-attendance'),
-                          style: T.stat.copyWith(fontSize: 28.sp),
-                        ),
-                        SizedBox(width: 8.w),
-                        Pill(p.attendanceLabel, tone: tone),
+                        if (p.house.isNotEmpty)
+                          Pill(
+                            p.houseRole.isEmpty
+                                ? p.house
+                                : '${p.house} • ${p.houseRole}',
+                            tone: Tone.brand,
+                            icon: Icons.shield_outlined,
+                          ),
+                        Pill('Adm ${p.child.admissionNo}', tone: Tone.neutral),
                       ],
                     ),
                   ],
                 ),
               ),
-              Tooltip(
-                message: 'Open attendance',
-                child: IconTile(Icons.event_available_rounded, size: 48),
+              SizedBox(width: 8.w),
+              Semantics(
+                button: true,
+                label:
+                    'Attendance ${p.attendancePercent.toStringAsFixed(1)} percent',
+                excludeSemantics: true,
+                child: InkWell(
+                  key: const Key('profile-attendance'),
+                  borderRadius: BorderRadius.circular(R.md),
+                  onTap: onAttendance,
+                  child: Padding(
+                    padding: EdgeInsets.all(4.r),
+                    child: Column(
+                      children: [
+                        Text(
+                          '${p.attendancePercent.round()}%',
+                          style: T.h2.copyWith(color: toneColors(tone).fg),
+                        ),
+                        Text(
+                          'attendance',
+                          style: T.small.copyWith(fontSize: 10.5.sp),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
+          SizedBox(height: 14.h),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+            decoration: BoxDecoration(
+              color: C.surface,
+              borderRadius: BorderRadius.circular(R.lg),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.co_present_outlined, size: 18.r, color: C.slate),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.child.classTeacher.isEmpty
+                            ? 'Class teacher not set'
+                            : p.child.classTeacher,
+                        style: T.bodyStrong.copyWith(fontSize: 13.5.sp),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        'Class teacher • ${p.child.grade} - ${p.child.section}',
+                        style: T.small.copyWith(fontSize: 12.sp),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
           SizedBox(height: 12.h),
-          AppProgress(p.attendancePercent / 100, tone: tone),
-          Divider(height: 24.h, color: C.border),
           Row(
             children: [
-              stat('Present', p.present),
-              stat('Absent', p.absent, color: C.danger),
-              stat('Working', p.workingDays),
+              _Quick(
+                Icons.groups_outlined,
+                'Teachers',
+                () => context.push(RoutePaths.teachers),
+              ),
+              _Quick(
+                Icons.event_busy_outlined,
+                'Leave',
+                () => context.push(RoutePaths.leaveApply),
+              ),
+              _Quick(
+                Icons.emoji_events_outlined,
+                'Conduct',
+                () => context.push(RoutePaths.behaviour),
+              ),
+              _Quick(
+                Icons.folder_open_outlined,
+                'Documents',
+                () => context.push(RoutePaths.documents),
+              ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Quick extends StatelessWidget {
+  const _Quick(this.icon, this.label, this.onTap);
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: 3.w),
+      child: Material(
+        color: C.panel,
+        borderRadius: BorderRadius.circular(R.md),
+        child: InkWell(
+          key: Key('profile-quick-$label'),
+          borderRadius: BorderRadius.circular(R.md),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 9.h),
+            child: Column(
+              children: [
+                Icon(icon, size: 19.r, color: C.primary),
+                SizedBox(height: 3.h),
+                Text(
+                  label,
+                  style: T.smallStrong.copyWith(fontSize: 11.sp),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// An exam: name, date and the mark or "Results awaited"; opens the report card.
+class _ExamRow extends StatelessWidget {
+  const _ExamRow(this.e);
+  final ExamResult e;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: e.published ? () => context.push(RoutePaths.marks(e.id)) : null,
+    child: Padding(
+      padding: EdgeInsets.symmetric(vertical: 6.h),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  e.name,
+                  style: T.bodyStrong.copyWith(fontSize: 13.5.sp),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  fmtDate(e.date, year: true),
+                  style: T.small.copyWith(fontSize: 11.5.sp),
+                ),
+              ],
+            ),
+          ),
+          if (e.published)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${e.percent.toStringAsFixed(0)}%',
+                  style: T.bodyStrong.copyWith(
+                    color: e.percent < 40 ? C.danger : C.ink,
+                  ),
+                ),
+                Text(
+                  'Grade ${e.grade}',
+                  style: T.small.copyWith(fontSize: 11.sp),
+                ),
+              ],
+            )
+          else
+            const Pill('Awaited', tone: Tone.neutral),
+        ],
+      ),
+    ),
+  );
+}
+
+class _HomeworkRow extends StatelessWidget {
+  const _HomeworkRow(this.h, {required this.now});
+  final Homework h;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = h.statusAt(now);
+    return InkWell(
+      onTap: () => context.push(RoutePaths.homework(h.id)),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 6.h),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    h.title,
+                    style: T.bodyStrong.copyWith(fontSize: 13.5.sp),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${h.subject} • due ${fmtShort(h.due)}',
+                    style: T.small.copyWith(fontSize: 11.5.sp),
+                  ),
+                ],
+              ),
+            ),
+            Pill(
+              s == HomeworkStatus.reviewed && h.score != null
+                  ? h.score!
+                  : s.label,
+              tone: homeworkTone(s),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -915,8 +1227,6 @@ class _GuardiansSection extends StatelessWidget {
       SectionHeader(
         'Registered Guardians',
         icon: Icons.family_restroom_rounded,
-        action: 'Update',
-        onAction: () => context.push(RoutePaths.editProfile),
       ),
       Text('${p.guardians.length} Contacts', style: T.small),
       SizedBox(height: 8.h),

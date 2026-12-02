@@ -220,6 +220,20 @@ final Seed lessonsSeed = {
       results: {'submitted': 40, 'avg': 71, 'high': 49, 'low': 18},
     ),
   ],
+  // graded answer sheets of the live quiz (in Firebase mode written by functions/onlineTests.js)
+  'ts_test_results': [
+    {
+      'id': 'ts_3_stu_101', 'testId': 'ts_3', 'studentId': 'stu_101', 'name': 'Aarav Sharma', 'roll': 1,
+      'answers': {'ts_3_q1': 0, 'ts_3_q2': 0, 'ts_3_q3': 'Multiply numerator and denominator by (tan θ + sec θ)...'},
+      'manual': <String, int>{}, 'marks': {'ts_3_q1': 1, 'ts_3_q2': 1}, 'score': 2, 'total': 5, 'pending': 1, 'percent': 40,
+      'submittedAt': '${todayIso()}T10:20:00.000Z',
+    },
+    {
+      'id': 'ts_3_stu_102', 'testId': 'ts_3', 'studentId': 'stu_102', 'name': 'Ananya Reddy', 'roll': 2,
+      'answers': {'ts_3_q1': 1}, 'manual': <String, int>{}, 'marks': {'ts_3_q1': 0, 'ts_3_q2': 0, 'ts_3_q3': 0},
+      'score': 0, 'total': 5, 'pending': 0, 'percent': 0, 'submittedAt': '${todayIso()}T10:24:00.000Z',
+    },
+  ],
 };
 
 Rec _test(

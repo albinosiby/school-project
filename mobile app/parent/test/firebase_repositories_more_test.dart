@@ -1,10 +1,11 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart' show ActionCodeSettings, FirebaseAuthException, UserCredential;
+import 'package:firebase_auth/firebase_auth.dart' show ActionCodeSettings, FirebaseAuth, FirebaseAuthException, UserCredential;
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:parent_app/modules/auth/models/auth_models.dart';
+import 'package:google_sign_in/google_sign_in.dart' show GoogleSignInException, GoogleSignInExceptionCode;
+import 'package:parent_app/constants/app_constants.dart';
 import 'package:parent_app/modules/auth/repositories/firebase_auth_repository.dart';
-import 'package:parent_app/modules/auth/repositories/firebase_registration_repository.dart';
+import 'package:parent_app/modules/institutions/repositories/firebase_institution_repository.dart';
 import 'package:parent_app/modules/behaviour/repositories/firebase_behaviour_repository.dart';
 import 'package:parent_app/modules/family/repositories/firebase_family_repository.dart';
 import 'package:parent_app/modules/fees/models/fee_models.dart';
@@ -21,6 +22,7 @@ import 'package:parent_app/modules/student/repositories/firebase_student_reposit
 import 'package:parent_app/modules/teachers/models/teacher_models.dart';
 import 'package:parent_app/modules/teachers/repositories/firebase_teachers_repository.dart';
 import 'package:parent_app/utils/exceptions/app_exception.dart';
+import 'package:parent_app/utils/services/firebase/google_auth_service.dart';
 import 'package:parent_app/utils/services/firebase/parent_session.dart';
 import 'package:parent_app/utils/services/firebase/push_service.dart';
 import 'package:parent_app/utils/services/local_storage_service.dart';
@@ -68,12 +70,14 @@ void main() {
   });
 
   group('auth', () {
-    test('email + password: signs in, guardian from users / students, challenge already verified', () async {
+    // a school login that Firebase Auth does not know as an email/password account: signInParent's custom token
+    Future<String> schoolToken(String email, String password) async =>
+        password == '482916' ? 'token' : throw AppException(message: 'Incorrect email or password. Ask your school if you need a replacement.', statusCode: 401);
+
+    test('email + password: signs in to the chosen school, guardian from users / students, no passcode step', () async {
       await auth.signOut();
       final repo = FirebaseAuthRepository(session, ParentPushService());
-      final c = await repo.requestOtpWithPassword(' rahul@example.com ', 'secret');
-      expect(c.verified, isTrue);
-      final g = await repo.verifyOtp(c, '');
+      final g = await repo.signInWithEmail(schoolId: sid, email: ' rahul@example.com ', password: 'secret');
       expect(g.id, uid);
       expect(g.name, 'Mr. Rahul Sharma');
       expect(g.relation, 'Father');
@@ -84,23 +88,77 @@ void main() {
       expect(auth.currentUser, isNull);
     });
 
-    test('bad credentials become a readable error', () async {
-      final failing = ParentSession(db: db, auth: _FailingAuth('wrong-password'));
-      final repo = FirebaseAuthRepository(failing, ParentPushService());
-      expect(repo.requestOtpWithPassword('rahul@example.com', 'x'), appError('Incorrect email or password.'));
+    test('a school-issued password (not a Firebase Auth password) signs in through signInParent', () async {
+      final schoolOnly = _FailingAuth('invalid-credential', user: MockUser(uid: uid, email: 'rahul@example.com'));
+      final repo = FirebaseAuthRepository(ParentSession(db: db, auth: schoolOnly), ParentPushService(), schoolToken: schoolToken);
+      expect((await repo.signInWithEmail(schoolId: sid, email: 'rahul@example.com', password: '482916')).id, uid);
+      expect(schoolOnly.currentUser?.uid, uid);
+    });
+
+    test('bad credentials, no network, too many attempts, disabled: readable errors', () async {
+      Future<void> failsWith(String code, String text) async {
+        final repo = FirebaseAuthRepository(ParentSession(db: db, auth: _FailingAuth(code)), ParentPushService(), schoolToken: schoolToken);
+        await expectLater(repo.signInWithEmail(schoolId: sid, email: 'rahul@example.com', password: 'x'), appError(text));
+      }
+
+      await failsWith('wrong-password', 'Incorrect email or password.');
+      await failsWith('invalid-credential', 'Incorrect email or password.');
+      await failsWith('network-request-failed', 'No internet connection. Check your network and try again.');
+      await failsWith('too-many-requests', 'Too many attempts. Try again in a few minutes.');
+      await failsWith('user-disabled', 'This login has been disabled. Contact the school office.');
     });
 
     test('a login that is not a parent is signed out again', () async {
       await db.doc('users/$uid').update({'role': 'teacher'});
       final repo = FirebaseAuthRepository(session, ParentPushService());
-      await expectLater(repo.requestOtpWithPassword('rahul@example.com', 'x'), appError('not a parent login'));
+      await expectLater(repo.signInWithEmail(schoolId: sid, email: 'rahul@example.com', password: 'x'), appError('not a parent login'));
       expect(auth.currentUser, isNull);
     });
 
-    test('mobile passcode and Google / Apple are not set up: clear messages', () async {
+    test('a parent of another school is signed out again', () async {
+      await auth.signOut();
       final repo = FirebaseAuthRepository(session, ParentPushService());
-      expect(repo.requestOtpForMobile('9876543210'), appError('mobile number is not available'));
-      expect(repo.signInWithProvider(SocialProvider.google), appError('Google sign-in is not set up'));
+      await expectLater(
+        repo.signInWithEmail(schoolId: 'sch_2', email: 'rahul@example.com', password: 'secret'),
+        appError('This account belongs to a different school. Choose the right school and try again.'),
+      );
+      expect(auth.currentUser, isNull);
+      expect(session.schoolId, isEmpty);
+    });
+
+    test('Google: the ID token and chosen school go to the function; its custom token signs the parent in', () async {
+      await auth.signOut();
+      final google = _FakeGoogle();
+      final calls = <String>[];
+      Future<String> googleToken(String idToken, String school) async {
+        calls.add('$idToken@$school');
+        if (school != sid) {
+          throw AppException(message: 'This account belongs to a different school. Choose the right school and try again.');
+        }
+        return 'custom-token';
+      }
+
+      final repo = FirebaseAuthRepository(session, ParentPushService(), google: google, googleToken: googleToken);
+      expect((await repo.signInWithGoogle(schoolId: sid))!.id, uid);
+      expect(calls, ['google-id-token@$sid']);
+      await repo.logout();
+      expect(google.signedOut, isTrue);
+
+      await expectLater(repo.signInWithGoogle(schoolId: 'sch_2'), appError('belongs to a different school'));
+      expect(auth.currentUser, isNull);
+
+      google.cancel = true;
+      expect(await repo.signInWithGoogle(schoolId: sid), isNull);
+      expect(auth.currentUser, isNull);
+      expect(calls, hasLength(2));
+    });
+
+    test('Google: an email the school never registered is refused and nothing signs in', () async {
+      await auth.signOut();
+      final repo = FirebaseAuthRepository(session, ParentPushService(), google: _FakeGoogle(),
+          googleToken: (_, _) async => throw AppException(message: 'someone@gmail.com is not registered as a parent at this school.'));
+      await expectLater(repo.signInWithGoogle(schoolId: sid), appError('someone@gmail.com is not registered as a parent at this school'));
+      expect(auth.currentUser, isNull);
     });
 
     test('password reset: needs an email, maps Firebase errors', () async {
@@ -109,6 +167,8 @@ void main() {
       await repo.sendPasswordReset('rahul@example.com');
       final limited = FirebaseAuthRepository(ParentSession(db: db, auth: _FailingAuth('too-many-requests')), ParentPushService());
       expect(limited.sendPasswordReset('rahul@example.com'), appError('Too many attempts'));
+      final unknown = FirebaseAuthRepository(ParentSession(db: db, auth: _FailingAuth('user-not-found')), ParentPushService());
+      expect(unknown.sendPasswordReset('rahul@example.com'), appError('ask the school office for a new one'));
     });
 
     test('error codes', () {
@@ -116,11 +176,30 @@ void main() {
       expect(m('user-disabled'), 'This login has been disabled. Contact the school office.');
       expect(m('network-request-failed'), 'No internet connection. Check your network and try again.');
       expect(m('user-not-found'), 'Incorrect email or password.');
+      expect(m('too-many-requests'), 'Too many attempts. Try again in a few minutes.');
     });
+  });
 
-    test('registration points to the school office', () async {
-      final repo = FirebaseRegistrationRepository();
-      expect(repo.lookupStudent('GIS-2021-0142', DateTime(2010, 8, 14)), appError('created by the school'));
+  group('school directory', () {
+    test('listInstitutions: parsed (bad entries skipped), saved, kept when the refresh fails', () async {
+      var fail = false;
+      final repo = FirebaseInstitutionRepository(storage, call: () async {
+        if (fail) throw Exception('offline');
+        return {
+          'institutions': [
+            {'id': sid, 'name': 'Greenfield International School', 'short': 'GIS', 'city': 'Pune', 'board': 'CBSE', 'affiliation': '', 'logoUrl': 'https://x/logo.png'},
+            {'id': 'sch_2', 'name': ''},
+            'junk',
+          ],
+        };
+      });
+      final first = await repo.watchInstitutions().toList();
+      expect(first.single.single.subtitle, 'Pune • CBSE');
+      expect(first.single.single.logoUrl, 'https://x/logo.png');
+      fail = true;
+      expect((await repo.watchInstitutions().toList()).single.single.id, sid);
+      await storage.remove(AppConstants.institutionsCacheKey);
+      await expectLater(repo.watchInstitutions(), emitsError(isA<Exception>()));
     });
   });
 
@@ -172,10 +251,10 @@ void main() {
     test('own rows only, newest first, categories, routes and the notice link', () async {
       final list = await repo().watchNotifications().first;
       expect(list.map((n) => n.id), ['ntc_n1_$uid', 'n_att', 'n_fee']);
-      expect(list[0].category, NotificationCategory.emergency);
+      expect(list[0].category, NotificationCategory.school);
       expect(list[0].noticeId, 'n1');
       expect(list[0].requiresAck, isTrue);
-      expect(list[1].category, NotificationCategory.emergency); // absence alert
+      expect(list[1].category, NotificationCategory.attendance); // absence alert
       expect(list[1].actionRoute, '/academics?section=attendance');
       expect(list[2].category, NotificationCategory.fees);
       expect(list[2].read, isTrue);
@@ -439,18 +518,19 @@ void main() {
       expect(o.attendedDays, 2.5);
     });
 
-    test('behaviour: no conduct data is shared with parents yet', () async {
-      final repo = FirebaseBehaviourRepository();
+    test('behaviour: empty until a teacher shares a log (see class_share_test.dart)', () async {
+      final repo = FirebaseBehaviourRepository(session);
       final r = await repo.watchReport(child).first;
       expect(r.entries, isEmpty);
-      expect(repo.acknowledge(child, 'e1'), appError('not shared through the app yet'));
+      expect(repo.acknowledge(child, 'e1'), appError('Reply to the teacher in Messages'));
     });
   });
 }
 
-/// Firebase Auth that rejects sign-in and password reset with [code].
+/// Firebase Auth that rejects email/password sign-in and password reset with [code] (custom tokens still sign in as
+/// [user]).
 class _FailingAuth extends MockFirebaseAuth {
-  _FailingAuth(this.code);
+  _FailingAuth(this.code, {MockUser? user}) : super(mockUser: user);
   final String code;
 
   @override
@@ -460,4 +540,18 @@ class _FailingAuth extends MockFirebaseAuth {
   @override
   Future<void> sendPasswordResetEmail({required String email, ActionCodeSettings? actionCodeSettings}) async =>
       throw FirebaseAuthException(code: code);
+}
+
+/// Google picker stand-in: returns an ID token, or is cancelled.
+class _FakeGoogle extends GoogleAuthService {
+  bool cancel = false, signedOut = false;
+
+  @override
+  Future<String> idToken(FirebaseAuth auth) async {
+    if (cancel) throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
+    return 'google-id-token';
+  }
+
+  @override
+  Future<void> signOut({bool wasGoogle = false}) async => signedOut = true;
 }

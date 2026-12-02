@@ -37,7 +37,7 @@ export function TrendChart({ points, threshold, unit = "%", max = 100, tone = "b
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm" aria-live="polite">
-        <span className="text-xl font-semibold tabular-nums">{cur.value == null ? "—" : `${Math.round(cur.value)}${unit}`}</span>
+        <span className="text-[22px] font-extrabold tracking-tight tabular-nums">{cur.value == null ? "—" : `${Math.round(cur.value)}${unit}`}</span>
         <span className="text-on-surface-variant">{cur.detail ?? cur.label}</span>
       </div>
       <svg viewBox={`0 0 ${w} ${height}`} className="w-full touch-none select-none" role="img" aria-label={label} onMouseLeave={() => setPicked(null)}>
@@ -79,8 +79,8 @@ export function HBars({ items, threshold, tone = "brand", empty = "No data yet",
         const low = it.value != null && threshold != null && it.value < threshold;
         return <li key={it.label} aria-label={`${it.label}: ${it.value == null ? empty : `${Math.round(it.value)}%`}`}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate font-medium">{it.label}{it.caption && <span className="ml-2 text-xs font-normal text-on-surface-variant">{it.caption}</span>}</span>
-            <span className={cn("shrink-0 tabular-nums font-semibold", it.value == null ? "text-xs font-normal text-outline" : low ? "text-error" : "text-on-surface")}>
+            <span className="min-w-0 truncate font-semibold">{it.label}{it.caption && <span className="ml-2 text-xs font-normal text-on-surface-variant">{it.caption}</span>}</span>
+            <span className={cn("shrink-0 tabular-nums font-bold", it.value == null ? "text-xs font-normal text-outline" : low ? "text-error" : "text-on-surface")}>
               {it.value == null ? empty : `${Math.round(it.value)}%`}
             </span>
           </div>
@@ -99,7 +99,7 @@ export function Columns({ values, labels, tones, label }: { values: number[]; la
   return (
     <div className="grid h-44 items-end gap-2 sm:gap-4" style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }} role="img" aria-label={label}>
       {values.map((v, i) => <div key={labels[i]} className="flex h-full flex-col items-center justify-end gap-1">
-        <span className={cn("text-sm font-semibold tabular-nums", !v && "text-outline")}>{v}</span>
+        <span className={cn("text-sm font-bold tabular-nums", !v && "text-outline")}>{v}</span>
         <div className={cn("w-full max-w-14 rounded-t-md transition-all", v ? BG[tones[i] ?? "brand"] : "bg-surface-container-high")} style={{ height: `${v ? Math.max(6, (v / top) * 100) : 4}%` }} />
         <span className="text-[11px] text-on-surface-variant">{labels[i]}</span>
       </div>)}
@@ -122,12 +122,12 @@ export function Donut({ segments, centre, caption, label }: { segments: { label:
           })}
         </svg>
         <div className="absolute inset-0 grid place-content-center text-center">
-          <span className="text-2xl font-semibold tabular-nums">{centre}</span>
+          <span className="text-2xl font-extrabold tracking-tight tabular-nums">{centre}</span>
           {caption && <span className="text-xs text-on-surface-variant">{caption}</span>}
         </div>
       </div>
-      <ul className="min-w-40 flex-1 space-y-2 text-sm">
-        {segments.map((s) => <li key={s.label} className="flex items-center justify-between gap-3">
+      <ul className="min-w-40 flex-1 space-y-1.5 text-sm">
+        {segments.map((s) => <li key={s.label} className="flex items-center justify-between gap-3 rounded-md bg-surface-container-low px-3 py-1.5">
           <span className="flex items-center gap-2"><span className={cn("size-2.5 rounded-full", BG[s.tone])} />{s.label}</span>
           <b className="tabular-nums">{s.value}</b>
         </li>)}

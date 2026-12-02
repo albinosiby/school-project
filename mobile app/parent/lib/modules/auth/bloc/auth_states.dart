@@ -2,75 +2,34 @@ import 'package:equatable/equatable.dart';
 import '../../family/models/family_models.dart';
 import '../models/auth_models.dart';
 
-/// unauthenticated -> authenticating (credentials / mobile) -> otpSent -> verifying -> authenticated.
-enum AuthStatus {
-  unknown,
-  unauthenticated,
-  authenticating,
-  otpSent,
-  verifying,
-  authenticated,
-}
-
+/// unknown (restoring) -> unauthenticated -> authenticating -> authenticated.
+enum AuthStatus { unknown, unauthenticated, authenticating, authenticated }
 
 class AuthState extends Equatable {
   const AuthState({
     this.status = AuthStatus.unknown,
     this.guardian,
     this.error,
-    this.challenge,
-    this.attempts = 0,
-    this.resending = false,
-    this.provider,
+    this.method,
+    this.resetSending = false,
+    this.resetSentTo,
   });
   final AuthStatus status;
   final Guardian? guardian;
   final String? error;
 
-  /// The pending passcode while [status] is otpSent / verifying.
-  final OtpChallenge? challenge;
+  /// How the session was started (null when restored).
+  final SignInMethod? method;
 
-  /// Wrong passcodes entered for [challenge].
-  final int attempts;
-  final bool resending;
+  /// A password reset email is being sent.
+  final bool resetSending;
 
-  /// Set when signed in with Google / Apple (null for passcode sign-in).
-  final SocialProvider? provider;
+  /// The address a reset email was just sent to (shown as a confirmation).
+  final String? resetSentTo;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
-  bool get busy =>
-      status == AuthStatus.authenticating || status == AuthStatus.verifying;
-
-  /// No tries left for this passcode: a new one must be requested.
-  bool get attemptsExhausted => attempts >= OtpChallenge.maxAttempts;
-
-  AuthState copyWith({
-    AuthStatus? status,
-    Guardian? guardian,
-    String? error,
-    OtpChallenge? challenge,
-    int? attempts,
-    bool? resending,
-    bool clearError = false,
-    bool clearChallenge = false,
-  }) => AuthState(
-    status: status ?? this.status,
-    guardian: guardian ?? this.guardian,
-    error: clearError ? null : (error ?? this.error),
-    challenge: clearChallenge ? null : (challenge ?? this.challenge),
-    attempts: attempts ?? this.attempts,
-    resending: resending ?? this.resending,
-    provider: provider,
-  );
+  bool get busy => status == AuthStatus.authenticating;
 
   @override
-  List<Object?> get props => [
-    status,
-    guardian,
-    error,
-    challenge,
-    attempts,
-    resending,
-    provider,
-  ];
+  List<Object?> get props => [status, guardian, error, method, resetSending, resetSentTo];
 }

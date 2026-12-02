@@ -113,20 +113,21 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester, location: RoutePaths.academicsSection('homework'));
-      expect(find.text('HOMEWORK TRACKER'), findsOneWidget);
+      expect(find.text('HOMEWORK'), findsOneWidget);
       final hw = DemoData.homework(DemoData.aarav.id);
       final now = DateTime.now();
-      for (final f in ['Pending', 'Overdue', 'Submitted', 'Reviewed', 'All']) {
-        final chip = find.textContaining('$f (');
-        final label = tester.widget<Text>(chip).data!;
-        final n = int.parse(label.substring(f.length + 2, label.length - 1));
-        if (f == 'All') expect(n, hw.length);
-        await _tap(tester, chip);
-        if (n == 0) {
-          expect(find.text('No $f homework'), findsOneWidget);
-        } else {
-          expect(find.text('$n shown'), findsOneWidget);
-        }
+      // Due / Handed in / Graded tabs: each count matches the homework in that state.
+      final counts = {
+        'Due': hw.where((h) => h.statusAt(now) == HomeworkStatus.pending || h.statusAt(now) == HomeworkStatus.overdue).length,
+        'Handed in': hw.where((h) => h.statusAt(now) == HomeworkStatus.submitted).length,
+        'Graded': hw.where((h) => h.statusAt(now) == HomeworkStatus.reviewed).length,
+      };
+      expect(tester.widget<Text>(find.byKey(const Key('homework-due'))).data, '${counts['Due']}');
+      for (final tab in ['Handed in', 'Graded', 'Due']) {
+        await _tap(tester, find.byKey(ValueKey('hw-tab-$tab')));
+        final n = counts[tab]!;
+        expect(find.descendant(of: find.byKey(ValueKey('hw-tab-$tab')), matching: find.text('$n')), findsOneWidget);
+        if (n == 0) expect(find.textContaining('Nothing'), findsWidgets);
       }
 
       final pending = hw.firstWhere(

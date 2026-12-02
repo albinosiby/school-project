@@ -5,17 +5,12 @@ import '../../../../utils/services/link_launcher.dart';
 import '../../repositories/auth_demo_data.dart';
 
 /// Calls the school desk (`tel:` link). Shows the number when the device cannot place calls.
-Future<void> callSchoolDesk(
-  BuildContext context, {
-  String desk = 'Campus Helpdesk',
-}) async {
+Future<void> callSchoolDesk(BuildContext context, {String desk = 'Campus Helpdesk'}) async {
   final ok = await getIt<LinkLauncher>().open(AuthDemoData.helpdeskTel);
   if (!context.mounted) return;
   AppDialogs.showSnackBar(
     context,
-    message: ok
-        ? 'Calling $desk (${AuthDemoData.helpdeskPhone})'
-        : 'Call $desk at ${AuthDemoData.helpdeskPhone}',
+    message: ok ? 'Calling $desk (${AuthDemoData.helpdeskPhone})' : 'Call $desk at ${AuthDemoData.helpdeskPhone}',
   );
 }
 

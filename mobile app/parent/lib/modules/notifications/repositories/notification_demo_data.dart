@@ -14,7 +14,7 @@ class NotificationDemoData {
     return [
       AppNotification(
         id: 'nf_bus',
-        category: NotificationCategory.transit,
+        type: 'transport',
         title: 'Bus #14 departed campus',
         summary:
             'ETA at Sector 14 stop is ${fmtClock(now.add(const Duration(minutes: 25)))}',
@@ -31,7 +31,7 @@ class NotificationDemoData {
       ),
       AppNotification(
         id: 'nf_exam',
-        category: NotificationCategory.academic,
+        type: 'exam',
         title: 'Term 2 Math pre-board schedule released',
         summary: 'Exams run for two weeks, 09:00 AM - 12:00 PM daily.',
         body:
@@ -48,7 +48,7 @@ class NotificationDemoData {
       ),
       AppNotification(
         id: 'nf_fee',
-        category: NotificationCategory.fees,
+        type: 'fees',
         title: 'Q3 tuition fee invoice ready',
         summary: '${inr(14500)} due on ${fmtShort(plusDays(5, from: t))}',
         body:
@@ -64,7 +64,7 @@ class NotificationDemoData {
       ),
       AppNotification(
         id: 'nf_merit',
-        category: NotificationCategory.merit,
+        type: 'behaviour',
         title: 'Academic Leadership Star awarded',
         summary: 'Awarded for peer guidance in Mathematics',
         body:
@@ -79,8 +79,8 @@ class NotificationDemoData {
       ),
       AppNotification(
         id: 'nf_rain',
-        category: NotificationCategory.emergency,
-        title: 'Heavy rain advisory: early dismissal',
+        type: 'notice',
+        title: 'Urgent: Heavy rain advisory, early dismissal',
         summary: 'School closes at 12:30 PM. Buses leave at 12:45 PM.',
         body:
             'Due to the heavy rain warning, school will close at 12:30 PM. All buses leave at 12:45 PM. '
@@ -88,28 +88,44 @@ class NotificationDemoData {
         time: plusDays(-2, from: t).add(const Duration(hours: 7, minutes: 45)),
         from: 'Principal\'s office',
         reference: 'EMG-${t.year}-07',
-        actionLabel: 'Message the school',
+      ),
+      AppNotification(
+        id: 'nf_late',
+        type: 'attendance',
+        title: 'Late arrival',
+        summary: '${DemoData.aarav.firstName} was marked late today',
+        body: '${DemoData.aarav.firstName} was marked late today',
+        time: plusDays(-3, from: t).add(const Duration(hours: 9, minutes: 10)),
+        childLabel: aarav,
+        actionRoute: RoutePaths.academicsSection('attendance'),
+        read: true,
+      ),
+      AppNotification(
+        id: 'nf_msg',
+        type: 'message',
+        title: DemoData.aarav.classTeacher,
+        summary: 'Please send the signed science project form by Friday.',
+        body: 'Please send the signed science project form by Friday.',
+        time: plusDays(-3, from: t).add(const Duration(hours: 15, minutes: 40)),
+        childLabel: aarav,
         actionRoute: RoutePaths.messages,
+        read: true,
       ),
     ];
   }
 
-  /// School notices, shown as notifications. Notices older than a day start as read.
+  /// School notices, shown as notifications; read when the circular was opened (old ones start as read).
   static AppNotification fromNotice(Notice n, DateTime now) => AppNotification(
     id: 'notice_${n.id}',
     noticeId: n.id,
-    category: switch (n.category) {
-      NoticeCategory.exam => NotificationCategory.academic,
-      NoticeCategory.urgent => NotificationCategory.emergency,
-      _ => NotificationCategory.notice,
-    },
-    title: n.title,
-    summary: n.from,
+    type: 'notice',
+    title: n.urgent ? 'Urgent: ${n.title}' : n.title,
+    summary: n.body,
     body: n.body,
     time: dateOnly(n.date).add(const Duration(hours: 7, minutes: 30)),
     from: n.from,
     requiresAck: n.requiresAck,
     acknowledged: n.acknowledged,
-    read: dateOnly(now).difference(dateOnly(n.date)).inDays >= 1,
+    read: n.read,
   );
 }

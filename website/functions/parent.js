@@ -9,7 +9,8 @@
 // (msg_messages.counted, in a transaction). Projections (par_*) and users docs trigger nothing.
 const { assessMark } = require("./examAssessment");
 const { handinFrom, homeworkOpen, mergedSubmission } = require("./homeworkHandins");
-const { FieldValue } = require("firebase-admin/firestore");
+const { slotBooked, newlyCancelled, cancellationNotice } = require("./ptmBookings");
+const { FieldPath, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const { logger } = require("firebase-functions/v2");
 const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
@@ -196,18 +197,33 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
   // 13.2 attendance: par_attendance/{studentId}_{YYYY-MM}
   // ---------------------------------------------------------------------------
 
-  /** The record that decides a class's day (§9): newest updatedAt, ties higher period. Drafts (submitted:false) do not count. */
-  async function dayRecord(sid, classId, date) {
+  /** A class's submitted records of a day, newest first (ties: higher period). Drafts (submitted:false) do not count.
+   *  The first one decides the day (§9). */
+  async function dayRecords(sid, classId, date) {
     const snap = await S(sid).collection("ops_attendance").where("classId", "==", classId).where("date", "==", date).get();
     const recs = snap.docs.map((d) => d.data()).filter((r) => r.submitted !== false && r.deleted !== true);
     recs.sort((a, b) => ms(b.updatedAt) - ms(a.updatedAt) || Number(b.period ?? 0) - Number(a.period ?? 0));
-    return recs[0] ?? null;
+    return recs;
   }
+
+  /** {"1": "P", "2": "A", ...}: a student's mark in every period recorded that day (the parent calendar's dots). */
+  const periodMarks = (recs, studentId) => {
+    const out = {};
+    for (const r of recs) {
+      const p = Number(r.period);
+      if (!Number.isInteger(p) || p < 1 || String(p) in out) continue; // newest record of a period wins
+      out[String(p)] = markOf(r, studentId);
+    }
+    return out;
+  };
+  const markOf = (rec, studentId) => (["A", "L", "E"].includes(rec.marks?.[studentId]) ? rec.marks[studentId] : "P");
+  const sameMarks = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === JSON.stringify(Object.entries(b ?? {}).sort());
 
   /** Recomputes one class-day for every student; returns [{student, status}] whose status changed to A or L. */
   async function syncAttendanceDay(sid, classId, date) {
-    const [rec, roster] = await Promise.all([dayRecord(sid, classId, date), classRoster(sid, classId)]);
+    const [recs, roster] = await Promise.all([dayRecords(sid, classId, date), classRoster(sid, classId)]);
     if (!roster.length) return [];
+    const rec = recs[0] ?? null;
     const month = date.slice(0, 7);
     const refs = roster.map((s) => S(sid).collection("par_attendance").doc(`${s.id}_${month}`));
     const cur = await db.getAll(...refs);
@@ -216,9 +232,17 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     for (let i = 0; i < roster.length; i++) {
       const s = roster[i];
       const was = cur[i].exists ? cur[i].get("days")?.[date] : undefined;
-      const status = rec ? (["A", "L", "E"].includes(rec.marks?.[s.id]) ? rec.marks[s.id] : "P") : undefined;
-      if (status === was) continue;
-      batch.set(refs[i], { studentId: s.id, classId, month, days: { [date]: status ?? FieldValue.delete() }, updatedAt: nowIso() }, { merge: true });
+      const wasPeriods = cur[i].exists ? cur[i].get("periods")?.[date] : undefined;
+      const status = rec ? markOf(rec, s.id) : undefined;
+      const periods = periodMarks(recs, s.id);
+      const hasPeriods = Object.keys(periods).length > 0;
+      if (status === was && sameMarks(periods, wasPeriods) && hasPeriods === (wasPeriods !== undefined)) continue;
+      // mergeFields: the day's entries are replaced whole (a removed period disappears), other days stay
+      batch.set(refs[i], {
+        studentId: s.id, classId, month, updatedAt: nowIso(),
+        days: { [date]: status ?? FieldValue.delete() },
+        periods: { [date]: hasPeriods ? periods : FieldValue.delete() },
+      }, { mergeFields: ["studentId", "classId", "month", "updatedAt", new FieldPath("days", date), new FieldPath("periods", date)] });
       if (status === "A" || status === "L") flagged.push({ student: s, status });
       if (++n === 450) { await batch.commit(); batch = db.batch(); n = 0; }
     }
@@ -703,8 +727,8 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
   const onPtmBookingWritten = onDocumentWritten("schools/{sid}/ptm_bookings/{slotId}", safe("onPtmBookingWritten", async (e) => {
     const sid = e.params.sid, slotId = e.params.slotId;
     const before = e.data?.before?.data(), after = e.data?.after?.data();
-    // the slot shows as taken while it holds a Scheduled booking
-    const booked = after?.status === "Scheduled";
+    // the slot shows as taken while it holds a Scheduled booking (a cancellation by anyone frees it)
+    const booked = slotBooked(after);
     const slotRef = S(sid).collection("ptm_slots").doc(slotId);
     const slot = await slotRef.get();
     if (slot.exists && slot.get("booked") !== booked) await slotRef.update({ booked, updatedAt: nowIso(), updatedBy: "functions" });
@@ -725,16 +749,13 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     const toParents = (key, title, body) => notifyParents(sid, parents.map((uid) => ({
       id: `ptm_${slotId}_${key}_${uid}`, uid, studentId: after.studentId ?? "", type: "ptm", title, body, route: "/more/ptm",
     })));
-    if (before?.status === "Scheduled" && after.status === "Cancelled") {
-      if (after.cancelledBy === "parent") {
-        if (after.teacherId) {
-          await notify(sid, [after.teacherId], {
-            type: "ptm", category: "Duties", tag: "Parent Meeting", title: `Meeting cancelled: ${who}`, body: `${when} · cancelled by the parent`, route: "/notifications",
-          });
-        }
+    if (newlyCancelled(before, after)) {
+      // the parent cancelled: tell the teacher; the teacher (with a reason) or the school cancelled: tell the guardians
+      const n = cancellationNotice(after, { who, when });
+      if (n.to === "teacher") {
+        if (after.teacherId) await notify(sid, [after.teacherId], { type: "ptm", category: "Duties", tag: "Parent Meeting", title: n.title, body: n.body, route: "/notifications" });
       } else {
-        await toParents(`cx${ms(after.cancelledAt) || Date.now()}`, "Meeting cancelled",
-          `${after.teacher ?? "Teacher"} · ${when}${after.cancelReason ? ` · ${after.cancelReason}` : ""}`);
+        await toParents(`cx${ms(after.cancelledAt) || Date.now()}`, n.title, n.body);
       }
     }
     // the school shares notes of the meeting

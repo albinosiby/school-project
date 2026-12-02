@@ -63,7 +63,7 @@ class MockLeaveRepository implements ILeaveRepository {
     required DateTime to,
     required String reason,
     LeaveType type = LeaveType.other,
-    String? attachment,
+    LeaveSlipFile? attachment,
   }) async {
     await MockLatency.wait();
     final r = LeaveRequest(
@@ -74,7 +74,8 @@ class MockLeaveRepository implements ILeaveRepository {
       reason: reason.trim(),
       appliedOn: today(),
       type: type,
-      attachment: attachment,
+      attachment: attachment?.name,
+      attachmentType: attachment?.type,
     );
     (_added[childId] ??= []).insert(0, r);
     _changes.add(null);

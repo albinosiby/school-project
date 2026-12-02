@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../engage/models/attachment_models.dart';
+import '../../engage/screens/widgets/engage_widgets.dart' show openFileRef;
 import '../bloc/load_status.dart';
 import '../bloc/slips_bloc.dart';
 import '../bloc/slips_events.dart';
@@ -136,7 +138,8 @@ class _MedicalView extends StatelessWidget {
                 Text('Medical Leave Regulation Policy', style: T.h3),
                 SizedBox(height: 4.h),
                 Text(
-                  'Approved medical leave is shown separately. Excused days remain recorded as not attended. The school minimum is $attendanceThresholdLabel%.',
+                  'Approving a leave changes the student\'s Absent marks on its dates to Excused in the registers; '
+                  'undoing the approval puts them back. Excused days remain recorded as not attended. The school minimum is $attendanceThresholdLabel%.',
                   style: T.small,
                 ),
               ],
@@ -154,6 +157,22 @@ class _MedicalView extends StatelessWidget {
     );
   }
 }
+
+/// Opens the parent's uploaded slip, or explains that only its name was sent.
+Future<void> _openSlip(BuildContext context, MedicalSlip m) async {
+  if (!m.hasFile) {
+    toast(context, m.file.isEmpty ? 'No file was attached to this request' : 'Only the file name "${m.file}" was sent; ask the parent for the slip');
+    return;
+  }
+  await openFileRef(context, FileRef(name: m.file.isEmpty ? 'Medical slip' : m.file, url: m.fileUrl, path: m.filePath, contentType: m.fileType));
+}
+
+/// What happened to the register for an approved leave.
+String excusedNote(MedicalSlip m) => switch (m.excusedMarks) {
+  null => 'Absences on these dates are being marked Excused',
+  0 => 'No absences were marked on these dates',
+  final n => '$n absence ${n == 1 ? 'entry' : 'entries'} marked Excused',
+};
 
 class _MedicalCard extends StatelessWidget {
   const _MedicalCard(this.m);
@@ -210,7 +229,8 @@ class _MedicalCard extends StatelessWidget {
           SizedBox(height: 10.h),
           InkWell(
             borderRadius: BorderRadius.circular(R.md),
-            onTap: () => toast(context, 'Opening ${m.file} (simulated)'),
+            key: Key('medical-slip-file-${m.id}'),
+            onTap: () => _openSlip(context, m),
             child: Container(
               padding: EdgeInsets.all(10.r),
               decoration: BoxDecoration(
@@ -220,14 +240,21 @@ class _MedicalCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.picture_as_pdf_outlined, color: C.danger, size: 22.r),
+                  Icon(
+                    m.fileType.startsWith('image/') ? Icons.image_outlined : Icons.picture_as_pdf_outlined,
+                    color: m.fileType.startsWith('image/') ? C.primary : C.danger,
+                    size: 22.r,
+                  ),
                   SizedBox(width: 10.w),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('View Full PDF / Zoom', style: T.smallStrong.copyWith(color: C.primary)),
-                        Text(m.file, style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(
+                          m.hasFile ? 'View slip' : 'No file uploaded',
+                          style: T.smallStrong.copyWith(color: m.hasFile ? C.primary : C.muted),
+                        ),
+                        Text(m.file.isEmpty ? 'The parent sent no document' : m.file, style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
@@ -267,7 +294,7 @@ class _MedicalCard extends StatelessWidget {
                     icon: Icons.check_rounded,
                     onPressed: () {
                       bloc.add(MedicalSlipDecided(m.id, approved: true));
-                      toast(context, 'Medical leave approved • absences marked Excused');
+                      toast(context, 'Medical leave approved • absences on these dates will show as Excused');
                     },
                   ),
                 ),
@@ -280,12 +307,12 @@ class _MedicalCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     status == 'Approved'
-                        ? 'Excused Regularized • Approved by ${m.by}'
+                        ? '${excusedNote(m)} • Approved by ${m.by.isEmpty ? 'the school' : m.by}'
                         : 'Rejected${m.reason == null ? '' : ': ${m.reason}'}',
                     style: T.small.copyWith(color: status == 'Approved' ? C.successDark : C.danger),
                   ),
                 ),
-                TextButton(onPressed: () => toast(context, 'Opening ${m.file} (simulated)'), child: const Text('View Slip')),
+                if (m.hasFile) TextButton(onPressed: () => _openSlip(context, m), child: const Text('View Slip')),
               ],
             ),
           ],

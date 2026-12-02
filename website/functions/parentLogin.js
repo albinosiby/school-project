@@ -310,3 +310,46 @@ exports.signInParent = onCall({ timeoutSeconds: 30, concurrency: 8 }, async (req
   });
   return { token };
 });
+
+// "Continue with Google" in the parent app. Parent logins are school-issued (parent_credentials + a custom token), so
+// a Google sign-in cannot open the parent's Firebase account directly. The app sends the Google ID token of the picked
+// account and the school it chose; a verified Google email that has an active parent login at that school gets the same
+// custom token signInParent issues. Nothing is created: an email the school has not registered is refused.
+const GOOGLE_CLIENT_IDS = ["845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com"];
+let googleClient;
+async function verifiedGoogleEmail(idToken) {
+  const { OAuth2Client } = require("google-auth-library");
+  googleClient ??= new OAuth2Client();
+  const ticket = await googleClient.verifyIdToken({ idToken, audience: GOOGLE_CLIENT_IDS });
+  const p = ticket.getPayload() ?? {};
+  return p.email_verified === true || p.email_verified === "true" ? normalize(p.email) : "";
+}
+
+async function googleParentToken({ db, auth, verify }, data) {
+  const { idToken, schoolId } = data ?? {};
+  const notRegistered = (email) => new HttpsError("not-found", `${email || "This Google account"} is not registered as a parent at this school. Use the email your school registered for you.`);
+  if (typeof idToken !== "string" || idToken.length < 20 || idToken.length > 8192 || !validId(schoolId)) throw new HttpsError("invalid-argument", "Choose your school and try again.");
+  let email;
+  try { email = await verify(idToken); } catch { throw new HttpsError("unauthenticated", "Google sign-in could not be verified. Try again."); }
+  if (!validEmail(email)) throw notRegistered("");
+  const saved = await credentialRef(db, email).get();
+  if (!saved.exists) throw notRegistered(email);
+  const { uid, schoolId: sid, version } = saved.data();
+  if (sid !== schoolId) throw new HttpsError("permission-denied", "This account belongs to a different school. Choose the right school and try again.");
+  const [parent, school] = await db.getAll(db.collection("users").doc(uid), db.collection("platform_schools").doc(sid));
+  if (!isSameParent(parent, sid, email) || parent.get("parentCredentialVersion") !== version || school.get("status") === "suspended") throw notRegistered(email);
+  const links = await db.collection("schools").doc(sid).collection("students").where("guardianUids", "array-contains", uid).get();
+  if (!links.docs.some((row) => row.get("deleted") !== true)) throw notRegistered(email);
+  try {
+    const user = await auth.getUser(uid);
+    if (user.disabled) throw new HttpsError("permission-denied", "This login has been disabled. Contact the school office.");
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    if (!missingUser(error)) throw error;
+  }
+  return { token: await auth.createCustomToken(uid, { parentCredentialVersion: version }) };
+}
+
+exports.signInParentWithGoogle = onCall({ timeoutSeconds: 30, concurrency: 8 }, (req) =>
+  googleParentToken({ db: getFirestore(), auth: getAuth(), verify: verifiedGoogleEmail }, req.data));
+exports.signInParentWithGoogle._impl = googleParentToken;

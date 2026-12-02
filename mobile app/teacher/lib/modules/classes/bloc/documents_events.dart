@@ -28,6 +28,15 @@ class DocumentRequestReceived extends DocumentsEvent {
   List<Object?> get props => [request];
 }
 
+/// The guardian's upload is not right: ask for the document again with a reason.
+class DocumentRequestAskedAgain extends DocumentsEvent {
+  const DocumentRequestAskedAgain(this.request, this.note);
+  final DocumentRequest request;
+  final String note;
+  @override
+  List<Object?> get props => [request, note];
+}
+
 class DocumentRequestCancelled extends DocumentsEvent {
   const DocumentRequestCancelled(this.id);
   final String id;

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../config/routes/routes.dart';
+import '../../../../constants/app_constants.dart';
+import '../../../../design_system/components/app_logo.dart';
 import '../../../../design_system/design_system.dart';
 import '../../bloc/auth_bloc.dart';
 
-/// Page frame of the onboarding screens: light background, centred phone-width column, scrolling body.
+/// Page frame of the sign-in screens (white, like the teacher auth screens): centred phone-width column, scrolling body.
 /// When the guardian becomes signed in while this page is on top, it opens "Select Student Profile".
 class AuthPage extends StatelessWidget {
   const AuthPage({super.key, required this.children, this.bottom});
@@ -19,18 +21,10 @@ class AuthPage extends StatelessWidget {
     listenWhen: (a, b) => !a.isAuthenticated && b.isAuthenticated,
     listener: (context, auth) {
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      final p = auth.provider;
-      if (p != null) {
-        AppDialogs.showSnackBar(
-          context,
-          message:
-              'Signed in with ${p.label} as ${auth.guardian?.name ?? 'guardian'} (demo)',
-        );
-      }
       context.go(RoutePaths.selectChild);
     },
     child: Scaffold(
-      backgroundColor: C.surface,
+      backgroundColor: C.bg,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -39,16 +33,17 @@ class AuthPage extends StatelessWidget {
               children: [
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 24.h),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: children,
-                    ),
+                    padding: EdgeInsets.fromLTRB(24.w, 16.h, 24.w, 24.h),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                   ),
                 ),
                 if (bottom != null)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 12.h),
+                  Container(
+                    padding: EdgeInsets.fromLTRB(24.w, 10.h, 24.w, 12.h),
+                    decoration: const BoxDecoration(
+                      color: C.bg,
+                      border: Border(top: BorderSide(color: C.border)),
+                    ),
                     child: bottom,
                   ),
               ],
@@ -60,49 +55,60 @@ class AuthPage extends StatelessWidget {
   );
 }
 
-/// "──── OR QUICK ACCESS ────" divider.
-class OrDivider extends StatelessWidget {
-  const OrDivider(this.label, {super.key});
-  final String label;
+/// Logo + product name, then the page title and subtitle (top of both sign-in steps).
+class AuthHeader extends StatelessWidget {
+  const AuthHeader({super.key, required this.title, required this.subtitle, this.step});
+  final String title, subtitle;
+
+  /// "Step 1 of 2" style label next to the product name.
+  final String? step;
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Expanded(child: Divider(color: C.border)),
-      Padding(
-        padding: EdgeInsets.symmetric(horizontal: 10.w),
-        child: Text(
-          label.toUpperCase(),
-          style: T.capsMuted.copyWith(color: C.muted),
-        ),
+      Row(
+        children: [
+          const AppLogo(size: 44),
+          SizedBox(width: 10.w),
+          Expanded(child: Text(AppConstants.appName, style: T.h3)),
+          if (step != null) Text(step!.toUpperCase(), style: T.capsMuted),
+        ],
       ),
-      const Expanded(child: Divider(color: C.border)),
+      SizedBox(height: 24.h),
+      Text(title, style: T.title),
+      SizedBox(height: 6.h),
+      Text(subtitle, style: T.body),
+      SizedBox(height: 20.h),
     ],
   );
 }
 
-/// Google + Apple ID quick access buttons (simulated sign-in as the demo guardian).
-class SocialSignInRow extends StatelessWidget {
-  const SocialSignInRow({super.key});
+/// Inline error / confirmation message above the form fields (teacher app AuthBanner).
+class AuthBanner extends StatelessWidget {
+  const AuthBanner(this.message, {super.key, this.error = false});
+  final String message;
+  final bool error;
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<AuthBloc, AuthState>(
-    buildWhen: (a, b) => a.busy != b.busy,
-    builder: (context, auth) => Row(
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: EdgeInsets.only(bottom: 16.h),
+    padding: EdgeInsets.all(12.r),
+    decoration: BoxDecoration(color: error ? C.dangerSoft : C.successSoft, borderRadius: BorderRadius.circular(R.md)),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: _SocialButton(
-            provider: SocialProvider.google,
-            leading: Text('G', style: T.h3.copyWith(color: C.googleBlue)),
-            enabled: !auth.busy,
-          ),
+        Icon(
+          error ? Icons.error_outline_rounded : Icons.mark_email_read_outlined,
+          size: 18.r,
+          color: error ? C.danger : C.successDark,
         ),
-        SizedBox(width: 12.w),
+        SizedBox(width: 8.w),
         Expanded(
-          child: _SocialButton(
-            provider: SocialProvider.apple,
-            leading: Icon(Icons.apple, size: 22.r, color: C.ink),
-            enabled: !auth.busy,
+          child: Text(
+            message,
+            style: T.small.copyWith(color: error ? C.danger : C.successDark, fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -110,47 +116,20 @@ class SocialSignInRow extends StatelessWidget {
   );
 }
 
-class _SocialButton extends StatelessWidget {
-  const _SocialButton({
-    required this.provider,
-    required this.leading,
-    required this.enabled,
-  });
-  final SocialProvider provider;
-  final Widget leading;
-  final bool enabled;
+/// "──── or ────" divider.
+class OrDivider extends StatelessWidget {
+  const OrDivider(this.label, {super.key});
+  final String label;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Continue with ${provider.label}',
-    child: OutlinedButton(
-      key: ValueKey('social-${provider.name}'),
-      onPressed: enabled
-          ? () => context.read<AuthBloc>().add(SocialSignInRequested(provider))
-          : null,
-      style: OutlinedButton.styleFrom(
-        backgroundColor: C.bg,
-        minimumSize: Size(0, 48.h),
-        side: const BorderSide(color: C.border),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(R.md),
-        ),
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Expanded(child: Divider(color: C.panelBorder)),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12.w),
+        child: Text(label, style: T.small),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          leading,
-          SizedBox(width: 8.w),
-          Flexible(
-            child: Text(
-              provider.label,
-              overflow: TextOverflow.ellipsis,
-              style: T.bodyStrong.copyWith(color: C.slateDark),
-            ),
-          ),
-        ],
-      ),
-    ),
+      const Expanded(child: Divider(color: C.panelBorder)),
+    ],
   );
 }

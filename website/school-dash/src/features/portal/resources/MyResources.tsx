@@ -4,10 +4,11 @@
 // Resources screen (modules/classes/screens/resources_screen.dart).
 import { useMemo, useState } from "react";
 import {
-  ExternalLink, FileImage, FileSpreadsheet, FileText, FileType2, HardDrive, Link2, Lock, Pencil, Pin, PinOff, Play, Presentation, Plus, Trash2, Users,
+  ExternalLink, FileImage, FolderOpen, SearchX, FileSpreadsheet, FileText, FileType2, HardDrive, Link2, Lock, Pencil, Pin, PinOff, Play, Presentation, Plus, Trash2, Users,
   type LucideIcon,
 } from "lucide-react";
-import { Badge, Button, Card, EmptyState, LoadingSkeleton, PageHeader, SearchBox, Select, Tabs, useToast } from "@/components/ui";
+import { Badge, Button, EmptyState, LoadingSkeleton, SearchBox, Select, useToast } from "@/components/ui";
+import { IconTile, PortalHeader, PortalTabs, StatTile, Surface, type PortalTone } from "@/components/portal/kit";
 import { useCollection } from "@/lib/useCollection";
 import { classIdLabel, useTeachingData } from "../teaching";
 import { FILTERS, badgeOf, sizeLabel, thumbnailOf, visibleResources, type BadgeKey, type Filter, type Resource, type ResourceDoc } from "./logic";
@@ -59,42 +60,37 @@ export function MyResources() {
     try { await res.remove(r.id); toast("Deleted"); } catch { toast("Could not delete the resource", "error"); }
   }
 
-  const stats = [
-    { label: "Shared with parents", value: counts.shared, icon: Users, tint: "text-success" },
-    { label: "Only you", value: counts.mine, icon: Lock, tint: "text-on-surface-variant" },
-    { label: "Videos", value: counts.videos, icon: Play, tint: "text-error" },
+  const stats: { label: string; value: number; icon: LucideIcon; tone: PortalTone }[] = [
+    { label: "Shared with parents", value: counts.shared, icon: Users, tone: "success" },
+    { label: "Only you", value: counts.mine, icon: Lock, tone: "neutral" },
+    { label: "Videos", value: counts.videos, icon: Play, tone: "danger" },
   ];
 
-  return <div className="space-y-5">
-    <PageHeader title="Resources" subtitle={`${classId ? classIdLabel(classId) : "All classes"} · ${all.length} item${all.length === 1 ? "" : "s"}`}
+  return <div className="space-y-6">
+    <PortalHeader title="Resources" icon={FolderOpen} tone="success" subtitle={`${classId ? classIdLabel(classId) : "All classes"} · ${all.length} item${all.length === 1 ? "" : "s"}`}
       actions={<>
         <Select aria-label="Class" value={classId} onChange={(e) => setClassId(e.target.value)}>
           <option value="">All classes</option>
           {data.classIds.map((id) => <option key={id} value={id}>{classIdLabel(id)}</option>)}
         </Select>
-        <Button onClick={() => setDialog({ editing: null })} disabled={!data.classIds.length}><Plus size={16} />Add resource</Button>
+        <Button className="h-10 rounded-lg" onClick={() => setDialog({ editing: null })} disabled={!data.classIds.length}><Plus size={16} />Add resource</Button>
       </>} />
 
     <div className="grid grid-cols-3 gap-3">
-      {stats.map(({ label, value, icon: Icon, tint }) => (
-        <Card key={label} className="flex items-center gap-3 p-3 sm:p-4">
-          <Icon size={18} className={`shrink-0 ${tint}`} aria-hidden />
-          <div className="min-w-0"><p className={`t-headline-md !text-xl !leading-7 ${tint}`}>{value}</p><p className="truncate text-xs text-on-surface-variant">{label}</p></div>
-        </Card>
-      ))}
+      {stats.map((t) => <StatTile key={t.label} {...t} className="!p-3 sm:!p-4" valueClassName="!text-[22px] sm:!text-[26px]" />)}
     </div>
 
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+    <Surface className="flex flex-col gap-3 p-3 lg:flex-row lg:items-center">
       <SearchBox value={q} onChange={setQ} placeholder="Search resources" className="lg:w-72" />
-      <Tabs className="min-w-0 flex-1" value={filter} onChange={(id) => setFilter(id as Filter)} items={FILTERS.map((f) => ({ id: f.id, label: f.label, count: counts[f.id] }))} />
-    </div>
+      <PortalTabs label="Filter" className="min-w-0 lg:ml-auto" value={filter} onChange={setFilter} items={FILTERS.map((f) => ({ id: f.id, label: f.label, count: counts[f.id] }))} />
+    </Surface>
 
     {!list.length ? (
-      <Card><EmptyState title={all.length ? "Nothing here" : "No resources yet"}
+      <Surface><div className="flex justify-center pt-8"><IconTile icon={all.length ? SearchX : FolderOpen} tone="neutral" size={48} /></div><EmptyState title={all.length ? "Nothing here" : "No resources yet"}
         hint={all.length ? "Try another filter or search." : data.classIds.length ? "Add files, YouTube videos or Google Drive links for your classes." : "You have no classes to share resources with."}
-        action={!all.length && data.classIds.length ? <Button variant="outline" onClick={() => setDialog({ editing: null })}><Plus size={16} />Add resource</Button> : undefined} /></Card>
+        action={!all.length && data.classIds.length ? <Button variant="outline" onClick={() => setDialog({ editing: null })}><Plus size={16} />Add resource</Button> : undefined} /></Surface>
     ) : (
-      <ul aria-label="Resources" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <ul aria-label="Resources" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((r) => <ResourceCard key={r.id} r={r} onVisibility={() => toggleVisibility(r)} onPin={() => togglePin(r)} onEdit={() => setDialog({ editing: r })} onDelete={() => remove(r)} />)}
       </ul>
     )}
@@ -114,21 +110,21 @@ function ResourceCard({ r, onVisibility, onPin, onEdit, onDelete }: { r: Resourc
   const shared = r.visibility === "parents";
   return (
     <li aria-label={`Resource ${r.title}`} className="flex">
-      <Card className="flex w-full flex-col overflow-hidden">
-        <div className={`relative grid h-32 place-items-center ${thumb ? "bg-surface-container" : style.tint}`}>
+      <Surface className="group flex w-full flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-secondary/30 hover:shadow-[0_12px_28px_-14px_rgb(15_23_42/0.22)]">
+        <div className={`relative grid h-36 place-items-center ${thumb ? "bg-surface-container" : style.tint}`}>
           {thumb ? <>
             {/* eslint-disable-next-line @next/next/no-img-element -- remote YouTube thumbnail; next/image needs a remote pattern */}
             <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" loading="lazy" />
             <span className="relative grid size-10 place-items-center rounded-full bg-error text-on-error shadow-card"><Play size={18} fill="currentColor" /></span>
-          </> : <Icon size={40} strokeWidth={1.5} aria-hidden />}
-          <span className="absolute left-3 top-3"><Badge tone="neutral" className="bg-surface-container-lowest/90">{classIdLabel(r.classId)}</Badge></span>
+          </> : <span className="grid size-16 place-items-center rounded-[30%] bg-surface-container-lowest/70 shadow-sm ring-1 ring-white/60"><Icon size={30} strokeWidth={1.8} aria-hidden /></span>}
+          <span className="absolute left-3 top-3"><Badge tone="neutral" className="!bg-surface-container-lowest/95 font-semibold shadow-sm">{classIdLabel(r.classId)}</Badge></span>
           {r.pinned && <span className="absolute right-3 top-3"><Badge tone="brand"><Pin size={12} />Pinned</Badge></span>}
         </div>
-        <div className="flex flex-1 flex-col gap-1.5 p-4">
-          <p className="line-clamp-2 font-semibold">{r.title}</p>
+        <div className="flex flex-1 flex-col gap-1 p-4">
+          <p className="line-clamp-2 text-[15px] leading-snug font-bold">{r.title}</p>
           <p className="truncate text-xs text-on-surface-variant">{meta}</p>
           {r.description && <p className="line-clamp-2 text-sm text-on-surface-variant">{r.description}</p>}
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/70 pt-3 mt-3">
             <button type="button" onClick={onVisibility} aria-pressed={shared} aria-label={`Visibility of ${r.title}: ${shared ? "parents can see" : "only you"}`}
               title={shared ? "Make visible only to me" : "Share with parents"}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${shared ? "bg-success-container text-success" : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high"}`}>
@@ -137,19 +133,19 @@ function ResourceCard({ r, onVisibility, onPin, onEdit, onDelete }: { r: Resourc
             <div className="flex items-center gap-0.5">
               <IconBtn label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`} onClick={onPin}>{r.pinned ? <PinOff size={16} /> : <Pin size={16} />}</IconBtn>
               {openable
-                ? <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${r.title}`} title="Open" className="grid size-8 place-items-center rounded text-on-surface-variant hover:bg-surface-container"><ExternalLink size={16} /></a>
+                ? <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${r.title}`} title="Open" className="grid size-8 place-items-center rounded-full text-on-surface-variant transition-colors hover:bg-info-container hover:text-secondary"><ExternalLink size={16} /></a>
                 : <span aria-label="Not uploaded yet" title="Not uploaded yet" className="grid size-8 place-items-center text-outline"><ExternalLink size={16} /></span>}
               <IconBtn label={`Edit ${r.title}`} onClick={onEdit}><Pencil size={16} /></IconBtn>
               <IconBtn label={`Delete ${r.title}`} onClick={onDelete} danger><Trash2 size={16} /></IconBtn>
             </div>
           </div>
         </div>
-      </Card>
+      </Surface>
     </li>
   );
 }
 
 function IconBtn({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
   return <button type="button" aria-label={label} title={label} onClick={onClick}
-    className={`grid size-8 cursor-pointer place-items-center rounded transition-colors hover:bg-surface-container ${danger ? "text-error" : "text-on-surface-variant"}`}>{children}</button>;
+    className={`grid size-8 cursor-pointer place-items-center rounded-full transition-colors ${danger ? "text-error hover:bg-error-container" : "text-on-surface-variant hover:bg-info-container hover:text-secondary"}`}>{children}</button>;
 }

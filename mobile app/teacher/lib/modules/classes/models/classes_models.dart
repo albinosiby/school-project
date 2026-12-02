@@ -62,7 +62,13 @@ class BehaviourLog extends Equatable {
         ...extra, if (id.isNotEmpty) 'id': id, 'studentId': studentId, 'classId': classId, 'kind': kind, 'badge': badge, 'context': context, 'note': note,
         'merits': merits, 'teacher': teacher, 'at': at, 'status': status,
       };
-  BehaviourLog copyWith({String? status}) => BehaviourLog.fromJson({...toJson(), 'id': id, 'status': ?status});
+  BehaviourLog copyWith({String? status, bool? notify}) => BehaviourLog.fromJson({...toJson(), 'id': id, 'status': ?status, 'notify': ?notify});
+
+  /// Shared with the student's guardians: the server copies it to the parent app (`par_behaviour`) and notifies them.
+  bool get sharedWithParents => extra['notify'] == true;
+
+  /// How many guardian logins the server sent it to (null until it ran).
+  int? get deliveredTo => (extra['deliveredTo'] as num?)?.toInt();
 
   @override
   List<Object?> get props => [id, studentId, classId, kind, badge, context, note, merits, teacher, at, status, extra];
@@ -205,21 +211,59 @@ class StudentDocument extends Equatable {
   List<Object?> get props => [id, studentId, group, title, meta, tag];
 }
 
+/// A file the guardian uploaded for a document request (copied onto the request by the server).
+class RequestFile extends Equatable {
+  const RequestFile({required this.name, required this.url, this.type = '', this.size = 0});
+  final String name, url, type;
+  final int size;
+  bool get isPdf => type == 'application/pdf' || name.toLowerCase().endsWith('.pdf');
+  factory RequestFile.fromJson(Map<String, dynamic> j) =>
+      RequestFile(name: j['name'] as String? ?? '', url: j['url'] as String? ?? '', type: j['type'] as String? ?? '', size: _int(j['size']));
+  @override
+  List<Object?> get props => [name, url, type, size];
+}
+
 /// A document requested from a student's guardians. Collection `cl_doc_requests`.
+///
+/// The server copies it to the parent app (`par_doc_requests`, functions/classShare.js) and, when [notify] is on, sends
+/// the guardians a notification. Their upload comes back as `submission` with [status] `submitted` (server-written,
+/// never sent back by the app); the teacher marks it `received` or asks again (`reupload` + [reuploadNote]).
 class DocumentRequest extends Equatable {
-  const DocumentRequest({this.id = '', required this.studentId, required this.doc, required this.due, this.priority = 'Normal', this.note = '', this.notify = true, this.status = 'pending', required this.createdAt});
+  const DocumentRequest({
+    this.id = '', required this.studentId, required this.doc, required this.due, this.priority = 'Normal', this.note = '', this.notify = true,
+    this.status = 'pending', required this.createdAt, this.files = const [], this.submissionNote = '', this.submittedAt = '', this.reuploadNote = '',
+    this.askedAgainAt = '',
+  });
   final String id, studentId, doc, due, priority, note, status, createdAt;
   final bool notify;
+  /// The guardian's upload (read only here).
+  final List<RequestFile> files;
+  final String submissionNote, submittedAt;
+  /// Why the teacher asked for it again, and when.
+  final String reuploadNote, askedAgainAt;
+
+  bool get isOpen => status != 'received';
+  bool get uploaded => status == 'submitted' && files.isNotEmpty;
 
   factory DocumentRequest.fromJson(Map<String, dynamic> j) => DocumentRequest(
         id: j['id'] as String? ?? '', studentId: j['studentId'] as String? ?? '', doc: j['doc'] as String? ?? '', due: j['due'] as String? ?? '',
         priority: j['priority'] as String? ?? 'Normal', note: j['note'] as String? ?? '', notify: j['notify'] != false, status: j['status'] as String? ?? 'pending',
         createdAt: j['createdAt'] as String? ?? '',
+        files: [
+          if (j['submission'] is Map)
+            for (final f in ((j['submission'] as Map)['files'] as List?) ?? const [])
+              if (f is Map && '${f['url'] ?? ''}'.startsWith('https://')) RequestFile.fromJson(Map<String, dynamic>.from(f)),
+        ],
+        submissionNote: j['submission'] is Map ? '${(j['submission'] as Map)['note'] ?? ''}' : '',
+        submittedAt: j['submission'] is Map ? '${(j['submission'] as Map)['submittedAt'] ?? ''}' : '',
+        reuploadNote: j['reuploadNote'] as String? ?? '', askedAgainAt: j['askedAgainAt'] as String? ?? '',
       );
+  /// `submission` is server-owned and never written back from the app.
   Map<String, dynamic> toJson() => {
         if (id.isNotEmpty) 'id': id, 'studentId': studentId, 'doc': doc, 'due': due, 'priority': priority, 'note': note, 'notify': notify, 'status': status, 'createdAt': createdAt,
+        if (reuploadNote.isNotEmpty) 'reuploadNote': reuploadNote, if (askedAgainAt.isNotEmpty) 'askedAgainAt': askedAgainAt,
       };
 
   @override
-  List<Object?> get props => [id, studentId, doc, due, priority, note, notify, status, createdAt];
+  List<Object?> get props => [id, studentId, doc, due, priority, note, notify, status, createdAt, files, submissionNote, submittedAt, reuploadNote, askedAgainAt];
 }

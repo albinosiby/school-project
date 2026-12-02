@@ -12,5 +12,10 @@ abstract class IOnlineTestRepository {
   Future<void> share(String id);
   /// Queues a parent/student notification about a test.
   Future<void> notify(String text);
+  /// Graded answer sheets of [testId] (`ts_test_results`, server-written), by roll.
+  Future<List<TestResult>> results(String testId);
+  /// The teacher's [marks] for the short answer [questionId] of [result]; the score is recomputed (the server too).
+  Future<void> markAnswer(OnlineTest test, TestResult result, String questionId, int marks);
+  /// Emits when tests or results change.
   Stream<void> watch();
 }

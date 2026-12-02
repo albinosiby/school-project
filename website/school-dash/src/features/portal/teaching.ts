@@ -15,6 +15,7 @@ export type AssignmentDoc = { id: string; classId: string; subject: string; teac
 export type StudentDoc = {
   id: string; name: string; grn?: string; admissionNumber?: string; grade?: string; section?: string; classId?: string; streamId?: string;
   roll?: number | string; guardian?: string; phone?: string; status?: string; deleted?: boolean;
+  gender?: string; dob?: string; photo?: string;
 };
 export type StaffDoc = { id: string; name: string; department?: string };
 /** `school/mobile` (functions/mobileSync.js): the bell schedule the teacher app reads */

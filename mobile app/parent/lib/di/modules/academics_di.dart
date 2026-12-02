@@ -38,7 +38,7 @@ void registerAcademicsModule(GetIt getIt) {
   );
   getIt.registerLazySingleton<IFeeRepository>(() => MockFeeRepository(cache));
   getIt.registerLazySingleton<IResourceRepository>(() => MockResourceRepository());
-  getIt.registerFactory<AttendanceBloc>(() => AttendanceBloc(getIt()));
+  getIt.registerFactory<AttendanceBloc>(() => AttendanceBloc(getIt(), getIt()));
   getIt.registerFactory<HomeworkBloc>(() => HomeworkBloc(getIt()));
   getIt.registerFactory<MarksBloc>(() => MarksBloc(getIt()));
   getIt.registerFactory<TimetableBloc>(() => TimetableBloc(getIt()));

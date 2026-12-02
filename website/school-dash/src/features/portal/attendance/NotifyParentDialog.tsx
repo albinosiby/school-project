@@ -84,14 +84,14 @@ function NotifyForm({ student, absent, mondays, ctx, onClose }: { student: Notif
   }
 
   return <div className="space-y-4">
-    <div className="space-y-3 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3">
+    <div className="space-y-3 rounded-lg bg-surface-container-low p-3.5 ring-1 ring-outline-variant/60">
       {(absent > 0 || mondays >= 2) && <p className="flex items-center gap-2 text-sm font-medium text-error">
         <span aria-hidden className="size-2 rounded-full bg-error" />{mondays >= 2 ? `${mondays} Monday absences recently` : `${absent} absences in this period`}
       </p>}
       <div className="flex items-center gap-2 text-sm">
-        <UserRound size={16} className="text-on-surface-variant" />
+        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[30%] bg-info-container text-secondary"><UserRound size={18} /></span>
         <span className="min-w-0 flex-1 truncate font-semibold">{student.guardian?.trim() || "Guardian"}</span>
-        {student.phone && <span className="text-xs tabular-nums text-on-surface-variant">{student.phone}</span>}
+        {student.phone && <span className="rounded-full bg-surface-container-lowest px-2.5 py-1 text-xs tabular-nums text-on-surface-variant ring-1 ring-outline-variant/60">{student.phone}</span>}
       </div>
     </div>
 
@@ -99,15 +99,15 @@ function NotifyForm({ student, absent, mondays, ctx, onClose }: { student: Notif
       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-on-surface-variant">Message</p>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Message preset">
         {NOTICE_TEMPLATES.map((t) => <button key={t} type="button" role="radio" aria-checked={tpl === t} onClick={() => { setTpl(t); setMsg(text(t)); setError(""); }}
-          className={cn("cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-            tpl === t ? "border-secondary bg-info-container text-secondary" : "border-outline-variant text-on-surface-variant hover:bg-surface-container")}>{t}</button>)}
+          className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition-colors",
+            tpl === t ? "bg-secondary text-on-secondary ring-secondary" : "bg-surface-container-lowest text-on-surface-variant ring-outline-variant hover:bg-surface-container")}>{t}</button>)}
       </div>
       <Textarea aria-label="Message to the parent" className="mt-3 min-h-32" value={msg} onChange={(e) => { setMsg(e.target.value); setError(""); }} placeholder="Write to the parent…" />
       <p className={cn("mt-1 text-right text-xs tabular-nums", len > NOTICE_MAX ? "text-error" : "text-on-surface-variant")}>{len} / {NOTICE_MAX}</p>
     </div>
 
     <div className={cn("flex items-center gap-3 rounded-lg bg-surface-container-low p-3", chatBlocked && "opacity-70")}>
-      <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", chatBlocked ? "bg-surface-container text-outline" : "bg-info-container text-secondary")}><MessageCircle size={18} /></span>
+      <span className={cn("grid size-9 shrink-0 place-items-center rounded-[30%]", chatBlocked ? "bg-surface-container text-outline" : "bg-info-container text-secondary")}><MessageCircle size={18} /></span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Also send in chat</p>
         <p className="text-xs text-on-surface-variant">{chatBlocked ? `${chatBlocked} — chat not available` : `Posts the same message in your chat with ${guardian}`}</p>
@@ -118,7 +118,7 @@ function NotifyForm({ student, absent, mondays, ctx, onClose }: { student: Notif
     {error && <p role="alert" className="text-sm text-error">{error}</p>}
     <div className="flex flex-col-reverse gap-2 sm:flex-row">
       {digits ? <a href={`tel:${digits}`} onClick={() => { void notices.logCall(student).catch(() => {}); }}
-        className="inline-flex h-10 items-center justify-center gap-2 rounded border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low sm:flex-1">
+        className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low sm:flex-1">
         <Phone size={16} />Call
       </a> : <Button variant="outline" disabled className="sm:flex-1"><Phone size={16} />No phone on file</Button>}
       <Button className="sm:flex-[2]" disabled={busy} onClick={send}><Send size={16} />Send notification now</Button>

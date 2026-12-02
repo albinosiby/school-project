@@ -19,7 +19,7 @@ describe("Assignments list", () => {
     expect(hero).toHaveTextContent("4hand-ins to review");
     expect(hero).toHaveTextContent("3Active1Due this week1Late hand-ins");
     expect(within(hero).getByRole("link", { name: /Review/ })).toHaveAttribute("href", "/me/assignments/a?filter=toGrade");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Active(3)", "To review(3)", "Upcoming(1)", "Closed(1)"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Active3", "To review3", "Upcoming1", "Closed1"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Overdue 1", "Due today 1", "Later 1"]);
     expect(within(screen.getByRole("region", { name: "Overdue" })).getByRole("link")).toHaveAccessibleName("Assignment Homework b");
     expect(card("Homework a")).toHaveAttribute("href", "/me/assignments/a");
@@ -49,11 +49,11 @@ describe("Assignments list", () => {
     expect(card("Homework d")).toHaveTextContent("Closed2/3 handed in1 to review1 gradedNot graded");
 
     await user.click(screen.getByRole("button", { name: "Class 9-A" }));
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Active(0)", "To review(0)", "Upcoming(1)", "Closed(0)"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Active0", "To review0", "Upcoming1", "Closed0"]);
     expect(screen.getByText("No closed assignments")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New assignment" })).toHaveAttribute("href", "/me/assignments/new?classId=cls_9A");
     await user.click(screen.getByRole("button", { name: "All classes" }));
-    expect(screen.getByRole("tab", { name: /Closed/ })).toHaveTextContent("(1)");
+    expect(screen.getByRole("tab", { name: /Closed/ })).toHaveTextContent("Closed1");
   });
 
   it("tells a non-teaching staff member the page is for teachers", () => {

@@ -31,8 +31,13 @@ class ConductEntry extends Equatable {
     this.requiresAck = false,
     this.acknowledged = false,
     this.parentNote,
+    this.evidenceName,
+    this.evidenceUrl,
   });
   final String id, childId, title, badge, teacher, note;
+
+  /// A photo / certificate the teacher attached (opens in the browser).
+  final String? evidenceName, evidenceUrl;
   final ConductKind kind;
   final ConductCategory category;
   final DateTime at;
@@ -75,6 +80,8 @@ class ConductEntry extends Equatable {
     requiresAck: requiresAck,
     acknowledged: true,
     parentNote: reply == null || reply.trim().isEmpty ? null : reply.trim(),
+    evidenceName: evidenceName,
+    evidenceUrl: evidenceUrl,
   );
 
   @override
@@ -96,6 +103,8 @@ class ConductEntry extends Equatable {
     requiresAck,
     acknowledged,
     parentNote,
+    evidenceName,
+    evidenceUrl,
   ];
 }
 

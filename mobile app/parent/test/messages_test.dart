@@ -44,7 +44,10 @@ Future<void> _showChip(WidgetTester t, String label, {double by = 120}) async {
     by,
     scrollable: find
         .descendant(
-          of: find.byType(AppSolidChips),
+          // the chip rows of New Message, else the Messages tab filter bar
+          of: find.byType(AppSolidChips).evaluate().isNotEmpty
+              ? find.byType(AppSolidChips)
+              : find.byKey(const Key('messages-filters')),
           matching: find.byType(Scrollable),
         )
         .first,
@@ -280,8 +283,9 @@ void main() {
       expect(find.text('Class Teacher'), findsOneWidget);
       expect(find.byKey(ValueKey('unread-$_classThread')), findsOneWidget);
       expect(find.text('Drafts (2)'), findsOneWidget);
-      await _showChip(t, 'Unread  2');
-      await t.tap(find.text('Unread  2'));
+      await _showChip(t, 'Unread');
+      expect(find.byKey(const ValueKey('filter-count-4')), findsOneWidget);
+      await t.tap(find.text('Unread'));
       await t.pumpAndSettle();
       expect(find.text('Dr. K.V. Rao'), findsNothing);
       expect(find.text('Transport Helpdesk (Route #14)'), findsOneWidget);
@@ -383,18 +387,18 @@ void main() {
       await t.tap(find.byTooltip('Back'));
       await t.pumpAndSettle();
       expect(find.byKey(ValueKey('unread-$_classThread')), findsNothing);
-      expect(find.text('Unread  1'), findsOneWidget);
+      expect(find.text('1 unread conversation'), findsOneWidget);
       expect(find.text('See attached'), findsNothing);
     });
 
     testWidgets(
-      'New message: validation, recipient, attach, send opens thread',
+      'New message: validation, recipient, topic, send opens thread',
       (t) async {
         await setUpTestApp(signedIn: true);
         await pumpApp(t, location: RoutePaths.messages);
         await t.tap(find.byKey(const Key('messages-new-chat')));
         await t.pumpAndSettle();
-        expect(find.text('QUICK SELECT FACULTY'), findsOneWidget);
+        expect(find.text('TOPIC'), findsOneWidget);
 
         await t.tap(find.byKey(const Key('new-message-send')));
         await t.pumpAndSettle();
@@ -405,11 +409,13 @@ void main() {
         // Search recipient by role.
         await t.enterText(find.byKey(const Key('new-message-to')), 'vice');
         await t.pumpAndSettle();
-        await t.tap(find.byKey(ValueKey('suggest-ct_${_aarav}_vp')));
+        await t.tap(find.byKey(ValueKey('contact-ct_${_aarav}_vp')));
         await t.pumpAndSettle();
         expect(find.byKey(const Key('new-message-recipient')), findsOneWidget);
-        // Quick select replaces it.
-        await t.tap(find.byKey(ValueKey('faculty-ct_${_aarav}_class')));
+        // Change replaces it.
+        await t.tap(find.byKey(const Key('new-message-change')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(ValueKey('contact-ct_${_aarav}_class')));
         await t.pumpAndSettle();
         expect(
           find.descendant(
@@ -419,7 +425,7 @@ void main() {
           findsOneWidget,
         );
 
-        await _showChip(t, 'PTM Request');
+        await t.ensureVisible(find.text('PTM Request'));
         await t.tap(find.text('PTM Request'));
         await t.enterText(
           find.byKey(const Key('new-message-subject')),
@@ -432,30 +438,11 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('60/800'), findsOneWidget);
 
-        await t.tap(find.byKey(const Key('new-message-tone')));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Formal'));
-        await t.pumpAndSettle();
-        expect(find.text('Tone: Formal'), findsOneWidget);
-
-        await t.ensureVisible(find.byKey(const Key('new-message-attach')));
-        await t.tap(find.byKey(const Key('new-message-attach')));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Leave / Medical'));
-        await t.pumpAndSettle();
-        await t.tap(find.byKey(const Key('upload-confirm')));
-        await t.pumpAndSettle();
-        expect(find.text('Medical_Certificate.pdf'), findsOneWidget);
-        await t.tap(find.byKey(const Key('new-message-voice')));
-        await t.pumpAndSettle();
-        expect(find.text('Voice_note.m4a'), findsOneWidget);
-
         await t.tap(find.byKey(const Key('new-message-send')));
         await t.pumpAndSettle();
         // Opened the new thread.
         expect(find.byKey(const Key('chat-input')), findsOneWidget);
         expect(find.textContaining('Progress review'), findsOneWidget);
-        expect(find.text('Medical_Certificate.pdf'), findsOneWidget);
 
         await t.tap(find.byTooltip('Back'));
         await t.pumpAndSettle();

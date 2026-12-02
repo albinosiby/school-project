@@ -20,6 +20,7 @@ class TrackLiveScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ParentPageScaffold(
     title: 'Track Live',
+    subtitle: 'School bus location and stops',
     body: ChildDataView<TrackLiveBloc, BusTrip>(
       create: () => getIt<TrackLiveBloc>(),
       refreshable: false,
@@ -53,8 +54,14 @@ class _TrackBodyState extends State<_TrackBody> {
     return ListView(
       padding: EdgeInsets.only(bottom: 24.h),
       children: [
-        SizedBox(
-          height: 330.h,
+        Container(
+          height: 320.h,
+          margin: EdgeInsets.fromLTRB(S.page, 14.h, S.page, 0),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(R.xl),
+            border: Border.all(color: C.border),
+          ),
           child: BusMap(
             trip: trip,
             satellite: _satellite,
@@ -72,7 +79,7 @@ class _TrackBodyState extends State<_TrackBody> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(S.page, 16.h, S.page, 0),
+          padding: EdgeInsets.fromLTRB(S.page, 12.h, S.page, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -101,8 +108,8 @@ class _TrackBodyState extends State<_TrackBody> {
                   ],
                 ),
               ],
-              SizedBox(height: 12.h),
-              AppElevatedCard(
+              const _Label('On board'),
+              _Card(
                 padding: EdgeInsets.all(14.w),
                 child: Row(
                   children: [
@@ -139,19 +146,16 @@ class _TrackBodyState extends State<_TrackBody> {
                   ],
                 ),
               ),
-              SizedBox(height: 12.h),
-              AppElevatedCard(
+              _Card(
+                margin: EdgeInsets.only(top: 12.h),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Route Milestones',
-                            style: T.h2.copyWith(color: C.onSurface),
-                          ),
-                        ),
+                        const IconTile(Icons.route_rounded, size: 36),
+                        SizedBox(width: 10.w),
+                        Expanded(child: Text('Route Milestones', style: T.h3)),
                         Text(
                           '${trip.stops.length} Key Stops',
                           style: T.small.copyWith(color: C.onSurfaceVariant),
@@ -163,8 +167,8 @@ class _TrackBodyState extends State<_TrackBody> {
                   ],
                 ),
               ),
-              SizedBox(height: 12.h),
-              AppElevatedCard(
+              const _Label('Bus crew'),
+              _Card(
                 padding: EdgeInsets.all(14.w),
                 child: Column(
                   children: [
@@ -176,7 +180,7 @@ class _TrackBodyState extends State<_TrackBody> {
                       ].where((s) => s.isNotEmpty).join(' • '),
                       onCall: () => confirmCall(context, trip.driver),
                     ),
-                    Divider(height: 24.h, color: C.cardBorder),
+                    Divider(height: 24.h, color: C.border),
                     ContactTile(
                       contact: trip.attendant,
                       detail: trip.statusOnly
@@ -187,9 +191,7 @@ class _TrackBodyState extends State<_TrackBody> {
                   ],
                 ),
               ),
-              SizedBox(height: 12.h),
-              Text('NOTIFY ME', style: T.capsMuted),
-              SizedBox(height: 8.h),
+              const _Label('Notify me'),
               for (final a in BusAlert.values)
                 AppToggleRow(
                   key: ValueKey('bus-alert-${a.name}'),
@@ -221,7 +223,13 @@ class _EtaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final inTransit = trip.phase == TripPhase.inTransit;
     final (head, tail) = trip.headline;
-    return AppElevatedCard(
+    return Container(
+      padding: EdgeInsets.all(18.r),
+      decoration: BoxDecoration(
+        color: C.panel,
+        borderRadius: BorderRadius.circular(R.xxl),
+        border: Border.all(color: C.panelBorder),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -234,9 +242,25 @@ class _EtaCard extends StatelessWidget {
                 ),
               ),
               SizedBox(width: 8.w),
-              Text(
-                'Bus #${trip.busNo}',
-                style: T.small.copyWith(color: C.onSurfaceVariant),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                decoration: BoxDecoration(
+                  color: C.bg,
+                  borderRadius: BorderRadius.circular(R.pill),
+                  border: Border.all(color: C.panelBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.directions_bus_rounded,
+                      size: 14.r,
+                      color: C.primary,
+                    ),
+                    SizedBox(width: 4.w),
+                    Text('Bus #${trip.busNo}', style: T.smallStrong),
+                  ],
+                ),
               ),
             ],
           ),
@@ -311,4 +335,35 @@ class _EtaCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Caps label between the cards (teacher section labels).
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(2.w, 18.h, 2.w, 8.h),
+    child: Text(text.toUpperCase(), style: T.capsMuted),
+  );
+}
+
+/// White card with a hairline border (teacher AppCard look).
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding, this.margin});
+  final Widget child;
+  final EdgeInsetsGeometry? padding, margin;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: margin,
+    padding: padding ?? EdgeInsets.all(16.r),
+    decoration: BoxDecoration(
+      color: C.bg,
+      borderRadius: BorderRadius.circular(R.xl),
+      border: Border.all(color: C.border),
+    ),
+    child: child,
+  );
 }

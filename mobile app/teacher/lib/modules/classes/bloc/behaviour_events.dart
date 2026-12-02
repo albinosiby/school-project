@@ -20,11 +20,14 @@ class BehaviourLogAdded extends BehaviourEvent {
   List<Object?> get props => [log, studentName];
 }
 
+/// Shares the log with the student's guardians (the parent app shows it and notifies them), or with [share] false takes
+/// it back out of the parent app.
 class BehaviourParentNotified extends BehaviourEvent {
-  const BehaviourParentNotified(this.log);
+  const BehaviourParentNotified(this.log, {this.share = true});
   final BehaviourLog log;
+  final bool share;
   @override
-  List<Object?> get props => [log];
+  List<Object?> get props => [log, share];
 }
 
 class BehaviourLogDeleted extends BehaviourEvent {

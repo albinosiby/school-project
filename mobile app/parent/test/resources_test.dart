@@ -90,7 +90,10 @@ void main() {
 
     testWidgets('the Resources segment switches the section', (tester) async {
       await pumpApp(tester, location: RoutePaths.academics);
-      await tester.tap(find.descendant(of: find.byKey(const Key('academics-sections')), matching: find.text('Resources')));
+      final segment = find.descendant(of: find.byKey(const Key('academics-sections')), matching: find.text('Resources'));
+      await tester.ensureVisible(segment); // the sections bar scrolls sideways
+      await tester.pumpAndSettle();
+      await tester.tap(segment);
       await tester.pumpAndSettle();
       expect(_location(tester), RoutePaths.academicsSection('resources'));
     });

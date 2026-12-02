@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MessagesView } from "./MessagesView";
-import { authState, dialog, field, getRow, renderUI, rowsOf, screen, seed, within, writes } from "@/test/render";
+import { authState, dialog, field, getRow, renderUI, rowsOf, screen, seed, setUrl, uploads, userEvent, within, writes } from "@/test/render";
 
 const teacher = { id: "uid_t", email: "t@s.in", organizationName: "", schoolId: "sch_test", role: "teacher" as const, staffId: "stf_1", staffRole: "teacher", name: "Anita" };
 const base = () => seed({
@@ -92,4 +92,74 @@ describe("MessagesView", () => {
     expect(screen.getAllByRole("button", { name: /Open thread with/ })).toHaveLength(2);
     expect(within(screen.getByRole("list", { name: "Messages" })).getAllByRole("listitem")[0]).toHaveTextContent("Hello from the Maths teacher");
   });
+
+  it("sends photos and files: uploaded to the thread's chat folder, one message each with the text on the first", async () => {
+    base();
+    const { user } = renderUI(<MessagesView />);
+    await user.click(screen.getByRole("button", { name: "Open thread with Aarav Sharma" }));
+    await user.upload(screen.getByLabelText("Attach files"), [
+      new File(["img"], "board.jpg", { type: "image/jpeg" }), new File(["%PDF"], "plan.pdf", { type: "application/pdf" }),
+    ]);
+    expect(within(screen.getByRole("list", { name: "Files to send" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["board.jpg1 KB", "plan.pdf1 KB"]);
+    await user.type(screen.getByLabelText("Message"), "Today's work");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("link", { name: "Download plan.pdf" })).toHaveAttribute("href", expect.stringMatching(/^https:\/\/files\.test\/schools\/sch_test\/chat\/thr_s1_stf_1\/att_/));
+    expect(uploads.map((u) => u.path)).toEqual([expect.stringMatching(/^schools\/sch_test\/chat\/thr_s1_stf_1\/att_\w+$/), expect.stringMatching(/^schools\/sch_test\/chat\/thr_s1_stf_1\/att_\w+$/)]);
+    const sent = rowsOf<{ threadId: string; text: string; attachment?: Record<string, unknown> }>("msg_messages").filter((m) => m.attachment);
+    expect(sent).toHaveLength(2);
+    const first = sent.find((m) => m.attachment!.name === "board.jpg")!, second = sent.find((m) => m.attachment!.name === "plan.pdf")!;
+    expect(first).toMatchObject({ threadId: "thr_s1_stf_1", teacherId: "stf_1", parentUids: ["uid_p1"], from: "teacher", text: "Today's work" });
+    expect(first.attachment).toEqual({ kind: "image", name: "board.jpg", bytes: 3, url: expect.stringContaining("https://files.test/"), path: expect.stringContaining("/chat/thr_s1_stf_1/"), contentType: "image/jpeg" });
+    expect(second).toMatchObject({ text: "", attachment: { kind: "file", contentType: "application/pdf" } });
+    expect(screen.getByRole("link", { name: "Open photo board.jpg" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
+  });
+
+  it("refuses files the chat cannot carry and lets a picked file be removed", async () => {
+    base();
+    const { user } = renderUI(<MessagesView />);
+    await user.click(screen.getByRole("button", { name: "Open thread with Aarav Sharma" }));
+    const input = screen.getByLabelText("Attach files");
+    // the picker's accept list would drop the .exe before onChange; send it anyway to exercise the check
+    await userEvent.setup({ applyAccept: false }).upload(input, [new File(["x"], "tool.exe", { type: "application/x-msdownload" }), new File(["x"], "a.txt", { type: "text/plain" })]);
+    expect(await screen.findByText(/tool\.exe: only photos, PDFs/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove a.txt" }));
+    expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("shows parents' attachments and meeting cards, and opens a thread from ?thread=", () => {
+    base();
+    seed({ msg_messages: [
+      { id: "m2", threadId: "thr_s1_stf_1", studentId: "s1", teacherId: "stf_1", parentUids: ["uid_p1"], from: "parent", uid: "uid_p1", text: "", at: "2026-11-20T09:10:00.000Z",
+        attachment: { kind: "file", name: "medical.pdf", bytes: 20480, url: "https://f/medical.pdf", path: "p", contentType: "application/pdf" } },
+      { id: "m3", threadId: "thr_s1_stf_1", studentId: "s1", teacherId: "stf_1", parentUids: ["uid_p1"], from: "teacher", uid: "uid_t", text: "📅 Meeting scheduled", at: "2026-11-20T09:20:00.000Z",
+        meeting: { id: "msm_1", threadId: "thr_s1_stf_1", date: "2026-12-01", time: "16:00", link: "https://meet.google.com/abc-defg-hij", note: "Marks", status: "scheduled" } },
+    ] });
+    setUrl("/me/messages?thread=thr_s1_stf_1");
+    renderUI(<MessagesView />);
+    expect(screen.getByRole("link", { name: "Download medical.pdf" })).toHaveTextContent("medical.pdf20 KB");
+    expect(screen.getByLabelText("Meeting card")).toHaveTextContent("Google MeetTue 1 Dec 2026, 4:00 PMMarksJoin meeting");
+    expect(getRow("msg_threads", "thr_s1_stf_1")).toMatchObject({ unreadTeacher: 0 });
+  });
+
+  it("schedules a Google Meet from the thread: the msg_meetings doc plus a meeting card message", async () => {
+    base();
+    const { user } = renderUI(<MessagesView />);
+    await user.click(screen.getByRole("button", { name: "Open thread with Aarav Sharma" }));
+    await user.click(screen.getByRole("button", { name: "Schedule meeting" }));
+    const d = dialog("Schedule meeting");
+    await user.clear(field("Date", d)); await user.type(field("Date", d), "2099-01-15");
+    await user.clear(field("Time", d)); await user.type(field("Time", d), "16:30");
+    await user.type(field("Google Meet link", d), "meet.google.com/ABC-defg-hij");
+    await user.click(within(d).getByRole("button", { name: "Schedule" }));
+    expect(await screen.findByText("Meeting scheduled")).toBeInTheDocument();
+    const [m] = rowsOf<Record<string, unknown>>("msg_meetings");
+    expect(m).toMatchObject({ threadId: "thr_s1_stf_1", studentId: "s1", parentUids: ["uid_p1"], teacherId: "stf_1", date: "2099-01-15", time: "16:30",
+      link: "https://meet.google.com/abc-defg-hij", status: "scheduled", reminders: {} });
+    const card = rowsOf<{ text: string; meeting?: Record<string, unknown> }>("msg_messages").find((x) => x.meeting)!;
+    expect(card).toMatchObject({ text: "📅 Meeting scheduled", from: "teacher", meeting: { id: m!.id, date: "2099-01-15", time: "16:30", status: "scheduled" } });
+    expect(screen.getByLabelText("Upcoming meeting")).toHaveTextContent("Upcoming meeting");
+  });
 });
+

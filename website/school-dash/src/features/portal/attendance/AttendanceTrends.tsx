@@ -5,8 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Bell, CalendarCheck, History, Lightbulb, Minus, Phone, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, LoadingSkeleton, Modal, PageHeader, ProgressBar, Select, Tabs } from "@/components/ui";
+import { BadgeCheck, BarChart3, Bell, CalendarCheck, CalendarDays, Clock, History, Lightbulb, Minus, Phone, Stethoscope, TrendingDown, TrendingUp, TriangleAlert, UserX, Users } from "lucide-react";
+import { Avatar, Badge, Button, EmptyState, LoadingSkeleton, Modal, ProgressBar, Select } from "@/components/ui";
+import { Callout, Hero as GradientHero, Panel, PortalHeader, PortalTabs, StatTile, Surface } from "@/components/portal/kit";
 import type { AttRec } from "@/features/ops/logic";
 import { cn } from "@/lib/cn";
 import { useCollection } from "@/lib/useCollection";
@@ -16,6 +17,7 @@ import {
   studentTrends, trendDays, trendSummary, weekdayExtremes, weekdayRates, workingDaysOf, type Counts, type SchoolPolicy, type StudentTrend, type TrendDay, type TrendRange,
 } from "./logic";
 import { NotifyParentDialog, useParentNotices, type NotifyStudent } from "./NotifyParentDialog";
+import { usePendingMedical } from "../medical/useMedicalSlips";
 
 type Student = NotifyStudent & { admissionDate?: string; academicAttendance?: { admissionDate?: string } };
 const PLURAL = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
@@ -42,37 +44,46 @@ export function AttendanceTrends() {
   const summary = useMemo(() => trendSummary(classRecords, range, today, policy), [classRecords, range, today, policy]);
   const students = useMemo(() => studentTrends(summary.records, roster), [summary.records, roster]);
   const outside = recordsOutsideYear(att.rows, classId, policy);
+  const medical = usePendingMedical(classId, data.teaching);
 
-  if (!data.teaching) return <EmptyState title="Only teachers have class attendance" hint="Your account is not a teaching account. Ask the school office if this is wrong." />;
+  if (!data.teaching) return <Surface><EmptyState title="Only teachers have class attendance" hint="Your account is not a teaching account. Ask the school office if this is wrong." /></Surface>;
   if (!data.ready || !att.ready) return <LoadingSkeleton variant="page" label="Loading attendance trends…" />;
 
   const label = classId ? classIdLabel(classId) : "";
   return <div className="space-y-5">
-    <PageHeader title="Attendance trends" subtitle={label ? `Class ${label} · ${roster.length} students` : "Pick one of your classes"}
-      actions={<Link href="/me/attendance" className="inline-flex h-10 items-center gap-2 rounded border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-secondary hover:bg-surface-container-low">
-        <ArrowLeft size={16} />Mark attendance
-      </Link>} />
-    {!data.classIds.length ? <Card><EmptyState title="No classes yet" hint="Your classes appear here once the school assigns you to one." /></Card> : <>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="flex min-w-0 items-center gap-2 text-sm sm:w-64">
-          <span className="shrink-0 font-medium text-on-surface-variant">Class</span>
+    <PortalHeader title="Attendance trends" icon={TrendingUp} eyebrow="Teaching" back={{ href: "/me/attendance", label: "Mark attendance" }}
+      subtitle={label ? `Class ${label} · ${roster.length} students` : "Pick one of your classes"} />
+    {!data.classIds.length ? <Surface><EmptyState title="No classes yet" hint="Your classes appear here once the school assigns you to one." /></Surface> : <>
+      <Surface className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <label className="flex min-w-0 items-center gap-2 text-sm sm:w-72">
+          <span className="shrink-0 pl-1 font-semibold text-on-surface-variant">Class</span>
           <Select aria-label="Class" value={classId} onChange={(e) => setPicked(e.target.value)}>
             {data.classIds.map((id) => <option key={id} value={id}>{classIdLabel(id)}{data.isClassTeacher(id) ? " · Class teacher" : ""}</option>)}
           </Select>
         </label>
-        <Tabs className="min-w-0" items={TREND_RANGES.map((r) => ({ id: r, label: r }))} value={range} onChange={(id) => setRange(id as TrendRange)} />
-      </div>
-      {outside > 0 && <p role="note" className="rounded-lg bg-warning-container/30 p-3 text-sm text-on-surface-variant">
+        <PortalTabs label="Range" className="min-w-0" items={TREND_RANGES.map((r) => ({ id: r, label: r }))} value={range} onChange={setRange} />
+      </Surface>
+      {outside > 0 && <Callout tone="warning" icon={TriangleAlert}><p role="note">
         {outside} submitted {outside === 1 ? "register is" : "registers are"} dated outside the academic year the office published, so {outside === 1 ? "it is" : "they are"} not counted here.
-      </p>}
+      </p></Callout>}
       {!summary.records.length
-        ? <Card><EmptyState title="No attendance yet" hint={`Nothing was submitted for Class ${label} ${range.toLowerCase()}. Try a longer range.`} /></Card>
+        ? <Surface><EmptyState title="No attendance yet" hint={`Nothing was submitted for Class ${label} ${range.toLowerCase()}. Try a longer range.`} /></Surface>
         : <>
           <Hero range={range} avg={summary.avg} delta={summary.delta} totals={summary.totals} records={summary.records} minimum={minimum} />
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <StatTile label="Students" value={roster.length} icon={Users} />
+            <StatTile label="Days recorded" value={summary.records.length} icon={CalendarDays} tone="purple" />
+            <StatTile label="Absences" value={summary.totals.absent} icon={UserX} tone={summary.totals.absent ? "danger" : "neutral"} sub="student-days" />
+            <StatTile label="Late arrivals" value={summary.totals.late} icon={Clock} tone={summary.totals.late ? "warning" : "neutral"} sub="student-days" />
+          </div>
           <DailyChart key={`${classId}|${range}`} days={trendDays(summary.records, summary.window, workingDays)} minimum={minimum} />
-          <WeekdayCard records={summary.records} avg={summary.avg} />
-          <Students students={students} range={range} minimum={minimum} classLabel={label} records={summary.records}
-            ctx={{ staffId: data.staffId, staffName: data.name, classLabel: label, minimum, classes: data.classes, assignments: data.assignments, roleFallback: data.record?.subjects || data.record?.department }} />
+          <div className="grid items-start gap-5 lg:grid-cols-3">
+            <WeekdayCard records={summary.records} avg={summary.avg} />
+            <div className="min-w-0 lg:col-span-2">
+              <Students students={students} range={range} minimum={minimum} classLabel={label} records={summary.records} medical={medical} classId={classId}
+                ctx={{ staffId: data.staffId, staffName: data.name, classLabel: label, minimum, classes: data.classes, assignments: data.assignments, roleFallback: data.record?.subjects || data.record?.department }} />
+            </div>
+          </div>
         </>}
     </>}
   </div>;
@@ -82,14 +93,14 @@ function Hero({ range, avg, delta, totals, records, minimum }: { range: TrendRan
   const low = avg < minimum;
   const flat = delta !== null && Math.abs(delta) < 0.05;
   const r = 30, c = 2 * Math.PI * r;
-  return <section aria-label="Class average" className="overflow-hidden rounded-xl bg-gradient-to-br from-secondary to-primary-container p-5 text-on-secondary shadow-card sm:p-6">
+  return <GradientHero role="region" aria-label="Class average">
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="text-[11px] font-bold uppercase tracking-wider opacity-75">Class average · {range}</p>
-        <p className="mt-1 text-4xl font-bold tabular-nums leading-tight" data-testid="trend-average">{pct(avg)}</p>
+        <p className="mt-1 text-4xl font-extrabold tabular-nums leading-tight tracking-tight" data-testid="trend-average">{pct(avg)}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           {delta === null ? <span className="opacity-75">Nothing recorded {previousLabel(range)} to compare</span> : <>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 font-semibold" data-testid="trend-delta">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 font-semibold ring-1 ring-white/20" data-testid="trend-delta">
               {flat ? <Minus size={13} /> : delta > 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
               {flat ? "Same" : `${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)} pts`}
             </span>
@@ -97,7 +108,7 @@ function Hero({ range, avg, delta, totals, records, minimum }: { range: TrendRan
           </>}
         </div>
       </div>
-      <div className="relative size-20 shrink-0">
+      <div className="relative size-20 shrink-0 rounded-full bg-white/10 sm:size-24">
         <svg viewBox="0 0 72 72" className="size-full -rotate-90" aria-hidden>
           <circle cx="36" cy="36" r={r} fill="none" strokeWidth="7" className="stroke-white/20" />
           <circle cx="36" cy="36" r={r} fill="none" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(Math.min(100, avg) / 100) * c} ${c}`} className={low ? "stroke-error-container" : "stroke-white"} />
@@ -109,7 +120,7 @@ function Hero({ range, avg, delta, totals, records, minimum }: { range: TrendRan
       {records.length} {records.length === 1 ? "day" : "days"} recorded · {fmtShort(records[0]!.date)} – {fmtShort(records.at(-1)!.date)} · minimum {minimum}%
     </p>
     <SplitBar t={totals} />
-  </section>;
+  </GradientHero>;
 }
 
 const PARTS: { key: keyof Omit<Counts, "total">; label: string; cls: string }[] = [
@@ -143,9 +154,8 @@ function DailyChart({ days, minimum }: { days: TrendDay[]; minimum: number }) {
   const picked = days.find((d) => d.date === sel && d.record);
   const below = picked && picked.rate! < minimum;
 
-  return <Card>
-    <CardHeader title="Daily trend" subtitle={`${recorded.length} of ${days.length} school ${days.length === 1 ? "day" : "days"} recorded`} />
-    {picked && <div className="mx-5 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-surface-container-low px-3 py-2 text-sm" aria-live="polite" data-testid="trend-day">
+  return <Panel title="Daily trend" icon={BarChart3} subtitle={`${recorded.length} of ${days.length} school ${days.length === 1 ? "day" : "days"} recorded`} bodyClassName="!px-0 !pb-0">
+    {picked && <div className="mx-5 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-surface-container-low px-3 py-2.5 text-sm" aria-live="polite" data-testid="trend-day">
       <span className="font-semibold">{fmtDay(picked.date)}</span>
       <span className={cn("font-bold tabular-nums", below ? "text-error" : "text-secondary")}>{pct(picked.rate!)}</span>
       <span className="text-xs text-success">Present {picked.counts!.present}</span>
@@ -172,7 +182,7 @@ function DailyChart({ days, minimum }: { days: TrendDay[]; minimum: number }) {
                 {d.record
                   ? <button type="button" onClick={() => setSel(d.date)} aria-pressed={on} aria-label={`${fmtDay(d.date)}, ${Math.round(d.rate!)}% present`}
                     className="group flex w-full cursor-pointer items-end justify-center" style={{ height: H }}>
-                    <span className={cn("w-5 rounded-t-md transition-all group-hover:opacity-90", d.rate! < minimum ? "bg-error" : "bg-secondary", on ? "ring-2 ring-offset-2 ring-secondary/50" : "opacity-80")}
+                    <span className={cn("w-5 rounded-t-md transition-all group-hover:opacity-100", d.rate! < minimum ? "bg-error" : "bg-secondary", on ? "ring-2 ring-offset-2 ring-secondary/40" : "opacity-70")}
                       style={{ height: Math.max(3, y(d.rate!)) }} />
                   </button>
                   : <span className="flex w-full items-end justify-center" style={{ height: H }} title={`${fmtDay(d.date)}: no register`} aria-label={`${fmtDay(d.date)}, no register`} role="img">
@@ -186,38 +196,37 @@ function DailyChart({ days, minimum }: { days: TrendDay[]; minimum: number }) {
         </div>
       </div>
     </div>
-    <div className="flex flex-wrap gap-4 border-t border-outline-variant/40 px-5 py-3 text-xs text-on-surface-variant">
+    <div className="flex flex-wrap gap-4 border-t border-outline-variant/50 bg-surface-container-low/60 px-5 py-3 text-xs text-on-surface-variant">
       <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-secondary" />Present rate</span>
       <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-error" />Below {minimum}%</span>
       <span className="flex items-center gap-1.5"><span className="h-0 w-4 border-t border-dashed border-error" />School minimum</span>
       <span className="flex items-center gap-1.5"><span className="h-2 w-2.5 rounded-sm border border-dashed border-outline-variant" />No register</span>
     </div>
-  </Card>;
+  </Panel>;
 }
 
 function WeekdayCard({ records, avg }: { records: AttRec[]; avg: number }) {
   const rates = weekdayRates(records);
   const { lo, hi } = weekdayExtremes(rates);
   const gap = lo === undefined ? 0 : avg - rates[lo]!;
-  return <Card>
-    <CardHeader title="By weekday" subtitle="Average attendance on each school day" />
-    <ul className="grid grid-cols-3 gap-2 px-5 pb-5 sm:grid-cols-6">
-      {rates.map((r, i) => r === null ? null : <li key={i} className={cn("rounded-lg px-2 py-3 text-center",
-        i === lo ? "bg-error-container/50 text-error" : i === hi ? "bg-success-container/60 text-success" : "bg-surface-container-low")}>
+  return <Panel title="By weekday" icon={CalendarCheck} tone="purple" subtitle="Average attendance on each school day">
+    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-3">
+      {rates.map((r, i) => r === null ? null : <li key={i} className={cn("rounded-md px-2 py-3 text-center ring-1",
+        i === lo ? "bg-error-container text-error ring-error/15" : i === hi ? "bg-success-container text-success ring-success/15" : "bg-surface-container-low ring-outline-variant/50")}>
         <p className="text-[11px] font-bold uppercase tracking-wide">{DAY_SHORT[i]}</p>
-        <p className="mt-0.5 text-lg font-bold tabular-nums">{Math.round(r)}%</p>
+        <p className="mt-0.5 text-lg font-extrabold tabular-nums">{Math.round(r)}%</p>
       </li>)}
     </ul>
-    {lo !== undefined && gap >= 1 && <p className="mx-5 mb-5 flex items-start gap-2 rounded-lg bg-warning-container/40 p-3 text-sm">
+    {lo !== undefined && gap >= 1 && <p className="mt-3 flex items-start gap-2 rounded-md bg-warning-container p-3 text-sm">
       <Lightbulb size={16} className="mt-0.5 shrink-0 text-warning" />
       Attendance is lowest on {PLURAL[lo]} ({pct(rates[lo]!)}), {gap.toFixed(1)} pts under the class average.
     </p>}
-  </Card>;
+  </Panel>;
 }
 
 type Filter = "below" | "near" | "all";
-function Students({ students, range, minimum, classLabel, records, ctx }: {
-  students: StudentTrend<Student>[]; range: TrendRange; minimum: number; classLabel: string; records: AttRec[];
+function Students({ students, range, minimum, classLabel, records, medical, classId, ctx }: {
+  students: StudentTrend<Student>[]; range: TrendRange; minimum: number; classLabel: string; records: AttRec[]; medical: Set<string>; classId: string;
   ctx: React.ComponentProps<typeof NotifyParentDialog>["ctx"];
 }) {
   const risk = students.filter((t) => t.days > 0 && t.rate < minimum);
@@ -232,20 +241,23 @@ function Students({ students, range, minimum, classLabel, records, ctx }: {
   const [log, setLog] = useState<StudentTrend<Student> | null>(null);
   const notices = useParentNotices(ctx.staffId);
 
-  return <Card>
-    <CardHeader title="Students" subtitle={`Sorted by attendance, ${range.toLowerCase()}`} actions={perfect > 0 ? <Badge tone="success">{perfect} with 100%</Badge> : undefined} />
-    <Tabs className="px-5" items={[
+  return <Panel title="Students" icon={Users} subtitle={`Sorted by attendance, ${range.toLowerCase()}`} actions={perfect > 0 ? <Badge tone="success">{perfect} with 100%</Badge> : undefined} bodyClassName="!px-0 !pb-0">
+    <div className="px-5"><PortalTabs<Filter> label="Filter students" items={[
       { id: "below", label: `Below ${minimum}%`, count: risk.length }, { id: "near", label: "Near limit", count: near.length }, { id: "all", label: "All", count: students.length },
-    ]} value={filter} onChange={(id) => { setChosen(id as Filter); setAll(false); }} />
+    ]} value={filter} onChange={(id) => { setChosen(id); setAll(false); }} /></div>
     {!list.length ? <EmptyState title={filter === "below" ? `Everyone is above ${minimum}%` : "No one close to the limit"} hint={`Nobody needs a follow-up for ${range.toLowerCase()}.`} />
-      : <ul className="mt-2 divide-y divide-outline-variant/40" aria-label="Students by attendance">
+      : <ul className="mt-3 divide-y divide-outline-variant/50 border-t border-outline-variant/50" aria-label="Students by attendance">
         {shown.map((t) => {
           const tone = t.days > 0 && t.rate < minimum ? "danger" : t.days > 0 && t.rate < minimum + 5 ? "warning" : "success";
           const digits = dialDigits(t.student.phone);
-          return <li key={t.student.id} className="flex flex-wrap items-center gap-3 px-5 py-3" data-testid={`trend-student-${t.student.id}`}>
+          return <li key={t.student.id} className="flex flex-wrap items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-container-low/60" data-testid={`trend-student-${t.student.id}`}>
             <Avatar name={t.student.name} size={40} />
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{t.student.name}</p>
+              {medical.has(t.student.id) && <Link href={`/me/medical-slips?classId=${encodeURIComponent(classId)}&studentId=${encodeURIComponent(t.student.id)}`}
+                aria-label={`Review medical slip of ${t.student.name}`} className="my-0.5 inline-flex items-center gap-1 rounded-full bg-info-container px-2 py-0.5 text-[11px] font-semibold text-secondary hover:underline">
+                <Stethoscope size={12} />Medical slip pending
+              </Link>}
               <p className="truncate text-xs text-on-surface-variant">Roll {t.student.roll ?? "—"} · {t.absent} absent{t.late ? ` · ${t.late} late` : ""} · {t.days} {t.days === 1 ? "day" : "days"}</p>
             </div>
             <div className="w-20 shrink-0 text-right">
@@ -256,12 +268,12 @@ function Students({ students, range, minimum, classLabel, records, ctx }: {
               <Button size="sm" variant="ghost" aria-label={`View log of ${t.student.name}`} onClick={() => setLog(t)}><History size={15} /><span className="sm:hidden lg:inline">Log</span></Button>
               <Button size="sm" variant="outline" aria-label={`Notify parent of ${t.student.name}`} onClick={() => setNotify(t)}><Bell size={15} />Notify</Button>
               {digits && <a href={`tel:${digits}`} aria-label={`Call parent of ${t.student.name}`} onClick={() => { void notices.logCall(t.student).catch(() => {}); }}
-                className="inline-flex h-8 items-center gap-1.5 rounded px-3 text-xs font-semibold text-on-surface-variant hover:bg-surface-container"><Phone size={15} />Call</a>}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-success hover:bg-success-container"><Phone size={15} />Call</a>}
             </div>
           </li>;
         })}
       </ul>}
-    {list.length > shown.length && <div className="flex justify-center border-t border-outline-variant/40 p-3"><Button variant="ghost" size="sm" className="text-secondary" onClick={() => setAll(true)}>Show all {list.length}</Button></div>}
+    {list.length > shown.length && <div className="flex justify-center border-t border-outline-variant/50 p-3"><Button variant="ghost" size="sm" className="text-secondary" onClick={() => setAll(true)}>Show all {list.length}</Button></div>}
     <NotifyParentDialog student={notify?.student ?? null} absent={notify?.absent ?? 0} mondays={notify ? notify.absentDates.filter((d) => isoWeekday(d) === 1).length : 0}
       ctx={{ ...ctx, classLabel }} onClose={() => setNotify(null)} />
     <Modal open={!!log} onClose={() => setLog(null)} title={log?.student.name ?? "Log"} subtitle={log ? `${range} · ${log.rate.toFixed(1)}% present · ${log.absent} absent of ${log.days} days` : undefined}>
@@ -275,5 +287,5 @@ function Students({ students, range, minimum, classLabel, records, ctx }: {
         })}
       </ul>}
     </Modal>
-  </Card>;
+  </Panel>;
 }

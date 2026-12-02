@@ -99,6 +99,8 @@ class RoutePaths {
   static const String testNew = '/tests/new';
   static const String testEditPath = '/tests/:id/edit';
   static String testEdit(String id) => '/tests/$id/edit';
+  static const String testResultsPath = '/tests/:id/results';
+  static String testResults(String id) => '/tests/$id/results';
 
   // Engage module
   static const String liveClasses = '/live-classes';

@@ -3,119 +3,62 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../config/routes/routes.dart';
 import '../../../constants/app_constants.dart';
+import '../../../core/bloc/child_data_bloc.dart';
 import '../../../design_system/design_system.dart';
+import '../../../di/injection.dart';
+import '../../../utils/helpers/date_helper.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../family/bloc/family_bloc.dart';
+import '../../family/models/family_models.dart';
 import '../../family/screens/widgets/parent_tab_header.dart';
-import 'widgets/more_hub_tile.dart';
+import '../../home/bloc/home_bloc.dart';
+import '../../home/models/home_models.dart';
+import '../../live_classes/models/live_class_models.dart';
+import '../../notifications/screens/widgets/notification_bell.dart';
+import 'widgets/more_module_card.dart';
 
 /// One link of the More hub.
 class MoreLink {
-  const MoreLink(
-    this.icon,
-    this.title,
-    this.subtitle,
-    this.route, {
-    this.tone = Tone.brand,
-  });
+  const MoreLink(this.icon, this.title, this.subtitle, this.route, {this.tone = Tone.brand});
   final IconData icon;
   final String title, subtitle, route;
+
+  /// Colour of the icon tile.
   final Tone tone;
 }
 
-/// Student hub tiles (Figma 5.x screens + home module screens without a tab).
+/// The selected child's records and services.
 const moreStudentLinks = [
-  MoreLink(
-    Icons.badge_outlined,
-    'Student Profile',
-    'Identity & records',
-    RoutePaths.studentProfile,
-  ),
-  MoreLink(
-    Icons.workspace_premium_outlined,
-    'Certificates',
-    'Awards & bonafide',
-    RoutePaths.certificates,
-    tone: Tone.warning,
-  ),
-  MoreLink(
-    Icons.groups_2_outlined,
-    'Meetings',
-    'Parent-teacher',
-    RoutePaths.ptm,
-    tone: Tone.purple,
-  ),
-  MoreLink(
-    Icons.co_present_outlined,
-    'Teachers',
-    'Faculty list',
-    RoutePaths.teachers,
-    tone: Tone.success,
-  ),
-  MoreLink(
-    Icons.emoji_events_outlined,
-    'Behaviour',
-    'Merits & notes',
-    RoutePaths.behaviour,
-    tone: Tone.danger,
-  ),
-  MoreLink(
-    Icons.directions_bus_outlined,
-    'Track Live',
-    'School bus',
-    RoutePaths.trackLive,
-  ),
+  MoreLink(Icons.badge_outlined, 'Student Profile', 'Identity & records', RoutePaths.studentProfile),
+  MoreLink(Icons.workspace_premium_outlined, 'Certificates', 'Awards & bonafide', RoutePaths.certificates, tone: Tone.warning),
+  MoreLink(Icons.emoji_events_outlined, 'Behaviour', 'Merits & notes', RoutePaths.behaviour, tone: Tone.danger),
+  MoreLink(Icons.co_present_outlined, 'Teachers', 'Faculty list', RoutePaths.teachers, tone: Tone.success),
+  MoreLink(Icons.upload_file_outlined, 'Documents', 'Requested by teachers', RoutePaths.documents, tone: Tone.warning),
+  MoreLink(Icons.directions_bus_outlined, 'Track Live', 'School bus', RoutePaths.trackLive, tone: Tone.purple),
 ];
 
+/// Classes, tests and leave.
 const moreClassLinks = [
-  MoreLink(
-    Icons.edit_calendar_outlined,
-    'Apply Leave',
-    'Send a leave request to the class teacher',
-    RoutePaths.leaveApply,
-  ),
-  MoreLink(
-    Icons.beach_access_outlined,
-    'Leave History',
-    'Applications and their status',
-    RoutePaths.leave,
-  ),
-  MoreLink(
-    Icons.videocam_outlined,
-    'Live Classes',
-    'Join online classes on Google Meet',
-    RoutePaths.liveClasses,
-  ),
+  MoreLink(Icons.videocam_outlined, 'Live Classes', 'Join online classes on Google Meet', RoutePaths.liveClasses, tone: Tone.danger),
+  MoreLink(Icons.quiz_outlined, 'Online Tests', 'Take tests and see scores', RoutePaths.tests, tone: Tone.purple),
+  MoreLink(Icons.edit_calendar_outlined, 'Apply Leave', 'Send a leave request to the class teacher', RoutePaths.leaveApply, tone: Tone.warning),
+  MoreLink(Icons.beach_access_outlined, 'Leave History', 'Applications and their status', RoutePaths.leave, tone: Tone.success),
 ];
 
+/// School communication.
+const moreCommunicationLinks = [
+  MoreLink(Icons.campaign_outlined, 'Circulars', 'School notices and announcements', RoutePaths.circulars, tone: Tone.warning),
+  MoreLink(Icons.groups_2_outlined, 'Meetings', 'Parent-teacher meetings', RoutePaths.ptm),
+  MoreLink(Icons.notifications_none_rounded, 'Notifications', 'Circulars, alerts and reminders', RoutePaths.notifications, tone: Tone.purple),
+];
+
+/// The guardian's account.
 const moreAccountLinks = [
-  MoreLink(
-    Icons.notifications_none_rounded,
-    'Notifications',
-    'Circulars, alerts and reminders',
-    RoutePaths.notifications,
-  ),
-  MoreLink(
-    Icons.person_outline_rounded,
-    'My Profile',
-    'Guardian details and children',
-    RoutePaths.profile,
-  ),
-  MoreLink(
-    Icons.settings_outlined,
-    'Settings',
-    'Notifications, language and security',
-    RoutePaths.settings,
-  ),
-  MoreLink(
-    Icons.privacy_tip_outlined,
-    'Privacy Policy',
-    'How the school uses your data',
-    RoutePaths.privacyPolicy,
-  ),
+  MoreLink(Icons.privacy_tip_outlined, 'Privacy Policy', 'How the school uses your data', RoutePaths.privacyPolicy, tone: Tone.success),
 ];
 
-/// More tab: hub linking to every screen that has no tab of its own, plus sign out.
+/// More tab (teacher app's More): the guardian's profile card, then every screen without a tab as grouped rows
+/// with a colour per tool and live status pills, then sign out.
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
 
@@ -123,8 +66,7 @@ class MoreScreen extends StatelessWidget {
     final ok = await AppDialogs.showConfirmDialog(
       context,
       title: 'Sign out?',
-      message:
-          'You will need to sign in again to see your children\'s updates.',
+      message: 'You will need to sign in again to see your children\'s updates.',
       confirm: 'Sign out',
       danger: true,
     );
@@ -133,81 +75,27 @@ class MoreScreen extends StatelessWidget {
     context.read<AuthBloc>().add(const LogoutRequested());
   }
 
-  Widget _group(BuildContext context, List<MoreLink> links) =>
-      AppSettingsGroup([
-        for (final l in links)
-          AppSettingsRow(
-            key: Key('more-${l.route}'),
-            icon: l.icon,
-            title: l.title,
-            subtitle: l.subtitle,
-            trailing: Icon(
-              Icons.chevron_right_rounded,
-              color: C.muted,
-              size: 22.r,
-            ),
-            onTap: () => context.push(l.route),
-          ),
-      ]);
-
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: C.surface,
     child: Column(
       children: [
-        const ParentTabHeader(title: 'More'),
+        const ParentTabHeader(title: 'More', avatar: true),
         Expanded(
-          child: AppTabBody(
-            children: [
-              const _ChildCard(),
-              const SectionHeader('Student', caps: true),
-              LayoutBuilder(
-                builder: (context, box) {
-                  final gap = 10.w;
-                  final w = (box.maxWidth - gap * 2) / 3;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final l in moreStudentLinks)
-                        SizedBox(
-                          width: w,
-                          child: MoreHubTile(
-                            key: Key('more-${l.route}'),
-                            icon: l.icon,
-                            title: l.title,
-                            subtitle: l.subtitle,
-                            tone: l.tone,
-                            onTap: () => context.push(l.route),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SectionHeader('Attendance & Classes', caps: true),
-              _group(context, moreClassLinks),
-              const SectionHeader('Account', caps: true),
-              _group(context, moreAccountLinks),
-              SizedBox(height: 14.h),
-              AppSettingsGroup([
-                AppSettingsRow(
-                  key: const Key('more-sign-out'),
-                  icon: Icons.logout_rounded,
-                  title: 'Sign out',
-                  subtitle: 'Leave this device',
-                  onTap: () => signOut(context),
+          child: BlocBuilder<FamilyBloc, FamilyState>(
+            buildWhen: (a, b) => a.selected?.id != b.selected?.id,
+            builder: (context, family) {
+              final child = family.selected;
+              // the Home summary (cache-first) gives the status pills; without a child the rows show none
+              if (child == null) return _MoreBody(onSignOut: () => signOut(context));
+              return BlocProvider<HomeBloc>(
+                key: ValueKey('more:${child.id}'),
+                create: (_) => getIt<HomeBloc>()..add(LoadChildData(child.id)),
+                child: BlocBuilder<HomeBloc, DataState<HomeSummary>>(
+                  builder: (context, s) => _MoreBody(summary: s.data, onSignOut: () => signOut(context)),
                 ),
-              ]),
-              SizedBox(height: 20.h),
-              Center(
-                child: Text(
-                  '${AppConstants.schoolName}\nParent app - demo build with sample data',
-                  textAlign: TextAlign.center,
-                  style: T.small,
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ],
@@ -215,53 +103,136 @@ class MoreScreen extends StatelessWidget {
   );
 }
 
-/// Selected child summary; opens the student profile.
-class _ChildCard extends StatelessWidget {
-  const _ChildCard();
+class _MoreBody extends StatelessWidget {
+  const _MoreBody({this.summary, required this.onSignOut});
+  final HomeSummary? summary;
+  final VoidCallback onSignOut;
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<FamilyBloc, FamilyState>(
-    buildWhen: (a, b) => a.selected != b.selected,
-    builder: (context, state) {
-      final c = state.selected;
-      if (c == null) return const SizedBox.shrink();
-      return AppSurfaceCard(
-        hero: true,
-        semanticLabel: 'Open ${c.name}\'s profile',
-        onTap: () => context.push(RoutePaths.studentProfile),
+  Widget build(BuildContext context) {
+    final family = context.watch<FamilyBloc>().state;
+    final s = summary;
+    final now = DateTime.now();
+    (String, Tone)? pill(int? n, String word, Tone tone) => n == null || n == 0 ? null : ('$n $word', tone);
+
+    // live status pill per route
+    final live = s?.nextLiveClass;
+    final docs = s?.docRequests ?? const [];
+    final badges = <String, (String, Tone)?>{
+      RoutePaths.documents: pill(docs.length, 'to upload', docs.any((d) => d.urgent) ? Tone.danger : Tone.warning),
+      RoutePaths.tests: pill(s?.liveTests?.length, 'live', Tone.purple),
+      if (live != null)
+        RoutePaths.liveClasses: live.statusAt(now) == LiveStatus.live
+            ? ('Live now', Tone.success)
+            : ('Next: ${sameDay(live.start, now) ? fmtClock(live.start) : fmtShort(live.start)}', Tone.brand),
+      RoutePaths.leave: pill(s?.pendingLeaves, 'pending', Tone.warning),
+      RoutePaths.circulars: pill(s?.noticesToAck.length, 'to acknowledge', Tone.brand),
+      if (s?.bus != null) RoutePaths.trackLive: ('Bus ${s!.bus!.busNo}', Tone.success),
+    };
+
+    Widget row(MoreLink l, {(String, Tone)? badge}) {
+      final b = badge ?? badges[l.route];
+      return MoreRow(
+        key: Key('more-${l.route}'),
+        icon: l.icon,
+        title: l.title,
+        subtitle: l.route == RoutePaths.studentProfile && family.selected != null
+            ? '${family.selected!.name} • Class ${family.selected!.className}'
+            : l.subtitle,
+        tone: l.tone,
+        badge: b?.$1,
+        badgeTone: b?.$2 ?? Tone.neutral,
+        onTap: () => context.push(l.route),
+      );
+    }
+
+    return AppTabBody(
+      children: [
+        _ProfileStrip(guardian: family.guardian, children: family.children),
+        MoreGroup(title: 'Student', rows: [for (final l in moreStudentLinks) row(l)]),
+        MoreGroup(title: 'Attendance & Classes', rows: [for (final l in moreClassLinks) row(l)]),
+        MoreGroup(
+          title: 'Communication',
+          rows: [
+            for (final l in moreCommunicationLinks)
+              if (l.route == RoutePaths.notifications)
+                UnreadNotificationsBuilder(builder: (_, unread) => row(l, badge: unread > 0 ? ('$unread unread', Tone.purple) : null))
+              else
+                row(l),
+          ],
+        ),
+        MoreGroup(title: 'Account', rows: [for (final l in moreAccountLinks) row(l)]),
+        SizedBox(height: 14.h),
+        AppCard(
+          radius: R.xl,
+          padding: EdgeInsets.zero,
+          child: MoreRow(
+            key: const Key('more-sign-out'),
+            icon: Icons.logout_rounded,
+            title: 'Sign out',
+            subtitle: 'Leave this device',
+            tone: Tone.danger,
+            danger: true,
+            onTap: onSignOut,
+          ),
+        ),
+        SizedBox(height: 16.h),
+        Center(
+          child: Text(
+            '${AppConstants.schoolName}\n${academicYearLabel(now)}',
+            textAlign: TextAlign.center,
+            style: T.small.copyWith(color: C.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Who is signed in and whose parent they are, with a shortcut to My Profile.
+class _ProfileStrip extends StatelessWidget {
+  const _ProfileStrip({required this.guardian, required this.children});
+  final Guardian? guardian;
+  final List<Child> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = guardian?.name ?? 'Parent';
+    final kids = children.map((c) => c.firstName).toList();
+    final line = [
+      if ((guardian?.relation ?? '').isNotEmpty) guardian!.relation,
+      if (kids.isNotEmpty) 'Parent of ${kids.length <= 2 ? kids.join(' & ') : '${kids.length} children'}',
+    ].join(' • ');
+    return Semantics(
+      button: true,
+      label: '$name. $line. View profile and settings',
+      excludeSemantics: true,
+      child: PanelCard(
+        key: const Key('more-profile-card'),
+        padding: EdgeInsets.all(14.r),
+        onTap: () => context.push(RoutePaths.profile),
         child: Row(
           children: [
-            Container(
-              padding: EdgeInsets.all(2.r),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [C.primary, C.primaryDark]),
-              ),
-              child: Avatar(c.name, size: 56),
-            ),
+            Avatar(name, size: 52, online: true),
             SizedBox(width: 12.w),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('VIEWING', style: T.caps.copyWith(fontSize: 10.sp)),
-                  Text(
-                    c.name,
-                    style: T.h2.copyWith(color: C.onSurface),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    'Class ${c.className} • Roll #${c.rollNo}',
-                    style: T.small.copyWith(color: C.onSurfaceVariant),
-                  ),
+                  Text(name, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (line.isNotEmpty) ...[
+                    SizedBox(height: 2.h),
+                    Text(line, style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                  SizedBox(height: 6.h),
+                  Text('View profile & settings', style: T.smallStrong.copyWith(color: C.primary)),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: C.muted, size: 24.r),
+            Icon(Icons.chevron_right_rounded, color: C.primary, size: 24.r),
           ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

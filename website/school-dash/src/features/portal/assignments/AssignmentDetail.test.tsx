@@ -24,7 +24,7 @@ describe("Assignment detail", () => {
     expect(students()[0]).toHaveTextContent(/Aarav MehtaRoll 01 • 1 file • 23 Nov, \d+:\d\d (AM|PM)To grade$/);
     expect(students()[1]).toHaveTextContent("Bina RaoRoll 02 • On paperTo grade");
     expect(students()[2]).toHaveTextContent("Chen LiRoll 03 • On paper18/20");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All(3)", "To grade(2)", "Graded(1)", "Not handed in(0)", "Late(0)"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All3", "To grade2", "Graded1", "Not handed in0", "Late0"]);
     await user.click(screen.getByRole("tab", { name: /^Graded/ }));
     expect(students().map((b) => b.getAttribute("aria-label"))).toEqual(["Review Chen Li"]);
     expect(writes).toHaveLength(0);

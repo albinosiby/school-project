@@ -118,6 +118,8 @@ class _TestEditViewState extends State<_TestEditView> {
     final test = base.copyWith(
       title: _title.text.trim(),
       cls: _cls,
+      // the class the server delivers the test to (par_tests); unknown labels keep what the test had
+      classId: school.classes.where((c) => c.label == _cls).map((c) => c.id).firstOrNull,
       subject: _subject,
       type: _type,
       duration: int.parse(_duration.text.trim()),

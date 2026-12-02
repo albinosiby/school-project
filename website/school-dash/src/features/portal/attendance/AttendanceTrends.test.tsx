@@ -56,10 +56,10 @@ describe("Attendance trends", () => {
   it("lists students lowest first with the at-risk filter selected", async () => {
     teacher(); seed(base);
     const { user } = renderUI(<AttendanceTrends />);
-    expect(screen.getByRole("tab", { name: "Below 75%(1)" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Below 75%1" })).toHaveAttribute("aria-selected", "true");
     const list = () => screen.getByRole("list", { name: "Students by attendance" });
     expect(within(list()).getAllByRole("listitem").map((li) => li.querySelector("p")?.textContent)).toEqual(["Aarav Mehta"]);
-    await user.click(screen.getByRole("tab", { name: "All(3)" }));
+    await user.click(screen.getByRole("tab", { name: "All3" }));
     expect(within(list()).getAllByRole("listitem").map((li) => li.querySelector("p")?.textContent)).toEqual(["Aarav Mehta", "Bina Rao", "Chetan Das"]);
     expect(screen.getByText("Roll 1 · 3 absent · 4 days")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Call parent of Aarav Mehta" })).toHaveAttribute("href", "tel:+919876543210");
@@ -102,7 +102,7 @@ describe("Attendance trends", () => {
   it("keeps the chat off for a guardian without a parent login and logs a call", async () => {
     teacher(); seed(base);
     const { user } = renderUI(<AttendanceTrends />);
-    await user.click(screen.getByRole("tab", { name: "All(3)" }));
+    await user.click(screen.getByRole("tab", { name: "All3" }));
     await user.click(screen.getByRole("button", { name: "Notify parent of Bina Rao" }));
     const d = dialog("Notify parent / guardian");
     expect(within(d).getByText("No parent app login yet — chat not available")).toBeInTheDocument();
@@ -117,6 +117,20 @@ describe("Attendance trends", () => {
     expect(writesTo("att_notices")).toHaveLength(1);
     expect(rowsOf("att_notices")[0]).toMatchObject({ studentId: "stu_1", channels: ["Call"], message: "Phone call placed to Mr Mehta (+919876543210)", teacherId: "stf_1" });
     expect(rowsOf("att_notices")[0]).not.toHaveProperty("template");
+  });
+
+  it("flags a student with a medical slip waiting for review and links to it", () => {
+    teacher();
+    seed({ ...base, student_leaves: [
+      { id: "md_1", studentId: "stu_1", classId: "cls_10B", cat: "medical", type: "Medical Leave", from: "2026-11-16", to: "2026-11-16", status: "Pending" },
+      { id: "md_2", studentId: "stu_2", classId: "cls_10B", cat: "medical", from: "2026-11-09", status: "Approved" },
+      { id: "lv_3", studentId: "stu_3", classId: "cls_10B", cat: "leave", type: "Family Event", from: "2026-11-09", status: "Pending" },
+    ] });
+    renderUI(<AttendanceTrends />);
+    expect(within(screen.getByTestId("trend-student-stu_1")).getByRole("link", { name: "Review medical slip of Aarav Mehta" }))
+      .toHaveAttribute("href", "/me/medical-slips?classId=cls_10B&studentId=stu_1");
+    expect(screen.getAllByText("Medical slip pending")).toHaveLength(1);
+    expect(writes).toHaveLength(0);
   });
 
   it("says when nothing was recorded", () => {

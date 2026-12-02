@@ -12,6 +12,7 @@ import 'package:teacher_app/modules/lessons/models/lesson_plan_models.dart';
 import 'package:teacher_app/modules/lessons/bloc/online_tests_bloc.dart';
 import 'package:teacher_app/modules/lessons/bloc/online_tests_events.dart';
 import 'package:teacher_app/modules/lessons/bloc/online_tests_states.dart';
+import 'package:teacher_app/modules/lessons/models/online_test_models.dart';
 import 'package:teacher_app/modules/more/bloc/more_bloc.dart';
 import 'package:teacher_app/modules/more/bloc/more_events.dart';
 import 'package:teacher_app/modules/more/bloc/more_states.dart';
@@ -97,8 +98,14 @@ void main() {
       await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.status == OnlineTestsStatus.loaded)));
       bloc.add(const OnlineTestStarted('ts_1'));
       await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.byId('ts_1')?.status == 'live')));
+      expect(bloc.state.byId('ts_1')!.startedAt, isNotEmpty, reason: 'starting opens the answer window');
       bloc.add(const OnlineTestEnded('ts_1'));
-      await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.byId('ts_1')?.results?.submitted == 37)));
+      // no answer sheets: the summary is real (zero), not made up
+      await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.byId('ts_1')?.status == 'completed')));
+      expect(bloc.state.byId('ts_1')!.results, const TestResults(submitted: 0, avg: 0, high: 0, low: 0));
+      bloc.add(const OnlineTestEnded('ts_3'));
+      await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.byId('ts_3')?.status == 'completed')));
+      expect(bloc.state.byId('ts_3')!.results, const TestResults(submitted: 2, avg: 20, high: 2, low: 0));
       bloc.add(const OnlineTestReused('ts_4'));
       await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.tests.length == 5 && s.tests.first.status == 'draft')));
       expect(bloc.state.tests.first.title, endsWith('(Copy)'));
@@ -106,6 +113,35 @@ void main() {
       await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.byId('ts_2')?.title == 'Renamed')));
       expect(db.list('ts_notices'), isNotEmpty);
       await bloc.close();
+    });
+
+    test('online tests bloc: results by roll, short answers marked by the teacher', () async {
+      final bloc = getIt<OnlineTestsBloc>()..add(const OnlineTestsLoadRequested());
+      await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.status == OnlineTestsStatus.loaded)));
+      final rs = bloc.state.resultsOf('ts_3');
+      expect(rs.map((r) => r.name), ['Aarav Sharma', 'Ananya Reddy']);
+      expect(rs.first.answerText(bloc.state.byId('ts_3')!.questions.first), 'A. 1');
+      bloc.add(OnlineTestAnswerMarked(rs.first, 'ts_3_q3', 2));
+      await expectLater(bloc.stream, emitsThrough(predicate<OnlineTestsState>((s) => s.resultsOf('ts_3').first.pending == 0)));
+      final r = bloc.state.resultsOf('ts_3').first;
+      expect([r.score, r.percent, r.manual['ts_3_q3'], r.marks['ts_3_q3']], [4, 80, 2, 2]);
+      await bloc.close();
+    });
+
+    test('grading matches the server: keys for choices, teacher marks capped, blanks zero', () {
+      const qs = [
+        TestQuestion(id: 'a', prompt: 'a', options: ['x', 'y'], correct: 1),
+        TestQuestion(id: 'b', type: 'True / False', prompt: 'b', options: ['True', 'False'], correct: 0),
+        TestQuestion(id: 'c', type: 'Short Answer', prompt: 'c', marks: 3),
+      ];
+      final g = gradeAnswers(qs, {'a': 1, 'b': 1, 'c': 'text'}, {});
+      expect([g.score, g.total, g.pending, g.percent], [1, 5, 1, 20]);
+      expect(gradeAnswers(qs, {'a': 1, 'b': 0, 'c': 'text'}, {'c': 9}).score, 5);
+      expect(gradeAnswers(qs, {}, {}).pending, 0);
+      expect(resultsSummary(const [
+        TestResult(id: '1', testId: 't', studentId: 's1', score: 6, total: 7),
+        TestResult(id: '2', testId: 't', studentId: 's2', score: 2, total: 7),
+      ]), const TestResults(submitted: 2, avg: 57, high: 6, low: 2));
     });
   });
 
@@ -229,6 +265,22 @@ void main() {
     await t.pumpAndSettle();
     expect(db.byId('ts_tests', 'ts_1')!['title'], 'Trig Review v2');
     expect(db.byId('ts_tests', 'ts_1')!['status'], 'upcoming');
+  });
+
+  testWidgets('results screen lists answer sheets and marks a short answer', (t) async {
+    await open(t, RoutePaths.testResults('ts_3'));
+    expect(find.text('2/42'), findsOneWidget);
+    expect(find.text('1 short answer to mark'), findsOneWidget);
+    expect(find.text('Ananya Reddy'), findsOneWidget);
+    await t.tap(find.text('Aarav Sharma'));
+    await t.pumpAndSettle();
+    expect(find.text('A. 1'), findsOneWidget);
+    await see(t, find.byKey(const Key('mark-ts_3_stu_101-ts_3_q3-3')));
+    await t.tap(find.byKey(const Key('mark-ts_3_stu_101-ts_3_q3-3')));
+    await t.pumpAndSettle();
+    expect(db.byId('ts_test_results', 'ts_3_stu_101')!['score'], 5);
+    expect(db.byId('ts_test_results', 'ts_3_stu_101')!['pending'], 0);
+    expect(find.text('Marks saved'), findsOneWidget);
   });
 
 }

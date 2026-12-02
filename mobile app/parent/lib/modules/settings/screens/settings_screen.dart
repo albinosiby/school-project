@@ -8,7 +8,6 @@ import '../../../di/injection.dart';
 import '../../family/bloc/family_bloc.dart';
 import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/screens/widgets/guardian_avatar.dart';
-import '../../profile/screens/widgets/header_actions.dart';
 import '../../profile/screens/widgets/sign_out.dart';
 import '../bloc/settings_bloc.dart';
 import '../models/app_settings.dart';
@@ -21,58 +20,66 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
     providers: [
-      BlocProvider(create: (_) => getIt<SettingsBloc>()..add(const LoadSettings())),
-      BlocProvider(create: (_) => getIt<ProfileBloc>()..add(const LoadProfile())),
+      BlocProvider(
+        create: (_) => getIt<SettingsBloc>()..add(const LoadSettings()),
+      ),
+      BlocProvider(
+        create: (_) => getIt<ProfileBloc>()..add(const LoadProfile()),
+      ),
     ],
     child: DetailScaffold(
       title: 'Settings',
+      subtitle: 'Notifications, security and language',
       fallbackRoute: RoutePaths.profile,
-      actions: profileHeaderActions(),
       body: BlocBuilder<SettingsBloc, SettingsState>(
         builder: (context, state) {
-          if (state.status == LoadStatus.loading) return const AppLoading(rows: 5);
+          if (state.status == LoadStatus.loading)
+            return const AppLoading(rows: 5);
           if (state.status == LoadStatus.error) {
             return AppErrorWidget(
               message: state.error ?? 'Could not load your settings.',
-              onRetry: () => context.read<SettingsBloc>().add(const LoadSettings()),
+              onRetry: () =>
+                  context.read<SettingsBloc>().add(const LoadSettings()),
             );
           }
           final s = state.settings;
           void update(AppSettings next) =>
               context.read<SettingsBloc>().add(UpdateSettings(next));
           return ListView(
-            padding: EdgeInsets.fromLTRB(S.page, 12.h, S.page, 24.h),
+            padding: EdgeInsets.fromLTRB(S.page, 14.h, S.page, 40.h),
             children: [
               const _GuardianSummary(),
-              SizedBox(height: 12.h),
-              AppSettingsGroup([
-                const _GroupHeader(
+              const _GroupHeader(
+                title: 'Security & authentication',
+                badge: Pill(
+                  'SECURED',
+                  tone: Tone.brand,
                   icon: Icons.shield_outlined,
-                  title: 'Security & authentication',
-                  badge: Pill('SECURED', tone: Tone.brand),
                 ),
+              ),
+              AppSettingsGroup([
                 AppSettingsRow(
                   key: const ValueKey('setting-biometric'),
+                  icon: Icons.fingerprint_rounded,
                   title: 'Biometric / Face ID login',
                   subtitle: 'Instant authorization on app launch',
                   switchValue: s.biometric,
                   onSwitch: (v) => update(s.copyWith(biometric: v)),
                 ),
               ]),
-              SizedBox(height: 12.h),
-              AppSettingsGroup([
-                _GroupHeader(
-                  icon: Icons.notifications_active_outlined,
-                  title: 'Notification channels',
-                  badge: Pill(
-                    '${s.activeChannels} Active',
-                    tone: s.activeChannels == 0 ? Tone.neutral : Tone.success,
-                  ),
+              _GroupHeader(
+                title: 'Notification channels',
+                badge: Pill(
+                  '${s.activeChannels} Active',
+                  tone: s.activeChannels == 0 ? Tone.neutral : Tone.success,
                 ),
+              ),
+              AppSettingsGroup([
                 AppSettingsRow(
                   key: const ValueKey('setting-push'),
                   title: 'Instant push notifications',
-                  subtitle: 'Urgent school circulars, bus transit & live alerts',
+                  subtitle:
+                      'Urgent school circulars, bus transit & live alerts',
                   switchValue: s.push,
                   onSwitch: (v) => update(s.copyWith(push: v)),
                 ),
@@ -98,14 +105,17 @@ class SettingsScreen extends StatelessWidget {
                   onSwitch: (v) => update(s.copyWith(digest: v)),
                 ),
               ]),
-              SizedBox(height: 12.h),
+              const _GroupHeader(title: 'App preferences'),
               AppSettingsGroup([
-                const _GroupHeader(icon: Icons.tune_rounded, title: 'App preferences'),
                 AppSettingsRow(
                   key: const ValueKey('setting-language'),
+                  icon: Icons.translate_rounded,
                   title: 'App language',
                   trailing: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 10.w,
+                      vertical: 6.h,
+                    ),
                     decoration: BoxDecoration(
                       color: C.surface,
                       borderRadius: BorderRadius.circular(R.sm),
@@ -113,9 +123,16 @@ class SettingsScreen extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(s.language.label, style: T.small.copyWith(color: C.ink)),
+                        Text(
+                          s.language.label,
+                          style: T.small.copyWith(color: C.ink),
+                        ),
                         SizedBox(width: 4.w),
-                        Icon(Icons.unfold_more_rounded, size: 18.r, color: C.slate),
+                        Icon(
+                          Icons.unfold_more_rounded,
+                          size: 18.r,
+                          color: C.slate,
+                        ),
                       ],
                     ),
                   ),
@@ -127,28 +144,40 @@ class SettingsScreen extends StatelessWidget {
                       label: (l) => l.label,
                       selected: s.language,
                     );
-                    if (lang == null || lang == s.language || !context.mounted) return;
+                    if (lang == null || lang == s.language || !context.mounted)
+                      return;
                     update(s.copyWith(language: lang));
-                    AppDialogs.showSnackBar(context, message: 'Language set to ${lang.label}');
+                    AppDialogs.showSnackBar(
+                      context,
+                      message: 'Language set to ${lang.label}',
+                    );
                   },
                 ),
               ]),
-              SizedBox(height: 12.h),
+              const _GroupHeader(title: 'About'),
               AppSettingsGroup([
                 AppSettingsRow(
+                  icon: Icons.privacy_tip_outlined,
                   title: 'School privacy policy & legal',
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Read', style: T.smallStrong.copyWith(color: C.primary)),
+                      Text(
+                        'Read',
+                        style: T.smallStrong.copyWith(color: C.primary),
+                      ),
                       SizedBox(width: 4.w),
-                      Icon(Icons.open_in_new_rounded, size: 16.r, color: C.primary),
+                      Icon(
+                        Icons.open_in_new_rounded,
+                        size: 16.r,
+                        color: C.primary,
+                      ),
                     ],
                   ),
                   onTap: () => context.push(RoutePaths.privacyPolicy),
                 ),
               ]),
-              SizedBox(height: 16.h),
+              SizedBox(height: 20.h),
               AppButton(
                 'Log out of all devices',
                 kind: BtnKind.danger,
@@ -193,7 +222,12 @@ class _GuardianSummary extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(name, style: T.h2, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        name,
+                        style: T.h2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     SizedBox(width: 4.w),
                     Icon(Icons.verified_rounded, size: 18.r, color: C.primary),
@@ -202,7 +236,8 @@ class _GuardianSummary extends StatelessWidget {
                 Text(
                   [
                     if (profile != null) 'Parent ID: #${profile.parentId}',
-                    if (child != null) '${child.firstName} (Grade ${child.className})',
+                    if (child != null)
+                      '${child.firstName} (Grade ${child.className})',
                   ].join(' - '),
                   style: T.small,
                   maxLines: 1,
@@ -217,21 +252,24 @@ class _GuardianSummary extends StatelessWidget {
   }
 }
 
+/// Caps label above a settings group (teacher settings), with an optional badge on the right.
 class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.icon, required this.title, this.badge});
-  final IconData icon;
+  const _GroupHeader({required this.title, this.badge});
   final String title;
   final Widget? badge;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
+    padding: EdgeInsets.fromLTRB(4.w, 20.h, 4.w, 10.h),
     child: Row(
       children: [
-        IconTile(icon, size: 36),
-        SizedBox(width: 12.w),
         Expanded(
-          child: Text(title, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: Text(
+            title.toUpperCase(),
+            style: T.capsMuted,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         ?badge,
       ],

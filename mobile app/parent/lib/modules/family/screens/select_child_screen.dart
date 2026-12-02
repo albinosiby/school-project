@@ -4,115 +4,60 @@ import 'package:go_router/go_router.dart';
 import '../../../config/routes/routes.dart';
 import '../../../core/bloc/child_data_bloc.dart' show LoadStatus;
 import '../../../design_system/design_system.dart';
-import '../../auth/repositories/auth_demo_data.dart';
+import '../../../di/injection.dart';
 import '../../auth/screens/widgets/auth_page.dart';
 import '../../auth/screens/widgets/school_contact.dart';
+import '../../institutions/models/institution.dart';
+import '../../institutions/repositories/institution_repository_interface.dart';
+import '../../institutions/screens/widgets/school_tile.dart';
 import '../bloc/family_bloc.dart';
 import '../models/family_models.dart';
 
-/// Figma "Onboarding 4": choose the active child after signing in (also opened from the child switcher).
-class SelectChildScreen extends StatefulWidget {
-  const SelectChildScreen({super.key});
+/// "Who are you checking on?": pick the child to follow, right after signing in and from the child switcher.
+/// One tap on a child opens the app for that child.
+class SelectChildScreen extends StatelessWidget {
+  const SelectChildScreen({super.key, this.switching = false});
 
-  @override
-  State<SelectChildScreen> createState() => _SelectChildScreenState();
-}
+  /// Opened from inside the app (child switcher, profile): back button, the current child marked, and picking a
+  /// child returns to where it was opened. Otherwise it is the step right after sign-in and opens Home.
+  final bool switching;
 
-class _SelectChildScreenState extends State<SelectChildScreen> {
-  String? _picked;
+  /// Avatar colours, one per child in order, so siblings are easy to tell apart.
+  static const _tones = [Tone.brand, Tone.purple, Tone.success, Tone.warning];
 
-  void _continue(Child child) {
+  void _open(BuildContext context, Child child) {
     context.read<FamilyBloc>().add(SelectChild(child.id));
     AppDialogs.showSnackBar(context, message: 'Now showing ${child.name}');
-    // back to the screen that opened the picker (child switcher); after sign-in the screen below is a public
-    // page (welcome / login), and going back there would bounce straight here again
-    if (context.canPop() && !_openedAfterSignIn(context)) {
+    // after sign-in the page below is the public sign-in page, and going back there would bounce straight here again
+    if (switching && context.canPop()) {
       context.pop();
     } else {
       context.go(RoutePaths.home);
     }
   }
 
-  static bool _openedAfterSignIn(BuildContext context) {
-    final matches = GoRouter.of(context).routerDelegate.currentConfiguration.matches;
-    return matches.length < 2 || RoutePaths.isPublic(matches[matches.length - 2].matchedLocation);
-  }
-
   @override
   Widget build(BuildContext context) => BlocBuilder<FamilyBloc, FamilyState>(
     builder: (context, family) {
       final children = family.children;
-      final picked =
-          children.where((c) => c.id == _picked).firstOrNull ?? family.selected;
+      final firstName = family.guardian?.name.trim().split(' ').first ?? '';
       return AuthPage(
-        bottom: picked == null
-            ? null
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppButton(
-                    'Continue with ${picked.name}',
-                    key: const Key('select-child-continue'),
-                    icon: Icons.arrow_forward_rounded,
-                    onPressed: () => _continue(picked),
-                  ),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Need help resolving ward records?',
-                        style: T.small.copyWith(fontSize: 13.sp),
-                      ),
-                      TextButton.icon(
-                        onPressed: () =>
-                            callSchoolDesk(context, desk: 'the Registrar'),
-                        style: TextButton.styleFrom(
-                          minimumSize: Size(0, 44.h),
-                          padding: EdgeInsets.symmetric(horizontal: 6.w),
-                        ),
-                        icon: Icon(Icons.phone_in_talk_rounded, size: 16.r),
-                        label: Text(
-                          'Contact Registrar',
-                          style: T.smallStrong.copyWith(
-                            color: C.primary,
-                            fontSize: 13.sp,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
         children: [
-          AppFlowHeader('Select student', showBack: context.canPop()),
-          SizedBox(height: 10.h),
-          Row(
-            children: [
-              Icon(Icons.school_outlined, size: 16.r, color: C.primary),
-              SizedBox(width: 6.w),
-              Text(
-                'PARENT PORTAL ACCESS',
-                style: T.caps.copyWith(fontSize: 10.sp),
-              ),
-            ],
-          ),
-          SizedBox(height: 6.h),
-          Text('Select Student Profile', style: T.title),
-          SizedBox(height: 6.h),
-          Text(
-            'Choose the active child context or institution you want to manage. You can switch profiles anytime from the profile.',
-            style: T.small,
-          ),
+          if (switching)
+            const AppFlowHeader('Switch student', showBack: true)
+          else
+            AuthHeader(
+              title: firstName.isEmpty ? 'Welcome' : 'Hi, $firstName',
+              subtitle: 'Who are you checking on today?',
+            ),
+          SizedBox(height: switching ? 8.h : 4.h),
+          if (switching) ...[Text('Who are you checking on?', style: T.title), SizedBox(height: 4.h)],
+          Text('Tap a child to see their day. You can switch anytime from the home screen.', style: T.small),
           SizedBox(height: 16.h),
-          const AppInstitutionCard(
-            name: AuthDemoData.school,
-            subtitle: AuthDemoData.verification,
-            badge: AuthDemoData.board,
-            icon: Icons.school_rounded,
-            tinted: true,
-          ),
-          SizedBox(height: 16.h),
+          if (getIt<IInstitutionRepository>().chosen case final school?) ...[
+            _SchoolStrip(school),
+            SizedBox(height: 20.h),
+          ],
           if (family.status == LoadStatus.error)
             AppErrorWidget(
               message: family.error ?? 'Could not load your family.',
@@ -125,131 +70,205 @@ class _SelectChildScreenState extends State<SelectChildScreen> {
             )
           else if (children.isEmpty)
             const AppEmptyState(
-              'No children linked',
-              hint: 'Please contact the registrar to link your ward.',
+              'No children linked yet',
+              hint: 'Your school has not linked a child to this account. Contact the school office below.',
               icon: Icons.family_restroom_rounded,
             )
           else ...[
-            Text(
-              'REGISTERED DEPENDENTS (${children.length})',
-              style: T.capsMuted.copyWith(fontSize: 12.sp),
-            ),
+            Text(children.length == 1 ? 'YOUR CHILD' : 'YOUR CHILDREN (${children.length})', style: T.capsMuted),
             SizedBox(height: 10.h),
-            for (final c in children)
+            for (final (i, c) in children.indexed)
               Padding(
-                padding: EdgeInsets.only(bottom: 10.h),
-                child: _ChildOption(
+                padding: EdgeInsets.only(bottom: 12.h),
+                child: _ChildCard(
                   child: c,
-                  active: c.id == family.selected?.id,
-                  picked: c.id == picked?.id,
-                  onTap: () => setState(() => _picked = c.id),
+                  tone: _tones[i % _tones.length],
+                  current: switching && c.id == family.selected?.id,
+                  onTap: () => _open(context, c),
                 ),
               ),
           ],
+          SizedBox(height: 12.h),
+          _MissingChild(onContact: () => callSchoolDesk(context, desk: 'the Registrar')),
         ],
       );
     },
   );
 }
 
-class _ChildOption extends StatelessWidget {
-  const _ChildOption({
-    required this.child,
-    required this.active,
-    required this.picked,
-    required this.onTap,
-  });
+/// The school signed in to: logo, name and board, on a soft panel.
+class _SchoolStrip extends StatelessWidget {
+  const _SchoolStrip(this.school);
+  final Institution school;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('select-child-school'),
+    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+    decoration: BoxDecoration(
+      color: C.panel,
+      borderRadius: BorderRadius.circular(R.lg),
+      border: Border.all(color: C.panelBorder),
+    ),
+    child: Row(
+      children: [
+        SchoolLogo(school, size: 32),
+        SizedBox(width: 10.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(school.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodyStrong),
+              if (school.city.isNotEmpty)
+                Text(school.city, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small),
+            ],
+          ),
+        ),
+        if (school.board.isNotEmpty) ...[SizedBox(width: 8.w), Pill(school.board, tone: Tone.neutral)],
+      ],
+    ),
+  );
+}
+
+/// One child: coloured avatar, name, class and roll number, class teacher. The whole card opens the child.
+class _ChildCard extends StatelessWidget {
+  const _ChildCard({required this.child, required this.tone, required this.current, required this.onTap});
   final Child child;
-  final bool active, picked;
+  final Tone tone;
+
+  /// The child shown right now (only when switching from inside the app).
+  final bool current;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: picked,
-    label: '${child.name}, class ${child.className}',
-    child: Material(
-      color: C.bg,
-      borderRadius: BorderRadius.circular(R.lg),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: ValueKey('select-child-${child.id}'),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(R.lg),
-            border: Border.all(
-              color: picked ? C.primary : C.border,
-              width: picked ? 1.5 : 1,
+  Widget build(BuildContext context) {
+    final colors = toneColors(tone);
+    return Semantics(
+      button: true,
+      selected: current,
+      label: '${child.name}, class ${child.className}${current ? ', showing now' : ''}',
+      excludeSemantics: true,
+      child: Material(
+        color: current ? C.primarySoft : C.bg,
+        borderRadius: BorderRadius.circular(R.xl),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('select-child-${child.id}'),
+          onTap: onTap,
+          child: Container(
+            padding: EdgeInsets.all(14.r),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(R.xl),
+              border: Border.all(color: current ? C.primary : C.border, width: current ? 1.5 : 1),
             ),
-          ),
-          child: IntrinsicHeight(
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  width: 5.w,
-                  color: picked ? C.primary : Colors.transparent,
+                  padding: EdgeInsets.all(3.r),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: colors.bg),
+                  child: Avatar(child.name, size: 54, tone: tone),
                 ),
+                SizedBox(width: 14.w),
                 Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(12.w, 14.h, 14.w, 14.h),
-                    child: Row(
-                      children: [
-                        Avatar(
-                          child.name,
-                          size: 52,
-                          tone: picked ? Tone.brand : Tone.neutral,
-                        ),
-                        SizedBox(width: 12.w),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      child.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: T.h2,
-                                    ),
-                                  ),
-                                  SizedBox(width: 8.w),
-                                  active
-                                      ? const Pill('Active', dot: true)
-                                      : const Pill(
-                                          'Linked Child',
-                                          tone: Tone.neutral,
-                                        ),
-                                ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(child.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2),
+                      SizedBox(height: 6.h),
+                      Wrap(
+                        spacing: 6.w,
+                        runSpacing: 6.h,
+                        children: [
+                          _Fact(Icons.class_outlined, 'Class ${child.className}'),
+                          if (child.rollNo > 0) _Fact(Icons.tag_rounded, 'Roll ${child.rollNo}'),
+                        ],
+                      ),
+                      if (child.classTeacher.trim().isNotEmpty) ...[
+                        SizedBox(height: 6.h),
+                        Row(
+                          children: [
+                            Icon(Icons.person_outline_rounded, size: 14.r, color: C.muted),
+                            SizedBox(width: 4.w),
+                            Expanded(
+                              child: Text(
+                                child.classTeacher,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: T.small,
                               ),
-                              SizedBox(height: 4.h),
-                              Text(
-                                'Class ${child.className} • Roll #${child.rollNo}',
-                                style: T.body,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          picked
-                              ? Icons.check_circle_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          size: 24.r,
-                          color: picked ? C.primary : C.border,
+                            ),
+                          ],
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
+                SizedBox(width: 8.w),
+                current
+                    ? const Pill('Showing', dot: true)
+                    : Container(
+                        width: 34.r,
+                        height: 34.r,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: C.panel),
+                        child: Icon(Icons.arrow_forward_rounded, size: 18.r, color: C.primary),
+                      ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A small grey chip with an icon ("Class 5-A", "Roll 12").
+class _Fact extends StatelessWidget {
+  const _Fact(this.icon, this.text);
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+    decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(R.sm)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13.r, color: C.slate),
+        SizedBox(width: 4.w),
+        Text(text, style: T.smallStrong.copyWith(color: C.slate)),
+      ],
+    ),
+  );
+}
+
+/// "Child missing?" help at the end of the list.
+class _MissingChild extends StatelessWidget {
+  const _MissingChild({required this.onContact});
+  final VoidCallback onContact;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.fromLTRB(14.w, 12.h, 6.w, 12.h),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(R.lg),
+      border: Border.all(color: C.border),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.help_outline_rounded, size: 20.r, color: C.muted),
+        SizedBox(width: 10.w),
+        Expanded(child: Text("Child missing or details wrong? The school office can fix it.", style: T.small)),
+        TextButton(
+          key: const Key('select-child-contact'),
+          onPressed: onContact,
+          style: TextButton.styleFrom(
+            minimumSize: Size(0, 44.h),
+            padding: EdgeInsets.symmetric(horizontal: 8.w),
+          ),
+          child: Text('Contact', style: T.smallStrong.copyWith(color: C.primary)),
+        ),
+      ],
     ),
   );
 }

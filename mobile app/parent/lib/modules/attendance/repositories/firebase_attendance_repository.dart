@@ -17,29 +17,58 @@ class FirebaseAttendanceRepository implements IAttendanceRepository {
     'H': AttendanceStatus.halfDay,
   };
 
+  /// `periods.{day}` = {"1": "P", "2": "A", ...} (written by onAttendanceForParents) -> {1: present, 2: absent}.
+  static Map<int, AttendanceStatus> periodMarks(Object? day) {
+    if (day is! Map) return const {};
+    return {
+      for (final e in day.entries)
+        if (int.tryParse('${e.key}') case final n?
+            when _status['${e.value}'] != null)
+          n: _status['${e.value}']!,
+    };
+  }
+
   @override
   Stream<AttendanceData> watchAttendance(String childId) =>
       combineLatest<Object>([
-        _session.col('par_attendance').where('studentId', isEqualTo: childId).snapshots(),
+        _session
+            .col('par_attendance')
+            .where('studentId', isEqualTo: childId)
+            .snapshots(),
         _session.watchPolicy(),
         _session.col('students').doc(childId).snapshots(),
       ]).map((all) {
         final policy = all[1] as SchoolPolicy;
         final child = (all[2] as DocumentSnapshot<Json>).data() ?? const {};
         final attendance = child['academicAttendance'];
-        final admission = parseDay(child['admissionDate'] ?? (attendance is Map ? attendance['admissionDate'] : null));
+        final admission = parseDay(
+          child['admissionDate'] ??
+              (attendance is Map ? attendance['admissionDate'] : null),
+        );
         final records = <String, AttendanceRecord>{};
         for (final doc in (all[0] as QuerySnapshot<Json>).docs) {
           final days = doc.data()['days'];
           if (days is! Map) continue;
+          final periods = doc.data()['periods'];
           days.forEach((day, code) {
             final date = parseDay(day), status = _status['$code'];
-            if (date != null && status != null && policy.includes(date, admissionDate: admission)) {
-              records['$day'] = AttendanceRecord(date: date, status: status);
+            if (date != null &&
+                status != null &&
+                policy.includes(date, admissionDate: admission)) {
+              records['$day'] = AttendanceRecord(
+                date: date,
+                status: status,
+                periods: periodMarks(periods is Map ? periods[day] : null),
+              );
             }
           });
         }
-        final sorted = records.values.toList()..sort((a, b) => a.date.compareTo(b.date));
-        return AttendanceData(sorted, minimumAttendance: policy.minimumAttendance, academicYear: policy.academicYear);
+        final sorted = records.values.toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+        return AttendanceData(
+          sorted,
+          minimumAttendance: policy.minimumAttendance,
+          academicYear: policy.academicYear,
+        );
       });
 }

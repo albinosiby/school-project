@@ -458,8 +458,14 @@ Object.assign(exports, require("./parent")({ db, notify, chunk, clsLabel, DEAD_T
 { const { sendChatMeetingReminders } = require("./chatMeetings")({ db, notify, shared }); Object.assign(exports, { sendChatMeetingReminders }); }
 { const { sendClassReminders } = require("./classReminders")({ db, notify, shared }); Object.assign(exports, { sendClassReminders }); }
 { const { homeworkSchedule } = require("./homeworkSchedule")({ db, notify, shared }); Object.assign(exports, { homeworkSchedule }); }
+// Online tests (DATA_CONTRACT section 13.12): par_tests copies, parent submissions graded into ts_test_results. See onlineTests.js.
+{ const { onTestForParents, onTestSubmitted, onTestResultWritten } = require("./onlineTests")({ db, shared }); Object.assign(exports, { onTestForParents, onTestSubmitted, onTestResultWritten }); }
+// Behaviour logs and document requests shared with parents (classShare.js, DATA_CONTRACT 13.12)
+Object.assign(exports, require("./classShare")({ db, notify, shared }));
 Object.assign(exports, require("./parentLogin"));
 { const { onCircularStateForReceipts, onParentNoticeRead } = require("./noticeReceipts"); Object.assign(exports, { onCircularStateForReceipts, onParentNoticeRead }); }
+// an approved student leave marks the student's absences in its dates Excused (A -> E), reverted exactly (leaveExcuse.js)
+Object.assign(exports, require("./leaveExcuse")({ db }));
 
 // ---------------------------------------------------------------------------
 // Transport (DATA_CONTRACT section 14): bus attendance alerts to parents, crew leave requests in the admin bell. See transport.js.
@@ -503,3 +509,6 @@ for (const [name, handler] of Object.entries(require("./examEvents"))) if (handl
 // Mark sheets and class results (EXAMS_SHEETS_RESULTS_CONTRACT.md): the actions live in manageExamination; the
 // triggers (syncExamSheetSummary, auditExamSheet, notifyExamSheetReviewed) are exported by the loop above and the
 // scheduled class-result publication runs inside publishScheduledExams.
+
+// Public school directory for the apps' sign-in screens (choose the institution before signing in).
+exports.listInstitutions = require("./institutions").listInstitutions;

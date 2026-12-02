@@ -1,4 +1,4 @@
-import 'package:school_sync/school_sync.dart';
+import 'package:school_sync/school_sync.dart' show PlatformAppVersionRepository;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,33 +10,18 @@ import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
 import '../../family/bloc/family_bloc.dart';
 import '../../family/models/family_models.dart';
-import '../../notifications/screens/widgets/notification_bell.dart';
-import '../../settings/bloc/settings_bloc.dart';
 import '../bloc/profile_bloc.dart';
 import '../models/guardian_profile.dart';
 import 'widgets/guardian_avatar.dart';
-import 'widgets/header_actions.dart';
-import 'widgets/sign_out.dart';
 
-const _schoolPhone = '+91 124 456 7800';
-const _supportEmail = 'support@greenfield.edu.in';
-
-/// Figma "6. Profile": guardian card, linked students, contact info and the account menu.
+/// Figma "6. Profile": guardian card, linked students and contact info (read only).
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => MultiBlocProvider(
-    providers: [
-      BlocProvider(create: (_) => getIt<ProfileBloc>()..add(const LoadProfile())),
-      BlocProvider(create: (_) => getIt<SettingsBloc>()..add(const LoadSettings())),
-    ],
-    child: DetailScaffold(
-      title: 'Parent profile',
-      fallbackRoute: RoutePaths.more,
-      actions: profileHeaderActions(avatar: false),
-      body: const _ProfileBody(),
-    ),
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => getIt<ProfileBloc>()..add(const LoadProfile()),
+    child: const Scaffold(backgroundColor: C.surface, body: _ProfileBody()),
   );
 }
 
@@ -55,7 +40,9 @@ class _ProfileBodyState extends State<_ProfileBody> {
 
   void _loadAttendance(List<Child> children) {
     if (children.isEmpty) return;
-    context.read<ProfileBloc>().add(LoadChildAttendance([for (final c in children) c.id]));
+    context.read<ProfileBloc>().add(
+      LoadChildAttendance([for (final c in children) c.id]),
+    );
   }
 
   @override
@@ -69,26 +56,99 @@ class _ProfileBodyState extends State<_ProfileBody> {
           return state.status == LoadStatus.error
               ? AppErrorWidget(
                   message: state.error ?? 'Could not load your profile.',
-                  onRetry: () => context.read<ProfileBloc>().add(const LoadProfile()),
+                  onRetry: () =>
+                      context.read<ProfileBloc>().add(const LoadProfile()),
                 )
               : const AppLoading(rows: 4);
         }
+        final pad = EdgeInsets.symmetric(horizontal: S.page);
+        final children = context.watch<FamilyBloc>().state.children;
+        final known = [for (final c in children) ?state.attendance[c.id]];
+        final avg = known.isEmpty
+            ? null
+            : known.reduce((a, b) => a + b) / known.length;
         return ListView(
-          padding: EdgeInsets.fromLTRB(S.page, 12.h, S.page, 24.h),
+          padding: EdgeInsets.only(bottom: 40.h),
           children: [
-            _GuardianCard(profile: p),
-            SizedBox(height: 20.h),
-            _LinkedStudents(attendance: state.attendance),
-            SizedBox(height: 20.h),
-            Text('Contact & guardian info', style: T.h2),
-            SizedBox(height: 10.h),
-            _ContactCard(profile: p),
-            SizedBox(height: 20.h),
-            Text('Account', style: T.h2),
-            SizedBox(height: 10.h),
-            const _AccountMenu(),
+            // hero with the stat strip overlapping its bottom edge (teacher profile)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(bottom: 30.h),
+                  child: _Hero(profile: p),
+                ),
+                Positioned(
+                  left: S.page,
+                  right: S.page,
+                  bottom: 0,
+                  child: _StatStrip([
+                    (
+                      '${children.length}',
+                      children.length == 1 ? 'Child' : 'Children',
+                    ),
+                    (
+                      avg == null ? '—' : '${avg.toStringAsFixed(0)}%',
+                      'Avg. attendance',
+                    ),
+                    (p.guardian.relation, 'Relation'),
+                  ]),
+                ),
+              ],
+            ),
             SizedBox(height: 16.h),
-            const AppVersionRow(),
+            Padding(
+              padding: pad,
+              child: _QuickActions([
+                _QuickAction(
+                  Icons.chat_bubble_outline_rounded,
+                  'Messages',
+                  'Teachers & office',
+                  Tone.brand,
+                  () => context.go(RoutePaths.messages),
+                ),
+                _QuickAction(
+                  Icons.swap_horiz_rounded,
+                  'Switch child',
+                  'Select student',
+                  Tone.purple,
+                  () => context.push(RoutePaths.switchChild),
+                ),
+                _QuickAction(
+                  Icons.account_balance_wallet_outlined,
+                  'Fee payments',
+                  'Dues & receipts',
+                  Tone.success,
+                  () => context.go(RoutePaths.fees),
+                ),
+                _QuickAction(
+                  Icons.event_note_outlined,
+                  'Leave',
+                  'Apply & history',
+                  Tone.warning,
+                  () => context.push(RoutePaths.leave),
+                ),
+              ]),
+            ),
+            SizedBox(height: 18.h),
+            Padding(
+              padding: pad,
+              child: _LinkedStudents(attendance: state.attendance),
+            ),
+            SizedBox(height: 8.h),
+            Padding(
+              padding: pad,
+              child: const _Heading('Contact & guardian info'),
+            ),
+            Padding(
+              padding: pad,
+              child: _ContactCard(profile: p),
+            ),
+            SizedBox(height: 18.h),
+            Padding(
+              padding: pad,
+              child: const AppSettingsGroup([_AppVersionRow()]),
+            ),
           ],
         );
       },
@@ -96,102 +156,336 @@ class _ProfileBodyState extends State<_ProfileBody> {
   );
 }
 
-class _GuardianCard extends StatelessWidget {
-  const _GuardianCard({required this.profile});
+class _Heading extends StatelessWidget {
+  const _Heading(this.title, {this.trailing});
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(2.w, 0, 2.w, 10.h),
+    child: Row(
+      children: [
+        Expanded(child: Text(title, style: T.h3)),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// Brand gradient hero (teacher profile): back, title, the guardian avatar, name,
+/// chips for the guardian role and the copyable parent ID, and the school.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.profile});
   final GuardianProfile profile;
 
   @override
   Widget build(BuildContext context) {
     final g = profile.guardian;
-    return AppCard(
-      radius: R.xl,
-      padding: EdgeInsets.all(16.r),
-      child: Column(
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [C.primaryDark, C.primary],
+        ),
+        borderRadius: BorderRadius.vertical(
+          bottom: Radius.circular(R.xxl + 8.r),
+        ),
+      ),
+      child: Stack(
         children: [
-          GuardianAvatar(
-            name: g.name,
-            style: profile.photoStyle,
-            badge: Container(
-              padding: EdgeInsets.all(3.r),
-              decoration: BoxDecoration(
-                color: C.primary,
-                borderRadius: BorderRadius.circular(R.sm),
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: Icon(Icons.verified_rounded, color: Colors.white, size: 14.r),
-            ),
-          ),
-          SizedBox(height: 10.h),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8.w,
-            runSpacing: 4.h,
-            children: [
-              Text(g.name, style: T.h1, maxLines: 1, overflow: TextOverflow.ellipsis),
-              Pill('Primary guardian - ${g.relation}', tone: Tone.brand),
-            ],
-          ),
-          SizedBox(height: 4.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.apartment_rounded, size: 16.r, color: C.slate),
-              SizedBox(width: 4.w),
-              Flexible(
-                child: Text(AppConstants.schoolName, style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 12.h),
-            child: const Divider(height: 1, color: C.border),
-          ),
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: AppButton(
-                  'Edit profile',
-                  kind: BtnKind.soft,
-                  icon: Icons.edit_outlined,
-                  onPressed: () => context.push(RoutePaths.editProfile),
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                flex: 2,
-                child: Semantics(
-                  button: true,
-                  label: 'Copy parent ID ${profile.parentId}',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(R.md),
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: profile.parentId));
-                      AppDialogs.showSnackBar(context, message: 'Parent ID copied');
-                    },
-                    child: Container(
-                      constraints: BoxConstraints(minHeight: 44.h),
-                      alignment: Alignment.center,
-                      padding: EdgeInsets.symmetric(horizontal: 6.w),
-                      decoration: BoxDecoration(color: C.primarySoft, borderRadius: BorderRadius.circular(R.md)),
-                      child: Text(
-                        'ID: ${profile.parentId}',
-                        style: T.smallStrong.copyWith(color: C.primary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+          Positioned(right: -60.r, top: -40.r, child: _Ring(220.r)),
+          Positioned(left: -70.r, bottom: 20.r, child: _Ring(180.r)),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(8.w, 4.h, 8.w, 46.h),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => context.canPop()
+                            ? context.pop()
+                            : context.go(RoutePaths.more),
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          color: Colors.white,
+                          size: 24.r,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Profile',
+                          style: T.h2.copyWith(color: Colors.white),
+                        ),
+                      ),
+                      SizedBox(width: 48.w),
+                    ],
+                  ),
+                  SizedBox(height: 10.h),
+                  Container(
+                    padding: EdgeInsets.all(4.r),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: .18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .55),
+                        width: 1.5,
                       ),
                     ),
+                    child: Avatar(
+                      g.name,
+                      size: 96,
+                      tone: photoTone(profile.photoStyle),
+                    ),
                   ),
-                ),
+                  SizedBox(height: 12.h),
+                  Text(
+                    g.name,
+                    style: T.title.copyWith(color: Colors.white),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(height: 12.h),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8.w,
+                    runSpacing: 8.h,
+                    children: [
+                      _HeroChip(
+                        'Primary guardian - ${g.relation}',
+                        icon: Icons.verified_rounded,
+                      ),
+                      Semantics(
+                        button: true,
+                        label: 'Copy parent ID ${profile.parentId}',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(R.pill),
+                          onTap: () {
+                            Clipboard.setData(
+                              ClipboardData(text: profile.parentId),
+                            );
+                            AppDialogs.showSnackBar(
+                              context,
+                              message: 'Parent ID copied',
+                            );
+                          },
+                          child: _HeroChip(
+                            'ID: ${profile.parentId}',
+                            icon: Icons.badge_outlined,
+                            trailing: Icons.copy_rounded,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10.h),
+                  Text(
+                    AppConstants.schoolName,
+                    style: T.small.copyWith(
+                      color: Colors.white.withValues(alpha: .75),
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+class _Ring extends StatelessWidget {
+  const _Ring(this.size);
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: .10),
+          width: 28.r,
+        ),
+      ),
+    ),
+  );
+}
+
+class _HeroChip extends StatelessWidget {
+  const _HeroChip(this.label, {required this.icon, this.trailing});
+  final String label;
+  final IconData icon;
+  final IconData? trailing;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .16),
+      borderRadius: BorderRadius.circular(R.pill),
+      border: Border.all(color: Colors.white.withValues(alpha: .25)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14.r, color: Colors.white),
+        SizedBox(width: 6.w),
+        Text(
+          label,
+          style: T.small.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (trailing != null) ...[
+          SizedBox(width: 6.w),
+          Icon(trailing, size: 13.r, color: Colors.white.withValues(alpha: .8)),
+        ],
+      ],
+    ),
+  );
+}
+
+/// White strip of stats overlapping the hero.
+class _StatStrip extends StatelessWidget {
+  const _StatStrip(this.stats);
+  final List<(String, String)> stats;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.symmetric(vertical: 14.h),
+    decoration: BoxDecoration(
+      color: C.bg,
+      borderRadius: BorderRadius.circular(R.xl),
+      border: Border.all(color: C.border),
+      boxShadow: [
+        BoxShadow(
+          color: C.ink.withValues(alpha: .08),
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    ),
+    child: IntrinsicHeight(
+      child: Row(
+        children: [
+          for (var i = 0; i < stats.length; i++) ...[
+            if (i > 0) const VerticalDivider(width: 1, color: C.border),
+            Expanded(
+              child: Column(
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      stats[i].$1,
+                      style: T.h2.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    stats[i].$2,
+                    style: T.small.copyWith(fontSize: 11.sp),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _QuickAction {
+  const _QuickAction(
+    this.icon,
+    this.title,
+    this.subtitle,
+    this.tone,
+    this.onTap,
+  );
+  final IconData icon;
+  final String title, subtitle;
+  final Tone tone;
+  final VoidCallback onTap;
+}
+
+/// Two-column grid of shortcut tiles.
+class _QuickActions extends StatelessWidget {
+  const _QuickActions(this.items);
+  final List<_QuickAction> items;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var r = 0; r < items.length; r += 2) ...[
+        if (r > 0) SizedBox(height: 10.h),
+        Row(
+          children: [
+            Expanded(child: _QuickActionTile(items[r])),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: r + 1 < items.length
+                  ? _QuickActionTile(items[r + 1])
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ],
+    ],
+  );
+}
+
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile(this.a);
+  final _QuickAction a;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+    radius: R.lg,
+    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+    onTap: a.onTap,
+    child: Row(
+      children: [
+        IconTile(a.icon, tone: a.tone, size: 38),
+        SizedBox(width: 10.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                a.title,
+                style: T.bodyStrong.copyWith(fontSize: 13.5.sp),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                a.subtitle,
+                style: T.small.copyWith(fontSize: 11.sp),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _LinkedStudents extends StatelessWidget {
@@ -203,33 +497,49 @@ class _LinkedStudents extends StatelessWidget {
     builder: (context, fam) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('Linked students', style: T.h2)),
-            Text('${fam.children.length} ${fam.children.length == 1 ? 'kid' : 'kids'}', style: T.small),
-          ],
+        _Heading(
+          'Linked students',
+          trailing: Pill(
+            '${fam.children.length} ${fam.children.length == 1 ? 'child' : 'children'}',
+            tone: Tone.neutral,
+          ),
         ),
-        SizedBox(height: 10.h),
         if (fam.children.isEmpty)
           const AppCard(
-            child: AppEmptyState('No children linked', hint: 'Please contact the school office.', icon: Icons.family_restroom_rounded),
+            child: AppEmptyState(
+              'No children linked',
+              hint: 'Please contact the school office.',
+              icon: Icons.family_restroom_rounded,
+            ),
           )
         else
-          for (final c in fam.children) _ChildCard(child: c, selected: c.id == fam.selected?.id, attendance: attendance[c.id]),
+          for (final c in fam.children)
+            _ChildCard(
+              child: c,
+              selected: c.id == fam.selected?.id,
+              attendance: attendance[c.id],
+            ),
       ],
     ),
   );
 }
 
 class _ChildCard extends StatelessWidget {
-  const _ChildCard({required this.child, required this.selected, this.attendance});
+  const _ChildCard({
+    required this.child,
+    required this.selected,
+    this.attendance,
+  });
   final Child child;
   final bool selected;
   final double? attendance;
 
   void _switch(BuildContext context) {
     context.read<FamilyBloc>().add(SelectChild(child.id));
-    AppDialogs.showSnackBar(context, message: 'Now showing ${child.firstName}\'s updates');
+    AppDialogs.showSnackBar(
+      context,
+      message: 'Now showing ${child.firstName}\'s updates',
+    );
   }
 
   @override
@@ -243,7 +553,11 @@ class _ChildCard extends StatelessWidget {
       onTap: selected ? null : () => _switch(context),
       child: Row(
         children: [
-          Avatar(child.name, size: 48, tone: selected ? Tone.brand : Tone.purple),
+          Avatar(
+            child.name,
+            size: 48,
+            tone: selected ? Tone.brand : Tone.purple,
+          ),
           SizedBox(width: 12.w),
           Expanded(
             child: Column(
@@ -252,19 +566,41 @@ class _ChildCard extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(child.name, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        child.name,
+                        style: T.h3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    if (selected) ...[SizedBox(width: 6.w), const Pill('Active', tone: Tone.brand, dot: true)],
+                    if (selected) ...[
+                      SizedBox(width: 6.w),
+                      const Pill('Active', tone: Tone.brand, dot: true),
+                    ],
                   ],
                 ),
-                Text('Class ${child.className} - Roll #${child.rollNo}', style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  'Class ${child.className} - Roll #${child.rollNo}',
+                  style: T.small,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (attendance != null)
-                  Text('${attendance!.toStringAsFixed(1)}% Attendance', style: T.small.copyWith(color: selected ? C.primary : C.slate)),
+                  Text(
+                    '${attendance!.toStringAsFixed(1)}% Attendance',
+                    style: T.small.copyWith(
+                      color: selected ? C.primary : C.slate,
+                    ),
+                  ),
               ],
             ),
           ),
           if (selected)
-            Icon(Icons.check_circle_outline_rounded, color: C.primary, size: 24.r)
+            Icon(
+              Icons.check_circle_outline_rounded,
+              color: C.primary,
+              size: 24.r,
+            )
           else
             AppButton(
               'Switch',
@@ -293,11 +629,23 @@ class _ContactCard extends StatelessWidget {
         label: 'Mobile number',
         value: g.phone,
         trailing: profile.phoneVerified
-            ? const Pill('Verified', tone: Tone.brand, icon: Icons.check_circle_outline_rounded)
+            ? const Pill(
+                'Verified',
+                tone: Tone.brand,
+                icon: Icons.check_circle_outline_rounded,
+              )
             : const Pill('Unverified', tone: Tone.warning),
       ),
-      _ContactRow(icon: Icons.mail_outline_rounded, label: 'Email address', value: g.email),
-      _ContactRow(icon: Icons.location_on_outlined, label: 'Residential address', value: profile.address),
+      _ContactRow(
+        icon: Icons.mail_outline_rounded,
+        label: 'Email address',
+        value: g.email,
+      ),
+      _ContactRow(
+        icon: Icons.location_on_outlined,
+        label: 'Residential address',
+        value: profile.address,
+      ),
       _ContactRow(
         icon: Icons.contact_emergency_outlined,
         label: 'EMERGENCY CONTACT',
@@ -310,7 +658,14 @@ class _ContactCard extends StatelessWidget {
 }
 
 class _ContactRow extends StatelessWidget {
-  const _ContactRow({required this.icon, required this.label, required this.value, this.caption, this.trailing, this.danger = false});
+  const _ContactRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.caption,
+    this.trailing,
+    this.danger = false,
+  });
   final IconData icon;
   final String label, value;
   final String? caption;
@@ -329,8 +684,16 @@ class _ContactRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: danger ? T.caps.copyWith(color: C.danger) : T.small),
-              Text(value, style: T.bodyStrong, maxLines: 3, overflow: TextOverflow.ellipsis),
+              Text(
+                label,
+                style: danger ? T.caps.copyWith(color: C.danger) : T.small,
+              ),
+              Text(
+                value,
+                style: T.bodyStrong,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
               if (caption != null) Text(caption!, style: T.small),
             ],
           ),
@@ -341,79 +704,25 @@ class _ContactRow extends StatelessWidget {
   );
 }
 
-class _AccountMenu extends StatelessWidget {
-  const _AccountMenu();
+/// The installed app version as a plain row (teacher settings): no loading shimmer, "Checking…" until read.
+class _AppVersionRow extends StatefulWidget {
+  const _AppVersionRow();
+  @override
+  State<_AppVersionRow> createState() => _AppVersionRowState();
+}
+
+class _AppVersionRowState extends State<_AppVersionRow> {
+  late final Future<String> _version = PlatformAppVersionRepository()
+      .installedVersion()
+      .catchError((_) => 'Unavailable');
 
   @override
-  Widget build(BuildContext context) => AppSettingsGroup([
-    BlocBuilder<SettingsBloc, SettingsState>(
-      builder: (context, s) => AppSettingsRow(
-        key: const ValueKey('profile-biometric'),
-        icon: Icons.fingerprint_rounded,
-        title: 'Face ID & biometrics',
-        subtitle: 'Instant authentication',
-        switchValue: s.settings.biometric,
-        onSwitch: (v) {
-          context.read<SettingsBloc>().add(UpdateSettings(s.settings.copyWith(biometric: v)));
-          AppDialogs.showSnackBar(context, message: v ? 'Biometric login turned on' : 'Biometric login turned off');
-        },
-      ),
-    ),
-    UnreadNotificationsBuilder(
-      builder: (context, unread) => AppSettingsRow(
-        icon: Icons.notifications_none_rounded,
-        title: 'Notifications',
-        subtitle: unread == 0 ? 'You are all caught up' : '$unread unread',
-        trailing: _chevron,
-        onTap: () => context.push(RoutePaths.notifications),
-      ),
-    ),
-    AppSettingsRow(
-      icon: Icons.settings_outlined,
-      title: 'Settings',
-      subtitle: 'Push, SMS, WhatsApp',
-      trailing: _chevron,
-      onTap: () => context.push(RoutePaths.settings),
-    ),
-    AppSettingsRow(
-      icon: Icons.help_outline_rounded,
-      title: 'Help & support',
-      subtitle: 'Contact the school office',
-      trailing: _chevron,
-      onTap: () => _showHelp(context),
-    ),
-    AppSettingsRow(icon: Icons.logout_rounded, title: 'Log out', trailing: _chevron, onTap: () => confirmSignOut(context)),
-  ]);
-
-  static final Widget _chevron = Builder(
-    builder: (_) => Icon(Icons.chevron_right_rounded, color: C.slate, size: 22.r),
-  );
-
-  static void _showHelp(BuildContext context) => showAppSheet<void>(
-    context,
-    title: 'Help & support',
-    subtitle: 'The school office is open 08:30 AM - 04:00 PM, Monday to Saturday.',
-    builder: (ctx) => Column(
-      children: [
-        for (final (icon, label, value) in [
-          (Icons.call_outlined, 'Call the school office', _schoolPhone),
-          (Icons.mail_outline_rounded, 'Email support', _supportEmail),
-        ])
-          Padding(
-            padding: EdgeInsets.only(bottom: 10.h),
-            child: AppPickTile(
-              icon: icon,
-              caption: label,
-              label: value,
-              trailing: Icon(Icons.copy_rounded, size: 20.r, color: C.slate),
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: value));
-                Navigator.pop(ctx);
-                AppDialogs.showSnackBar(context, message: '$value copied');
-              },
-            ),
-          ),
-      ],
+  Widget build(BuildContext context) => FutureBuilder<String>(
+    future: _version,
+    builder: (_, snap) => AppSettingsRow(
+      icon: Icons.info_outline_rounded,
+      title: 'App version',
+      subtitle: snap.data ?? 'Checking…',
     ),
   );
 }

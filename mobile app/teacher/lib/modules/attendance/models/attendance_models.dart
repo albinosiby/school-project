@@ -389,15 +389,26 @@ class MedicalSlip extends Equatable {
     required this.to,
     required this.days,
     this.file = '',
+    this.fileUrl = '',
+    this.filePath = '',
+    this.fileType = '',
     this.uploader = '',
     this.uploadedAt = '',
     this.status = 'Pending',
     this.by = '',
     this.reason,
+    this.excusedMarks,
   });
   final String id, studentId, title, clinic, from, to, file, uploader, uploadedAt, status, by;
+
+  /// The uploaded slip (download URL, Storage path, MIME type); empty for a request that carries only a file name.
+  final String fileUrl, filePath, fileType;
   final int days;
   final String? reason;
+
+  /// Register entries the server marked Excused for this approved leave (functions/leaveExcuse.js); null until then.
+  final int? excusedMarks;
+  bool get hasFile => fileUrl.startsWith('http');
   bool covers(String date) => from.compareTo(date) <= 0 && to.compareTo(date) >= 0;
   factory MedicalSlip.fromJson(Map<String, dynamic> j) => MedicalSlip(
     id: j['id'] as String,
@@ -408,11 +419,15 @@ class MedicalSlip extends Equatable {
     to: j['to'] as String? ?? '',
     days: (j['days'] as num?)?.toInt() ?? 1,
     file: j['file'] as String? ?? '',
+    fileUrl: j['fileUrl'] as String? ?? '',
+    filePath: j['filePath'] as String? ?? '',
+    fileType: j['fileType'] as String? ?? '',
     uploader: j['uploader'] as String? ?? '',
     uploadedAt: j['uploadedAt'] as String? ?? '',
     status: j['status'] as String? ?? 'Pending',
     by: j['by'] as String? ?? '',
     reason: j['reason'] as String?,
+    excusedMarks: (j['excusedMarks'] as num?)?.toInt(),
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -423,12 +438,16 @@ class MedicalSlip extends Equatable {
     'to': to,
     'days': days,
     'file': file,
+    'fileUrl': fileUrl,
+    'filePath': filePath,
+    'fileType': fileType,
     'uploader': uploader,
     'uploadedAt': uploadedAt,
     'status': status,
     'by': by,
     'reason': ?reason,
+    'excusedMarks': ?excusedMarks,
   };
   @override
-  List<Object?> get props => [id, studentId, title, from, to, days, status, by, reason];
+  List<Object?> get props => [id, studentId, title, from, to, days, file, fileUrl, status, by, reason, excusedMarks];
 }

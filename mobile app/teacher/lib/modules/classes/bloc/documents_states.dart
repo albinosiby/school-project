@@ -8,7 +8,7 @@ class DocumentsState extends Equatable {
   final DocumentsStatus status;
   final String studentId;
   final List<StudentDocument> documents;
-  /// Pending requests only.
+  /// Open requests: pending, uploaded by the guardian (to check) or asked again.
   final List<DocumentRequest> requests;
   final String? notice;
   final int noticeSeq;

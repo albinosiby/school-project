@@ -143,6 +143,43 @@ class _PtmBodyState extends State<_PtmBody> {
             child: ListView(
               padding: EdgeInsets.fromLTRB(S.page, 12.h, S.page, 24.h),
               children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: PtmStat(
+                        value: up.length,
+                        label: 'Upcoming',
+                        icon: Icons.event_available_rounded,
+                        tone: Tone.brand,
+                      ),
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: PtmStat(
+                        value: up
+                            .where(
+                              (m) => m.start.isBefore(
+                                now.add(const Duration(days: 7)),
+                              ),
+                            )
+                            .length,
+                        label: 'This week',
+                        icon: Icons.date_range_rounded,
+                        tone: Tone.purple,
+                      ),
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: PtmStat(
+                        value: past.length,
+                        label: 'Past',
+                        icon: Icons.task_alt_rounded,
+                        tone: Tone.success,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 14.h),
                 AppSolidChips(
                   items: const [_all, _upcoming, _past],
                   value: _tab,
@@ -160,10 +197,10 @@ class _PtmBodyState extends State<_PtmBody> {
                     trailing: up.isEmpty
                         ? null
                         : 'Next: ${DateFormat('MMM d').format(up.first.start)}',
-                    solid: true,
                   ),
                   if (up.isEmpty)
-                    AppSurfaceCard(
+                    AppCard(
+                      radius: R.xl,
                       child: AppEmptyState(
                         'No upcoming meetings',
                         hint:
@@ -186,7 +223,7 @@ class _PtmBodyState extends State<_PtmBody> {
                     trailing: 'AY ${academicYearOf(now)}',
                   ),
                   if (past.isEmpty)
-                    const AppSurfaceCard(
+                    const AppCard(
                       child: AppEmptyState(
                         'No past meetings',
                         icon: Icons.history_rounded,
@@ -220,50 +257,28 @@ class _PtmBodyState extends State<_PtmBody> {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(
-    this.title, {
-    required this.count,
-    this.trailing,
-    this.solid = false,
-  });
+  const _SectionTitle(this.title, {required this.count, this.trailing});
   final String title;
   final int count;
   final String? trailing;
-  final bool solid;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(2.w, 18.h, 2.w, 10.h),
+    padding: EdgeInsets.fromLTRB(2.w, 20.h, 2.w, 10.h),
     child: Row(
       children: [
         Flexible(
           child: Text(
             title,
-            style: T.h2.copyWith(color: C.onSurface),
+            style: T.h3,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ),
         SizedBox(width: 8.w),
-        Container(
-          width: 22.r,
-          height: 22.r,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: solid ? C.primary : C.surfaceLow,
-            shape: BoxShape.circle,
-          ),
-          child: Text(
-            '$count',
-            style: T.smallStrong.copyWith(
-              fontSize: 11.sp,
-              color: solid ? Colors.white : C.onSurfaceVariant,
-            ),
-          ),
-        ),
+        Pill('$count', tone: Tone.neutral),
         const Spacer(),
-        if (trailing != null)
-          Text(trailing!, style: T.small.copyWith(color: C.onSurfaceVariant)),
+        if (trailing != null) Text(trailing!, style: T.small),
       ],
     ),
   );
@@ -326,151 +341,202 @@ class _UpcomingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = meeting;
     final teacher = data.teacher(m.teacherId);
-    return AppSurfaceCard(
-      margin: EdgeInsets.only(bottom: 12.h),
-      padding: EdgeInsets.all(12.w),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
-            decoration: BoxDecoration(
-              color: C.surfaceLow,
-              borderRadius: BorderRadius.circular(R.pill),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+    final virtual = m.mode == MeetingMode.virtual;
+    final soon = ptmSoonLabel(m.start);
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.h),
+      child: AppCard(
+        radius: R.xl,
+        padding: EdgeInsets.all(14.r),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 7.r,
-                  height: 7.r,
-                  decoration: const BoxDecoration(
-                    color: C.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                SizedBox(width: 6.w),
-                Text(
-                  DateFormat('EEEE, MMM d • h:mm a').format(m.start),
-                  style: T.small.copyWith(color: C.onSurface),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: 10.h),
-          Text(m.title, style: T.bodyStrong.copyWith(color: C.onSurface)),
-          SizedBox(height: 2.h),
-          Text(m.agenda, style: T.small.copyWith(color: C.onSurfaceVariant)),
-          SizedBox(height: 10.h),
-          Container(
-            padding: EdgeInsets.all(10.w),
-            decoration: BoxDecoration(
-              color: C.surfaceLow,
-              borderRadius: BorderRadius.circular(R.md),
-            ),
-            child: Row(
-              children: [
-                Avatar(m.teacherName, size: 40),
-                SizedBox(width: 10.w),
+                PtmDateBlock(m.start, tone: Tone.brand),
+                SizedBox(width: 12.w),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              m.teacherName,
-                              style: T.bodyStrong.copyWith(color: C.onSurface),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          SizedBox(width: 4.w),
-                          Icon(
-                            Icons.verified_rounded,
-                            size: 16.r,
-                            color: C.primary,
-                          ),
-                        ],
-                      ),
                       Text(
-                        '${m.teacherRole} • ${m.mode.label}, ${m.location}',
-                        style: T.small.copyWith(color: C.onSurfaceVariant),
+                        m.title,
+                        style: T.h3,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      SizedBox(height: 2.h),
+                      Text(
+                        '${m.teacherName} • ${m.teacherRole}',
+                        style: T.small,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
-                if (teacher != null)
-                  IconButton(
-                    tooltip: 'Message ${teacher.name}',
-                    onPressed: () => context.push(
-                      RoutePaths.chatWith(
-                        teacher.threadId,
-                        teacher: teacher.name,
-                        role: teacher.role,
-                      ),
-                    ),
-                    icon: Icon(
-                      Icons.chat_outlined,
-                      size: 20.r,
-                      color: C.onSurfaceVariant,
-                    ),
-                  ),
               ],
             ),
-          ),
-          SizedBox(height: 10.h),
-          if (m.mode == MeetingMode.virtual && m.link != null) ...[
-            AppButton(
-              'Join Meeting',
-              icon: Icons.videocam_outlined,
-              onPressed: () => _join(context),
+            SizedBox(height: 12.h),
+            Wrap(
+              spacing: 6.w,
+              runSpacing: 6.h,
+              children: [
+                if (soon.isNotEmpty) Pill(soon, tone: Tone.success, dot: true),
+                Pill(
+                  virtual ? 'Online' : 'At school',
+                  tone: virtual ? Tone.brand : Tone.purple,
+                  icon: virtual
+                      ? Icons.videocam_outlined
+                      : Icons.apartment_rounded,
+                ),
+              ],
             ),
-            SizedBox(height: 8.h),
-            AppButton(
-              'Copy Meeting Link',
-              icon: Icons.copy_rounded,
-              kind: BtnKind.outline,
-              onPressed: () => _copy(context),
+            SizedBox(height: 10.h),
+            PtmInfo(
+              Icons.schedule_rounded,
+              '${DateFormat('EEEE, d MMM').format(m.start)} • ${fmtClock(m.start)} – ${fmtClock(m.end)}',
             ),
-          ] else
-            AppInfoTile(
-              icon: Icons.place_outlined,
-              iconColor: C.primary,
-              label: 'VENUE',
-              value: m.mode == MeetingMode.virtual
-                  ? '${m.location} • the Join button appears 10 minutes before'
+            PtmInfo(
+              virtual ? Icons.link_rounded : Icons.place_outlined,
+              virtual
+                  ? (m.link == null
+                        ? m.location
+                        : m.link!.replaceFirst('https://', ''))
                   : '${m.location} • please report 5 minutes early',
             ),
-          SizedBox(height: 4.h),
-          Row(
-            children: [
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: () => showPtmBookingSheet(
-                    context,
-                    data: data,
-                    childId: child.id,
-                    meeting: m,
-                  ),
-                  icon: Icon(Icons.update_rounded, size: 18.r),
-                  label: const Text('Reschedule'),
+            if (m.agenda.isNotEmpty) ...[
+              SizedBox(height: 8.h),
+              Container(
+                padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
+                decoration: BoxDecoration(
+                  color: C.surface,
+                  borderRadius: BorderRadius.circular(R.md),
+                  border: Border.all(color: C.border),
                 ),
-              ),
-              Expanded(
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: C.danger),
-                  onPressed: () => _cancel(context),
-                  icon: Icon(Icons.event_busy_rounded, size: 18.r),
-                  label: const Text('Cancel'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AGENDA',
+                      style: T.capsMuted.copyWith(fontSize: 10.sp),
+                    ),
+                    SizedBox(height: 4.h),
+                    Text(
+                      m.agenda,
+                      style: T.body.copyWith(color: C.ink, fontSize: 13.sp),
+                    ),
+                  ],
                 ),
               ),
             ],
-          ),
-        ],
+            SizedBox(height: 10.h),
+            Container(
+              padding: EdgeInsets.fromLTRB(10.w, 8.h, 4.w, 8.h),
+              decoration: BoxDecoration(
+                color: C.panel,
+                borderRadius: BorderRadius.circular(R.md),
+                border: Border.all(color: C.panelBorder),
+              ),
+              child: Row(
+                children: [
+                  Avatar(m.teacherName, size: 36),
+                  SizedBox(width: 10.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                m.teacherName,
+                                style: T.bodyStrong,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            SizedBox(width: 4.w),
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 15.r,
+                              color: C.primary,
+                            ),
+                          ],
+                        ),
+                        Text(
+                          virtual
+                              ? 'Google Meet • opens 10 min before start'
+                              : '${m.mode.label}, ${m.location}',
+                          style: T.small.copyWith(fontSize: 11.sp),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (teacher != null)
+                    IconButton(
+                      tooltip: 'Message ${teacher.name}',
+                      onPressed: () => context.push(
+                        RoutePaths.chatWith(
+                          teacher.threadId,
+                          teacher: teacher.name,
+                          role: teacher.role,
+                        ),
+                      ),
+                      icon: Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 20.r,
+                        color: C.primary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (virtual && m.link != null) ...[
+              SizedBox(height: 12.h),
+              AppButton(
+                'Join Meeting',
+                icon: Icons.videocam_rounded,
+                onPressed: () => _join(context),
+              ),
+              SizedBox(height: 8.h),
+              AppButton(
+                'Copy Meeting Link',
+                icon: Icons.copy_rounded,
+                kind: BtnKind.outline,
+                onPressed: () => _copy(context),
+              ),
+            ],
+            SizedBox(height: 4.h),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: () => showPtmBookingSheet(
+                      context,
+                      data: data,
+                      childId: child.id,
+                      meeting: m,
+                    ),
+                    icon: Icon(Icons.update_rounded, size: 18.r),
+                    label: const Text('Reschedule'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: C.danger),
+                    onPressed: () => _cancel(context),
+                    icon: Icon(Icons.event_busy_rounded, size: 18.r),
+                    label: const Text('Cancel'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -525,49 +591,58 @@ class _PastCard extends StatelessWidget {
       MeetingStatus.missed => Tone.warning,
       MeetingStatus.scheduled => Tone.neutral,
     };
-    return AppSurfaceCard(
-      margin: EdgeInsets.only(bottom: 10.h),
-      padding: EdgeInsets.all(12.w),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  m.title,
-                  style: T.bodyStrong.copyWith(color: C.onSurface),
+    return Padding(
+      padding: EdgeInsets.only(bottom: 10.h),
+      child: AppCard(
+        radius: R.xl,
+        padding: EdgeInsets.all(14.r),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PtmDateBlock(
+                  m.start,
+                  tone: status == MeetingStatus.cancelled
+                      ? Tone.danger
+                      : Tone.neutral,
                 ),
-              ),
-              SizedBox(width: 8.w),
-              Pill(
-                status.label,
-                tone: tone,
-                icon: status == MeetingStatus.attended
-                    ? Icons.check_circle_rounded
-                    : null,
-              ),
-            ],
-          ),
-          SizedBox(height: 2.h),
-          Text(
-            '${DateFormat('d MMM yyyy').format(m.start)} • ${m.teacherName}',
-            style: T.small.copyWith(color: C.onSurfaceVariant),
-          ),
-          Divider(height: 16.h, color: C.border),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${m.mode.label} • ${m.location}',
-                  style: T.small.copyWith(color: C.onSurfaceVariant),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        m.title,
+                        style: T.bodyStrong.copyWith(fontSize: 15.sp),
+                      ),
+                      SizedBox(height: 2.h),
+                      Text(
+                        '${m.teacherName} • ${m.mode.label}, ${m.location}',
+                        style: T.small,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (m.minutes != null)
-                TextButton.icon(
+                SizedBox(width: 8.w),
+                Pill(
+                  status.label,
+                  tone: tone,
+                  icon: status == MeetingStatus.attended
+                      ? Icons.check_circle_rounded
+                      : null,
+                ),
+              ],
+            ),
+            if (m.minutes != null) ...[
+              SizedBox(height: 8.h),
+              const Divider(height: 1, color: C.border),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
                   onPressed: () => _minutes(context),
                   icon: Icon(Icons.description_outlined, size: 16.r),
                   label: Text(
@@ -575,7 +650,137 @@ class _PastCard extends StatelessWidget {
                     style: T.smallStrong.copyWith(color: C.primary),
                   ),
                 ),
+              ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Today", "Tomorrow", "In 3 days" (up to two weeks ahead), else empty.
+String ptmSoonLabel(DateTime start, [DateTime? now]) {
+  final n = now ?? DateTime.now();
+  final diff = DateTime(
+    start.year,
+    start.month,
+    start.day,
+  ).difference(DateTime(n.year, n.month, n.day)).inDays;
+  if (diff < 0) return '';
+  if (diff == 0) return 'Today';
+  if (diff == 1) return 'Tomorrow';
+  return diff <= 14 ? 'In $diff days' : '';
+}
+
+/// Day and month block on the left of a meeting card (teacher meetings).
+class PtmDateBlock extends StatelessWidget {
+  const PtmDateBlock(this.d, {super.key, required this.tone});
+  final DateTime d;
+  final Tone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = toneColors(tone);
+    return Container(
+      width: 50.r,
+      padding: EdgeInsets.symmetric(vertical: 7.h),
+      decoration: BoxDecoration(
+        color: tone == Tone.brand ? C.primarySoft : c.bg,
+        borderRadius: BorderRadius.circular(R.md),
+      ),
+      child: Column(
+        children: [
+          Text('${d.day}', style: T.h2.copyWith(color: c.fg, height: 1.1)),
+          Text(
+            DateFormat('MMM').format(d).toUpperCase(),
+            style: T.small.copyWith(
+              color: c.fg,
+              fontSize: 10.sp,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Icon + one line of meeting detail.
+class PtmInfo extends StatelessWidget {
+  const PtmInfo(this.icon, this.text, {super.key});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: 4.h),
+    child: Row(
+      children: [
+        Icon(icon, size: 15.r, color: C.primary),
+        SizedBox(width: 8.w),
+        Expanded(
+          child: Text(
+            text,
+            style: T.body.copyWith(color: C.ink, fontSize: 13.sp),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Count tile of the stats row (teacher meetings).
+class PtmStat extends StatelessWidget {
+  const PtmStat({
+    super.key,
+    required this.value,
+    required this.label,
+    required this.icon,
+    required this.tone,
+  });
+  final int value;
+  final String label;
+  final IconData icon;
+  final Tone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = toneColors(tone);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: C.bg,
+        borderRadius: BorderRadius.circular(R.lg),
+        border: Border.all(color: C.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30.r,
+            height: 30.r,
+            decoration: BoxDecoration(
+              color: tone == Tone.brand ? C.primarySoft : c.bg,
+              borderRadius: BorderRadius.circular(R.sm),
+            ),
+            child: Icon(icon, size: 16.r, color: c.fg),
+          ),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$value', style: T.h3.copyWith(height: 1.1)),
+                Text(
+                  label,
+                  style: T.small.copyWith(fontSize: 10.5.sp),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
         ],
       ),

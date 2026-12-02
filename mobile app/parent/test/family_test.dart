@@ -31,7 +31,12 @@ Future<GoRouter> _pumpHeader(WidgetTester t) async {
         builder: (_, _) => Scaffold(
           body: Column(
             children: [
-              const ParentTabHeader(title: 'Home'),
+              const ParentTabHeader(
+                title: 'Edvio Parent',
+                eyebrow: 'EDUADMIN',
+                bell: true,
+                avatar: true,
+              ),
               Expanded(
                 child: BlocBuilder<FamilyBloc, FamilyState>(
                   builder: (_, s) => Text('showing ${s.selected?.name}'),
@@ -43,7 +48,7 @@ Future<GoRouter> _pumpHeader(WidgetTester t) async {
       ),
       GoRoute(
         path: RoutePaths.selectChild,
-        builder: (_, _) => const SelectChildScreen(),
+        builder: (_, state) => SelectChildScreen(switching: state.uri.queryParameters['switch'] == '1'),
       ),
       GoRoute(
         path: RoutePaths.notifications,
@@ -146,14 +151,17 @@ void main() {
   });
 
   group('parent tab header + child switcher', () {
-    testWidgets('chips switch the child; bell and avatar open their screens', (
+    testWidgets('the child pill switches the child; bell and avatar open their screens', (
       t,
     ) async {
       await setUpTestApp(signedIn: true);
       final router = await _pumpHeader(t);
-      expect(find.text('Edvio'), findsOneWidget);
+      expect(find.text('Edvio Parent'), findsOneWidget);
       expect(find.text('showing Aarav Sharma'), findsOneWidget);
 
+      // the child pill opens the switch sheet
+      await t.tap(find.byKey(const Key('child-pill')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(ValueKey('child-chip-${DemoData.ananya.id}')));
       await t.pumpAndSettle();
       expect(find.text('showing Ananya Sharma'), findsOneWidget);
@@ -173,22 +181,23 @@ void main() {
       (t) async {
         final launcher = await setUpTestApp(signedIn: true);
         await _pumpHeader(t);
-        await t.ensureVisible(find.byKey(const Key('switch-profile')));
+        await t.tap(find.byKey(const Key('child-pill')));
+        await t.pumpAndSettle();
         await t.tap(find.byKey(const Key('switch-profile')));
         await t.pumpAndSettle();
 
-        expect(find.text('Select Student Profile'), findsOneWidget);
-        expect(find.text('Active'), findsOneWidget);
-        expect(find.text('Linked Child'), findsOneWidget);
-        expect(find.text('Continue with Aarav Sharma'), findsOneWidget);
+        expect(find.text('SWITCH STUDENT'), findsOneWidget);
+        expect(find.text('Who are you checking on?'), findsOneWidget);
+        // the child shown now is marked; the others open with one tap
+        expect(find.text('Showing'), findsOneWidget);
 
-        await t.tap(find.text('Contact Registrar'));
+        await t.ensureVisible(find.byKey(const Key('select-child-contact')));
+        await t.tap(find.byKey(const Key('select-child-contact')));
         await t.pumpAndSettle();
         expect(launcher.opened, hasLength(1));
 
+        await t.ensureVisible(find.byKey(ValueKey('select-child-${DemoData.ananya.id}')));
         await t.tap(find.byKey(ValueKey('select-child-${DemoData.ananya.id}')));
-        await t.pump();
-        await t.tap(find.text('Continue with Ananya Sharma'));
         await t.pumpAndSettle();
         expect(find.text('showing Ananya Sharma'), findsOneWidget);
         expect(find.text('Now showing Ananya Sharma'), findsOneWidget);
@@ -198,6 +207,8 @@ void main() {
     testWidgets('pushed Select Student has a working back button', (t) async {
       await setUpTestApp(signedIn: true);
       await _pumpHeader(t);
+      await t.tap(find.byKey(const Key('child-pill')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('switch-profile')));
       await t.pumpAndSettle();
       // Back button is shown because the screen was pushed.

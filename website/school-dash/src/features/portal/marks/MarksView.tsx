@@ -3,8 +3,9 @@
 // with the entry grid of one sheet (exm_marks written exactly as the teacher app's MarksAdapter does) and "Submit sheet"
 // (the only sheet transition a teacher may write). Mirrors mobile app/teacher/lib/modules/attendance marks screens.
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
-import { Badge, Button, Card, CardHeader, EmptyState, Input, PageHeader, Select, useToast } from "@/components/ui";
+import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardList, FileClock, GraduationCap, Hourglass, Info, PencilLine, Undo2, Users } from "lucide-react";
+import { Badge, Button, EmptyState, Input, ProgressBar, Select, useToast } from "@/components/ui";
+import { Callout, IconTile, Panel, PortalHeader, StatTile, Surface } from "@/components/portal/kit";
 import { useCollection } from "@/lib/useCollection";
 import { useStaffProfile } from "@/lib/portal/useStaffProfile";
 import { isSheetOpen, sheetStatusLabel, sheetTone, type Sheet } from "@/features/exams/sheets";
@@ -38,43 +39,57 @@ export function MarksView() {
   const legacy = legacyAllocations(papers.rows, assignments.rows, sheets.rows, staffId);
   const label = (s: Sheet) => `${s.subject} · ${s.classLabel || classIdLabel(s.classId)}`;
 
-  return <div className="space-y-5">
-    <PageHeader title="Marks entry" subtitle="Your mark sheets by exam. Enter every component or an attendance status, then submit the sheet to the exam office." />
-    {!sheets.ready ? <p className="text-on-surface-variant">Loading…</p>
-      : !sheets.rows.length && !legacy.length ? <EmptyState title="No mark sheets yet" hint="Sheets appear here when the exam office opens marks entry for an exam you evaluate." />
+  const openCount = sheets.rows.filter((x) => isSheetOpen(x.status)).length;
+  const returned = sheets.rows.filter((x) => x.status === "Returned").length;
+  return <div className="space-y-6">
+    <PortalHeader title="Marks entry" icon={GraduationCap} tone="purple" eyebrow="Teaching" subtitle="Your mark sheets by exam. Enter every component or an attendance status, then submit the sheet to the exam office." />
+    {sheets.ready && (sheets.rows.length > 0 || legacy.length > 0) && <section aria-label="Overview" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <StatTile label="Mark sheets" value={sheets.rows.length} icon={ClipboardList} />
+      <StatTile label="Open for entry" value={openCount} icon={PencilLine} tone={openCount ? "warning" : "neutral"} />
+      <StatTile label="Sent back to you" value={returned} icon={Undo2} tone={returned ? "danger" : "neutral"} />
+      <StatTile label="Papers not opened" value={legacy.length} icon={FileClock} tone="neutral" />
+    </section>}
+    {!sheets.ready ? <Surface className="p-5"><p className="text-sm text-on-surface-variant">Loading…</p></Surface>
+      : !sheets.rows.length && !legacy.length ? <Surface><div className="grid place-items-center pt-8"><IconTile icon={GraduationCap} tone="neutral" size={48} /></div><EmptyState title="No mark sheets yet" hint="Sheets appear here when the exam office opens marks entry for an exam you evaluate." /></Surface>
       : null}
     {[...groups, ...(orphans.length ? [{ cycle: undefined, sheets: orphans }] : [])].map(({ cycle, sheets: rows }) => (
-      <Card key={cycle?.id ?? "other"}>
-        <CardHeader title={cycle?.title ?? "Other exams"} subtitle={cycle ? `${cycle.start} – ${cycle.end}` : undefined} />
-        <ul className="divide-y divide-outline-variant/60">
-          {rows.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-              <div className="min-w-0">
-                <p className="font-semibold">{label(s)}</p>
+      <Panel key={cycle?.id ?? "other"} title={cycle?.title ?? "Other exams"} icon={CalendarDays} tone="purple" subtitle={cycle ? `${cycle.start} – ${cycle.end}` : undefined}
+        actions={<Badge>{rows.length} {rows.length === 1 ? "sheet" : "sheets"}</Badge>} bodyClassName="!px-3 !pb-3">
+        <ul className="space-y-0.5">
+          {rows.map((s) => {
+            const pct = s.summary?.total ? Math.round((s.summary.entered * 100) / s.summary.total) : 0;
+            const tone = s.status === "Returned" ? "danger" : isSheetOpen(s.status) ? "brand" : "success";
+            return <li key={s.id} className="flex flex-wrap items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-surface-container-low sm:flex-nowrap">
+              <IconTile icon={isSheetOpen(s.status) ? PencilLine : CheckCircle2} tone={tone} size={40} />
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="truncate font-semibold">{label(s)}</p>
                 <p className="text-xs text-on-surface-variant">{s.summary ? `${s.summary.entered} / ${s.summary.total} entered` : `${s.rosterIds.length} students`}{s.submittedAt ? ` · submitted ${s.submittedAt.slice(0, 16).replace("T", " ")}` : ""}</p>
-                {s.status === "Returned" && s.returnNote && <p className="mt-1 text-xs text-warning">Returned: {s.returnNote}</p>}
+                {s.summary && s.summary.total > 0 && <ProgressBar value={pct} tone={pct === 100 ? "success" : "brand"} className="mt-1.5 !h-1.5 max-w-56" />}
+                {s.status === "Returned" && s.returnNote && <p className="mt-1.5 text-xs font-medium text-warning">Returned: {s.returnNote}</p>}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
                 <Badge tone={sheetTone(s.status)}>{sheetStatusLabel[s.status]}</Badge>
                 <Button size="sm" variant={isSheetOpen(s.status) ? "primary" : "outline"} aria-label={`Open ${label(s)}`} onClick={() => setOpenId(s.id)}>{isSheetOpen(s.status) ? "Enter marks" : "View"}</Button>
               </div>
-            </li>
-          ))}
+            </li>;
+          })}
         </ul>
-      </Card>
+      </Panel>
     ))}
     {legacy.length > 0 && (
-      <Card>
-        <CardHeader title="Awaiting sheet" subtitle="Papers you evaluate whose marks entry has not been opened yet." />
-        <ul className="divide-y divide-outline-variant/60">
+      <Panel title="Awaiting sheet" icon={Hourglass} tone="neutral" subtitle="Papers you evaluate whose marks entry has not been opened yet." bodyClassName="!px-3 !pb-3">
+        <ul className="space-y-0.5">
           {legacy.map((a) => (
-            <li key={`${a.paperId}__${a.classId}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-              <p className="font-semibold">{a.subject} · {classIdLabel(a.classId)}</p>
-              <p className="text-xs text-on-surface-variant">Marks entry opens when the office opens the sheet</p>
+            <li key={`${a.paperId}__${a.classId}`} className="flex items-center gap-3 rounded-md px-2 py-2.5">
+              <IconTile icon={FileClock} tone="neutral" size={36} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{a.subject} · {classIdLabel(a.classId)}</p>
+                <p className="text-xs text-on-surface-variant">Marks entry opens when the office opens the sheet</p>
+              </div>
             </li>
           ))}
         </ul>
-      </Card>
+      </Panel>
     )}
   </div>;
 }
@@ -93,7 +108,7 @@ function MarkCell({ value, max, disabled, label, what, onCommit }: { value: numb
     if (next !== value) onCommit(next);
   };
   return <div>
-    <Input aria-label={label} inputMode="numeric" disabled={disabled} value={shown} placeholder="--" aria-invalid={!!err || undefined} className="h-9 w-20"
+    <Input aria-label={label} inputMode="numeric" disabled={disabled} value={shown} placeholder="--" aria-invalid={!!err || undefined} className="h-9 w-20 text-center tabular-nums"
       onChange={(e) => { setDraft(e.target.value); setErr(""); }} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
     {err && <span className="mt-1 block text-xs text-error">{err}</span>}
   </div>;
@@ -154,51 +169,60 @@ function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: Pap
       : state === "invalid" ? <Badge tone="danger">Out of range</Badge> : <Badge tone="neutral">Pending</Badge>;
   };
 
-  return <div className="space-y-5">
-    <PageHeader title={label} subtitle={`${cycle?.title ?? "Exam"}${paper?.date ? ` · ${paper.date}` : ""} · ${gradeOnly ? "Grade only" : numeric.map((c) => `${c.label} ${c.max}`).join(" / ")}`}
-      actions={<>
-        <Button variant="ghost" onClick={onBack}><ArrowLeft size={16} />All sheets</Button>
-        <Badge tone={sheetTone(sheet.status)}>{sheetStatusLabel[sheet.status]}</Badge>
-        {!sheetClosed && <Button onClick={submit} disabled={busy || !paperFlagged}>Submit sheet</Button>}
-      </>} />
-    {sheet.status === "Returned" && <Card className="border-warning/60 p-4 text-sm"><b>Returned for correction.</b> {sheet.returnNote?.trim() || "No note was added."}</Card>}
-    {sheetClosed && <p className="text-sm text-on-surface-variant">{sheet.status === "Submitted" ? "The sheet is read-only until the reviewer returns it to you." : "The exam office has closed this sheet."}</p>}
-    {!paperFlagged && <p className="text-sm text-on-surface-variant">Marks entry opens when the office opens the sheet.</p>}
-    <p className="text-sm text-on-surface-variant">{progress.entered} entered · {progress.absent} absent · {progress.pending} pending{progress.invalid ? ` · ${progress.invalid} out of range` : ""} of {progress.total}</p>
-    <Card className="overflow-x-auto">
+  const donePct = progress.total ? Math.round(((progress.entered + progress.absent) * 100) / progress.total) : 0;
+  return <div className="space-y-6">
+    <div>
+      <button type="button" onClick={onBack} className="group mb-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full py-1 pr-3 text-sm font-semibold text-on-surface-variant transition-colors hover:text-secondary">
+        <span className="grid size-7 place-items-center rounded-full border border-outline-variant bg-surface-container-lowest transition-colors group-hover:border-secondary/40"><ArrowLeft size={15} /></span>All sheets
+      </button>
+      <PortalHeader className="!mb-0" title={label} icon={GraduationCap} tone="purple" eyebrow="Marks entry"
+        subtitle={`${cycle?.title ?? "Exam"}${paper?.date ? ` · ${paper.date}` : ""} · ${gradeOnly ? "Grade only" : numeric.map((c) => `${c.label} ${c.max}`).join(" / ")}`}
+        actions={<>
+          <Badge tone={sheetTone(sheet.status)}>{sheetStatusLabel[sheet.status]}</Badge>
+          {!sheetClosed && <Button onClick={submit} disabled={busy || !paperFlagged}>Submit sheet</Button>}
+        </>} />
+    </div>
+    {sheet.status === "Returned" && <Callout tone="warning" icon={Undo2} title="Returned for correction.">{sheet.returnNote?.trim() || "No note was added."}</Callout>}
+    {sheetClosed && <Callout tone="neutral" icon={Info}>{sheet.status === "Submitted" ? "The sheet is read-only until the reviewer returns it to you." : "The exam office has closed this sheet."}</Callout>}
+    {!paperFlagged && <Callout tone="neutral" icon={Info}>Marks entry opens when the office opens the sheet.</Callout>}
+    <Panel title="Students" icon={Users} subtitle={`${progress.entered} entered · ${progress.absent} absent · ${progress.pending} pending${progress.invalid ? ` · ${progress.invalid} out of range` : ""} of ${progress.total}`}
+      actions={<span className="text-sm font-bold text-secondary tabular-nums">{donePct}%</span>} bodyClassName="!px-0 !pb-0">
+      <div className="px-5 pb-4"><ProgressBar value={donePct} tone={donePct === 100 ? "success" : "brand"} /></div>
+      <div className="portal-scroll overflow-x-auto border-t border-outline-variant/70">
       <table className="w-full border-collapse text-left text-sm">
-        <thead><tr className="border-b border-outline-variant/60 bg-surface-container-low text-xs uppercase text-on-surface-variant">
-          <th className="px-4 py-2.5">Student</th>
-          {gradeOnly ? <th className="px-4 py-2.5">Grade</th> : numeric.map((c) => <th key={c.key} className="px-4 py-2.5">{c.label} (max {c.max})</th>)}
-          {!gradeOnly && <th className="px-4 py-2.5">Total</th>}
-          <th className="px-4 py-2.5">Attendance</th><th className="px-4 py-2.5">Tag</th><th className="px-4 py-2.5">Note</th><th className="px-4 py-2.5">State</th>
+        <thead><tr className="border-b border-outline-variant/70 bg-surface-container-low text-[11px] font-bold tracking-wide uppercase text-on-surface-variant">
+          <th className="px-4 py-3">Student</th>
+          {gradeOnly ? <th className="px-4 py-3">Grade</th> : numeric.map((c) => <th key={c.key} className="px-4 py-3">{c.label} (max {c.max})</th>)}
+          {!gradeOnly && <th className="px-4 py-3">Total</th>}
+          <th className="px-4 py-3">Attendance</th><th className="px-4 py-3">Tag</th><th className="px-4 py-3">Note</th><th className="px-4 py-3">State</th>
         </tr></thead>
         <tbody>
           {roster.map((r) => {
             const m = byStudent.get(r.studentId);
             const present = (m?.status ?? "Present") === "Present";
             const total = markTotal(m);
-            return <tr key={r.studentId} className="border-b border-outline-variant/40 align-top">
-              <td className="px-4 py-2"><div className="font-semibold">{r.name}</div><div className="text-xs text-outline">{[r.roll, r.grn && `GRN ${r.grn}`].filter(Boolean).join(" · ")}</div></td>
-              {gradeOnly ? <td className="px-4 py-2">
+            return <tr key={r.studentId} className="border-b border-outline-variant/50 align-top transition-colors last:border-0 hover:bg-surface-container-low/60">
+              <td className="px-4 py-2.5.5"><div className="font-semibold whitespace-nowrap">{r.name}</div><div className="text-xs whitespace-nowrap text-outline">{[r.roll, r.grn && `GRN ${r.grn}`].filter(Boolean).join(" · ")}</div></td>
+              {gradeOnly ? <td className="px-4 py-2.5">
                 <Select aria-label={`Grade for ${r.name}`} disabled={readOnly || !present} value={m?.gradeValue ?? ""} onChange={(e) => save(r.studentId, { gradeValue: e.target.value })}>
                   <option value="">Not entered</option>{components.gradeOptions.map((g) => <option key={g}>{g}</option>)}
                 </Select></td>
                 : numeric.map((c) => <td key={c.key} className="px-4 py-2">
                   <MarkCell label={`${c.label} marks for ${r.name}`} what={c.label} value={m?.[c.key] ?? null} max={c.max} disabled={readOnly || !present} onCommit={(v) => save(r.studentId, { [c.key]: v })} />
                 </td>)}
-              {!gradeOnly && <td className="px-4 py-2 whitespace-nowrap">{total === null ? <span className="text-outline">-- / {maxTotalOf(components)}</span> : <b>{total} / {maxTotalOf(components)}</b>}</td>}
-              <td className="px-4 py-2"><Select aria-label={`Exam attendance for ${r.name}`} disabled={readOnly} value={m?.status ?? "Present"} onChange={(e) => save(r.studentId, { status: e.target.value })}>
+              {!gradeOnly && <td className="px-4 py-2.5 whitespace-nowrap">{total === null ? <span className="text-outline">-- / {maxTotalOf(components)}</span> : <b>{total} / {maxTotalOf(components)}</b>}</td>}
+              <td className="px-4 py-2.5"><Select aria-label={`Exam attendance for ${r.name}`} disabled={readOnly} value={m?.status ?? "Present"} onChange={(e) => save(r.studentId, { status: e.target.value })}>
                 {MARK_STATUSES.map((s) => <option key={s}>{s}</option>)}</Select></td>
-              <td className="px-4 py-2"><Select aria-label={`Tag for ${r.name}`} disabled={readOnly} value={m?.tag ?? ""} onChange={(e) => save(r.studentId, { tag: e.target.value })}>
+              <td className="px-4 py-2.5"><Select aria-label={`Tag for ${r.name}`} disabled={readOnly} value={m?.tag ?? ""} onChange={(e) => save(r.studentId, { tag: e.target.value })}>
                 <option value="">No tag</option>{MARK_TAGS.map((t) => <option key={t}>{t}</option>)}</Select></td>
-              <td className="px-4 py-2"><TextCell label={`Note for ${r.name}`} value={m?.note ?? ""} disabled={readOnly} onCommit={(v) => save(r.studentId, { note: v })} /></td>
-              <td className="px-4 py-2">{stateBadge(r.studentId)}</td>
+              <td className="px-4 py-2.5"><TextCell label={`Note for ${r.name}`} value={m?.note ?? ""} disabled={readOnly} onCommit={(v) => save(r.studentId, { note: v })} /></td>
+              <td className="px-4 py-2.5">{stateBadge(r.studentId)}</td>
             </tr>;
           })}
           {!roster.length && <tr><td colSpan={8}><EmptyState title="No students on this sheet" /></td></tr>}
         </tbody>
       </table>
-    </Card>
+      </div>
+    </Panel>
   </div>;
 }

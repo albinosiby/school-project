@@ -89,13 +89,25 @@ class MockNotificationRepository implements INotificationRepository {
     _changes.add(null);
   }
 
-  @override
-  Future<void> markRead(String id) => _write(() => _read.add(id));
+  /// Reading a notice's notification counts as opening the circular (as the receipts function does).
+  Future<void> _openNotices(Iterable<AppNotification> items) async {
+    for (final n in items) {
+      if (n.noticeId != null && !n.read) await _notices.markOpened(n.noticeId!);
+    }
+  }
 
   @override
-  Future<void> markAllRead() => _write(() {
-    _read.addAll(_build().map((n) => n.id));
-  });
+  Future<void> markRead(String id) async {
+    await _openNotices(_build().where((n) => n.id == id));
+    await _write(() => _read.add(id));
+  }
+
+  @override
+  Future<void> markAllRead() async {
+    final all = _build();
+    await _openNotices(all);
+    await _write(() => _read.addAll(all.map((n) => n.id)));
+  }
 
   @override
   Future<void> delete(String id) => _write(() => _deleted.add(id));

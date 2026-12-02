@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:go_router/go_router.dart';
 import 'config/app_config.dart';
+import 'config/routes/routes.dart';
 import 'config/routes/routes_config.dart';
 import 'constants/app_constants.dart';
 import 'design_system/design_system.dart';
@@ -14,6 +15,7 @@ import 'di/injection.dart';
 import 'firebase_options.dart';
 import 'modules/auth/bloc/auth_bloc.dart';
 import 'modules/family/bloc/family_bloc.dart';
+import 'modules/notifications/models/notification_targets.dart';
 import 'utils/services/firebase/push_service.dart';
 
 Future<void> main() async {
@@ -53,7 +55,8 @@ final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 void _listenForPush(GoRouter router) {
   final push = getIt<ParentPushService>();
-  push.openedRoutes.listen(router.go);
+  // the push's route as a parent app screen (teacher-style paths translated), else the notification centre
+  push.openedRoutes.listen((r) => router.go(mapNotificationRoute(r) ?? RoutePaths.notifications));
   push.foregroundMessages.listen((m) {
     rootMessengerKey.currentState?.showSnackBar(SnackBar(
       behavior: SnackBarBehavior.floating,

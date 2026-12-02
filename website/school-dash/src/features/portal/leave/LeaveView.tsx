@@ -3,8 +3,9 @@
 // Own `staff_leaves` (+ the admin inbox mirror in `approvals`), the leave balance from `set_leave_policy`, own
 // `staff_attendance` days and `staff_regularizations`. Every write is the app's document shape (logic.ts).
 import { useMemo, useState } from "react";
-import { CalendarPlus, Wrench } from "lucide-react";
-import { Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Modal, ProgressBar, Select, Tabs, Textarea, useToast, type Column } from "@/components/ui";
+import { AlarmClock, CalendarCheck, CalendarDays, CalendarPlus, ClipboardList, Hourglass, History, Scale, Wrench } from "lucide-react";
+import { Callout, Panel, PortalHeader, PortalTabs, Ring, StatTile, Surface } from "@/components/portal/kit";
+import { Badge, Button, DataTable, EmptyState, Field, Input, Modal, ProgressBar, Select, Textarea, useToast, type Column } from "@/components/ui";
 import { t12, useLeavePolicy } from "@/features/people/checkins";
 import { mirrorRow } from "@/features/people/leaves";
 import { useCollection } from "@/lib/useCollection";
@@ -17,7 +18,10 @@ import {
 } from "./logic";
 import { deletePortalDoc, setPortalDoc } from "./writes";
 
-const TABS = [{ id: "requests", label: "Leave requests" }, { id: "balance", label: "Leave balance" }, { id: "checkins", label: "Check-ins" }, { id: "regularizations", label: "Regularizations" }];
+const TABS = [
+  { id: "requests", label: "Leave requests", icon: ClipboardList }, { id: "balance", label: "Leave balance", icon: Scale },
+  { id: "checkins", label: "Check-ins", icon: AlarmClock }, { id: "regularizations", label: "Regularizations", icon: Wrench },
+];
 const range = (l: Pick<PortalLeave, "from" | "to">) => (l.to && l.to !== l.from ? `${l.from} to ${l.to}` : l.from);
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : "—");
 
@@ -124,48 +128,75 @@ export function LeaveView() {
   ];
 
   if (!ready) return <p className="text-on-surface-variant">Loading…</p>;
-  if (!staffId) return <EmptyState title="No staff record" hint="Your login is not linked to a staff record. Contact your school administrator." />;
+  if (!staffId) return <Surface className="p-6"><EmptyState title="No staff record" hint="Your login is not linked to a staff record. Contact your school administrator." /></Surface>;
+
+  const pendingCount = live.filter((l) => l.status === "Pending").length;
+  const daysLeft = balance.reduce((n, b) => n + b.left, 0);
+  const daysTotal = balance.reduce((n, b) => n + b.total, 0);
+  const lateDays = days.rows.filter((d) => d.status === "Late").length;
+  const regsPending = regs.filter((r) => r.status === "Pending").length;
+  const tabs = TABS.map((t) => (t.id === "requests" ? { ...t, count: pendingCount } : t));
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h1 className="t-headline-lg">Leave &amp; check-in</h1><p className="text-sm text-on-surface-variant">Your leave requests, balance, daily check-ins and attendance corrections.</p></div>
-        {tab === "regularizations"
-          ? <Button onClick={openReg}><Wrench size={16} />Request correction</Button>
-          : <Button onClick={openApply}><CalendarPlus size={16} />Apply for leave</Button>}
-      </div>
-      <Tabs items={TABS.map((t) => (t.id === "requests" ? { ...t, count: live.filter((l) => l.status === "Pending").length } : t))} value={tab} onChange={setTab} variant="underline" />
+    <div className="space-y-6">
+      <PortalHeader title="Leave & check-in" icon={CalendarDays} tone="purple" eyebrow="My account" subtitle="Your leave requests, balance, daily check-ins and attendance corrections."
+        actions={tab === "regularizations"
+          ? <Button onClick={openReg} className="max-sm:w-full"><Wrench size={16} />Request correction</Button>
+          : <Button onClick={openApply} className="max-sm:w-full"><CalendarPlus size={16} />Apply for leave</Button>} />
 
-      {tab === "requests" && <Card className="p-0">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="Requests pending" value={pendingCount} icon={Hourglass} tone={pendingCount ? "warning" : "neutral"} />
+        <StatTile label="Leave days left" value={daysLeft} icon={CalendarCheck} tone="purple" sub={daysTotal ? `of ${daysTotal} this year` : undefined} />
+        <StatTile label="Late check-ins" value={lateDays} icon={AlarmClock} tone={lateDays ? "danger" : "success"} sub={`${days.rows.length} day${days.rows.length === 1 ? "" : "s"} recorded`} />
+        <StatTile label="Corrections pending" value={regsPending} icon={Wrench} tone={regsPending ? "brand" : "neutral"} />
+      </div>
+
+      <PortalTabs label="Leave sections" items={tabs} value={tab} onChange={setTab} />
+
+      {tab === "requests" && <Surface className="overflow-hidden">
         <DataTable rows={leaves} columns={leaveColumns} searchText={(l) => `${l.type} ${l.reason} ${l.status}`}
           empty={<EmptyState title="No leave requests yet" hint="Apply for leave and the office will see it in their approvals queue." action={<Button onClick={openApply}>Apply for leave</Button>} />} />
-      </Card>}
+      </Surface>}
 
       {tab === "balance" && (balance.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {balance.map((b) => (
-            <Card key={b.id} role="group" aria-label={b.name} className="p-5">
-              <CardHeader className="p-0 pb-2" title={b.name} subtitle={b.type} />
-              <p className="t-headline-md">{b.left} <span className="text-sm font-normal text-on-surface-variant">of {b.total} days left</span></p>
-              <ProgressBar value={b.total ? (b.used / b.total) * 100 : 0} tone={b.left === 0 ? "danger" : "brand"} className="mt-2" />
-              <p className="mt-1 text-xs text-on-surface-variant">{b.used} day{b.used === 1 ? "" : "s"} used (approved leave)</p>
-            </Card>
-          ))}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {balance.map((b) => {
+            const pct = b.total ? (b.left / b.total) * 100 : 0;
+            const tone = b.left === 0 ? "danger" : pct <= 25 ? "warning" : "purple";
+            return (
+              <Surface key={b.id} role="group" aria-label={b.name} className="flex items-center gap-4 p-5">
+                <Ring value={pct} size={76} stroke={7} tone={tone} label={`${b.left} of ${b.total} days left`}>
+                  <span className="text-lg font-extrabold leading-5 tabular-nums">{b.left}</span>
+                  <span className="text-[10px] text-on-surface-variant">left</span>
+                </Ring>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">{b.name}</p>
+                  <p className="truncate text-xs text-on-surface-variant">{b.type}</p>
+                  <p className="mt-2 text-sm font-semibold">{b.left} <span className="font-normal text-on-surface-variant">of {b.total} days left</span></p>
+                  <ProgressBar value={b.total ? (b.used / b.total) * 100 : 0} tone={b.left === 0 ? "danger" : "brand"} className="mt-1.5" />
+                  <p className="mt-1 text-xs text-on-surface-variant">{b.used} day{b.used === 1 ? "" : "s"} used (approved leave)</p>
+                </div>
+              </Surface>
+            );
+          })}
         </div>
-      ) : <EmptyState title="No leave policy yet" hint="The office has not set up leave types." />)}
+      ) : <Surface className="p-6"><EmptyState title="No leave policy yet" hint="The office has not set up leave types." /></Surface>)}
 
-      {tab === "checkins" && <div className="space-y-4">
+      {tab === "checkins" && <div className="grid items-start gap-5 lg:grid-cols-3">
         <CheckInCard />
-        <Card className="p-0">
+        <Panel title="Check-in history" icon={History} subtitle={`${days.rows.length} day${days.rows.length === 1 ? "" : "s"}`} className="overflow-hidden lg:col-span-2" bodyClassName="p-0">
           <DataTable rows={[...days.rows].sort((a, b) => b.date.localeCompare(a.date))} columns={dayColumns} searchText={(d) => `${d.date} ${d.status}`}
             empty={<EmptyState title="No check-ins yet" hint="Your daily check-ins from the app or this portal appear here." />} />
-        </Card>
+        </Panel>
       </div>}
 
-      {tab === "regularizations" && <Card className="p-0">
-        <DataTable rows={regs} columns={regColumns} searchText={(r) => `${r.date} ${r.type} ${r.reason} ${r.status}`}
-          empty={<EmptyState title="No correction requests" hint="Missed or wrong punch? Ask the office to regularize it." action={<Button onClick={openReg}>Request correction</Button>} />} />
-      </Card>}
+      {tab === "regularizations" && <div className="space-y-4">
+        <Callout tone="brand" icon={Wrench} title="Missed or wrong punch?">Send a correction and the office regularizes your attendance for that day.</Callout>
+        <Surface className="overflow-hidden">
+          <DataTable rows={regs} columns={regColumns} searchText={(r) => `${r.date} ${r.type} ${r.reason} ${r.status}`}
+            empty={<EmptyState title="No correction requests" hint="Missed or wrong punch? Ask the office to regularize it." action={<Button onClick={openReg}>Request correction</Button>} />} />
+        </Surface>
+      </div>}
 
       <Modal open={apply} onClose={() => setApply(false)} title="Apply for leave" subtitle="The office decides your request from their approvals queue."
         footer={<><Button variant="ghost" onClick={() => setApply(false)}>Cancel</Button><Button onClick={submit} disabled={busy}>Submit request</Button></>}>

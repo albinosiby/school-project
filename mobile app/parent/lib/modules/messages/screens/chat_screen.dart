@@ -9,6 +9,7 @@ import '../../../di/injection.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../bloc/chat_bloc.dart';
 import '../models/message_models.dart';
+import 'widgets/chat_bubble.dart';
 import 'widgets/contact_avatar.dart';
 import 'widgets/file_upload_sheet.dart';
 import 'widgets/voice_bubble.dart';
@@ -39,38 +40,41 @@ class ChatScreen extends StatelessWidget {
           AppDialogs.showSnackBar(context, message: s.error!, isError: true),
       child: _PresenceScope(
         child: Scaffold(
-        backgroundColor: C.surface,
-        appBar: _ChatHeader(fallbackName: teacher ?? 'Conversation'),
-        body: Column(
-          children: [
-            Expanded(
-              child: BlocBuilder<ChatBloc, ChatState>(
-                builder: (context, state) {
-                  if (state.status == LoadStatus.error) {
-                    return AppErrorWidget(
-                      message: state.error ?? 'Could not load messages.',
-                      onRetry: () =>
-                          context.read<ChatBloc>().add(OpenChat(threadId)),
+          backgroundColor: C.surface,
+          appBar: _ChatHeader(fallbackName: teacher ?? 'Conversation'),
+          body: Column(
+            children: [
+              Expanded(
+                child: BlocBuilder<ChatBloc, ChatState>(
+                  builder: (context, state) {
+                    if (state.status == LoadStatus.error) {
+                      return AppErrorWidget(
+                        message: state.error ?? 'Could not load messages.',
+                        onRetry: () =>
+                            context.read<ChatBloc>().add(OpenChat(threadId)),
+                      );
+                    }
+                    final thread = state.thread;
+                    if (thread == null) return const AppLoading(rows: 3);
+                    if (state.messages.isEmpty) {
+                      return Center(
+                        child: AppEmptyState(
+                          'Say hello',
+                          hint: 'Send your first message to ${thread.teacher}.',
+                          icon: Icons.waving_hand_outlined,
+                        ),
+                      );
+                    }
+                    return _MessageList(
+                      thread: thread,
+                      messages: state.messages,
                     );
-                  }
-                  final thread = state.thread;
-                  if (thread == null) return const AppLoading(rows: 3);
-                  if (state.messages.isEmpty) {
-                    return Center(
-                      child: AppEmptyState(
-                        'Say hello',
-                        hint: 'Send your first message to ${thread.teacher}.',
-                        icon: Icons.waving_hand_outlined,
-                      ),
-                    );
-                  }
-                  return _MessageList(thread: thread, messages: state.messages);
-                },
+                  },
+                ),
               ),
-            ),
-            const _Composer(),
-          ],
-        ),
+              const _Composer(),
+            ],
+          ),
         ),
       ),
     ),
@@ -85,7 +89,8 @@ class _PresenceScope extends StatefulWidget {
   State<_PresenceScope> createState() => _PresenceScopeState();
 }
 
-class _PresenceScopeState extends State<_PresenceScope> with WidgetsBindingObserver {
+class _PresenceScopeState extends State<_PresenceScope>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -111,7 +116,8 @@ class _PresenceScopeState extends State<_PresenceScope> with WidgetsBindingObser
 
   @override
   Widget build(BuildContext context) => PopScope(
-    onPopInvokedWithResult: (_, _) => context.read<ChatBloc>().add(const LeaveChat()),
+    onPopInvokedWithResult: (_, _) =>
+        context.read<ChatBloc>().add(const LeaveChat()),
     child: widget.child,
   );
 }
@@ -121,38 +127,7 @@ class _ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   final String fallbackName;
 
   @override
-  Size get preferredSize => Size.fromHeight(72.h);
-
-  Widget _round(
-    BuildContext context, {
-    required String label,
-    required VoidCallback onTap,
-    required Widget child,
-    Key? key,
-  }) => Tooltip(
-    message: label,
-    child: Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        key: key,
-        color: C.bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(R.lg),
-          side: const BorderSide(color: C.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(R.lg),
-          onTap: onTap,
-          child: SizedBox(
-            width: 44.r,
-            height: 44.r,
-            child: Center(child: child),
-          ),
-        ),
-      ),
-    ),
-  );
+  Size get preferredSize => Size.fromHeight(68.h);
 
   void _call(BuildContext context, String name) => AppDialogs.showSnackBar(
     context,
@@ -216,65 +191,87 @@ class _ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final t = context.select<ChatBloc, MessageThread?>((b) => b.state.thread);
     final name = t?.teacher ?? fallbackName;
+    final status = t == null
+        ? 'Messages'
+        : t.online
+        ? 'Active now'
+        : [t.role, if (t.subtitle.isNotEmpty) t.subtitle].join(' • ');
     return SafeArea(
       bottom: false,
       child: Container(
-        height: 72.h,
-        color: C.surface,
-        padding: EdgeInsets.symmetric(horizontal: 16.w),
+        height: 68.h,
+        padding: EdgeInsets.symmetric(horizontal: 6.w),
+        decoration: const BoxDecoration(
+          color: C.bg,
+          border: Border(bottom: BorderSide(color: C.border)),
+        ),
         child: Row(
           children: [
-            _round(
-              context,
-              label: 'Back',
-              onTap: () => context.canPop()
+            IconButton(
+              tooltip: 'Back',
+              onPressed: () => context.canPop()
                   ? context.pop()
                   : context.go(RoutePaths.messages),
-              child: Icon(Icons.arrow_back_rounded, color: C.ink, size: 22.r),
+              icon: Icon(Icons.arrow_back_rounded, color: C.ink, size: 24.r),
             ),
-            SizedBox(width: 12.w),
             Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'MESSAGES',
-                    style: T.capsMuted.copyWith(fontSize: 11.sp),
-                  ),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.h3,
-                  ),
-                ],
-              ),
-            ),
-            _round(
-              context,
-              key: const Key('chat-call'),
-              label: 'Call $name',
-              onTap: () => _call(context, name),
-              child: Icon(Icons.call_outlined, color: C.ink, size: 20.r),
-            ),
-            SizedBox(width: 10.w),
-            if (t != null)
-              Semantics(
-                button: true,
-                label: 'About ${t.teacher}',
-                child: InkResponse(
+              child: Semantics(
+                button: t != null,
+                label: t == null ? name : 'About ${t.teacher}',
+                excludeSemantics: true,
+                child: InkWell(
                   key: const Key('chat-contact'),
-                  onTap: () => _info(context, t),
-                  radius: 26.r,
-                  child: ContactAvatar(
-                    name: t.teacher,
-                    kind: t.kind,
-                    size: 44,
-                    online: t.online,
+                  borderRadius: BorderRadius.circular(R.md),
+                  onTap: t == null ? null : () => _info(context, t),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6.h),
+                    child: Row(
+                      children: [
+                        if (t != null) ...[
+                          ContactAvatar(
+                            name: t.teacher,
+                            kind: t.kind,
+                            size: 40,
+                            online: t.online,
+                          ),
+                          SizedBox(width: 10.w),
+                        ],
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: T.h3,
+                              ),
+                              Text(
+                                status,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: T.small.copyWith(
+                                  color: t?.online == true
+                                      ? C.successDark
+                                      : C.slate,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            ),
+            IconButton(
+              key: const Key('chat-call'),
+              tooltip: 'Call $name',
+              onPressed: () => _call(context, name),
+              icon: Icon(Icons.call_outlined, color: C.ink, size: 24.r),
+            ),
           ],
         ),
       ),
@@ -288,63 +285,66 @@ class _MessageList extends StatelessWidget {
   final MessageThread thread;
   final List<ChatMessage> messages;
 
-  static String dayLabel(DateTime d) {
-    final day = fmtDay(d);
-    final full = DateFormat('d MMMM yyyy').format(d);
-    return day == 'Today' || day == 'Yesterday'
-        ? '$day, $full'
-        : DateFormat('EEE, d MMMM yyyy').format(d);
-  }
-
   @override
   Widget build(BuildContext context) {
     final items = <Widget>[];
     for (var i = 0; i < messages.length; i++) {
       final m = messages[i];
       final prev = i == 0 ? null : messages[i - 1];
+      final next = i + 1 < messages.length ? messages[i + 1] : null;
       final newDay = prev == null || !sameDay(prev.at, m.at);
-      if (newDay) items.add(_DayPill(dayLabel(m.at)));
-      final firstOfGroup = newDay || prev.fromParent != m.fromParent;
+      if (newDay) items.add(ChatDayChip(m.at));
       if (m.meeting != null) {
-        items.add(_MeetingCard(key: ValueKey('msg-${m.id}'), card: m.meeting!, time: fmtClock(m.at)));
+        items.add(
+          _MeetingCard(
+            key: ValueKey('msg-${m.id}'),
+            card: m.meeting!,
+            time: fmtClock(m.at),
+          ),
+        );
         continue;
       }
+      final first =
+          newDay || prev.fromParent != m.fromParent || prev.meeting != null;
+      final last =
+          next == null ||
+          next.fromParent != m.fromParent ||
+          !sameDay(next.at, m.at) ||
+          next.meeting != null;
       final media = m.media;
       items.add(
-        AppChatBubble(
+        ChatBubble(
           key: ValueKey('msg-${m.id}'),
           text: m.text,
           time: fmtClock(m.at),
           mine: m.fromParent,
           read: m.read,
-          sender: !m.fromParent && firstOfGroup
-              ? (i == 0 || newDay) && thread.kind.isPerson
-                    ? '${thread.teacher} • Faculty'
-                    : thread.teacher
-              : null,
-          avatar: !m.fromParent && firstOfGroup
-              ? ContactAvatar(
-                  name: thread.teacher,
-                  kind: thread.kind,
-                  size: 32,
-                  online: thread.online,
-                )
-              : null,
+          first: first,
+          last: last,
+          media: media != null && media.isImage,
           attachments: [
             if (media != null && media.isImage) _ImageAttachment(media),
-            if (media != null && media.isAudio) VoiceBubble(url: media.url, duration: media.duration, mine: m.fromParent),
+            if (media != null && media.isAudio)
+              VoiceBubble(
+                url: media.url,
+                duration: media.duration,
+                mine: m.fromParent,
+              ),
             if (media != null && !media.isImage && !media.isAudio)
-              AppFileChip(
+              _FileAttachment(
                 name: media.name,
                 size: media.sizeLabel,
-                tone: Tone.brand,
-                onTap: () => launchUrl(Uri.parse(media.url), mode: LaunchMode.externalApplication),
+                mine: m.fromParent,
+                onTap: () => launchUrl(
+                  Uri.parse(media.url),
+                  mode: LaunchMode.externalApplication,
+                ),
               ),
             for (final a in m.attachments)
-              AppFileChip(
+              _FileAttachment(
                 name: a.name,
                 size: a.sizeLabel,
-                tone: Tone.brand,
+                mine: m.fromParent,
                 onTap: () => AppDialogs.showSnackBar(
                   context,
                   message: 'Opening ${a.name} (demo preview)',
@@ -375,10 +375,30 @@ class _ImageAttachment extends StatelessWidget {
       context: context,
       builder: (_) => Dialog.fullscreen(
         backgroundColor: Colors.black,
-        child: Stack(children: [
-          Center(child: InteractiveViewer(maxScale: 5, child: Image.network(media.url, fit: BoxFit.contain))),
-          Positioned(top: 8, right: 8, child: SafeArea(child: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28)))),
-        ]),
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                maxScale: 5,
+                child: Image.network(media.url, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: SafeArea(
+                child: IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
     child: ClipRRect(
@@ -388,8 +408,25 @@ class _ImageAttachment extends StatelessWidget {
         child: Image.network(
           media.url,
           fit: BoxFit.cover,
-          loadingBuilder: (_, child, p) => p == null ? child : SizedBox(width: 180.w, height: 140.h, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
-          errorBuilder: (_, _, _) => Container(width: 180.w, height: 120.h, color: C.surface, child: Icon(Icons.broken_image_outlined, color: C.muted, size: 32.r)),
+          loadingBuilder: (_, child, p) => p == null
+              ? child
+              : SizedBox(
+                  width: 180.w,
+                  height: 140.h,
+                  child: const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+          errorBuilder: (_, _, _) => Container(
+            width: 180.w,
+            height: 120.h,
+            color: C.surface,
+            child: Icon(
+              Icons.broken_image_outlined,
+              color: C.muted,
+              size: 32.r,
+            ),
+          ),
         ),
       ),
     ),
@@ -405,78 +442,187 @@ class _MeetingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cancelled = card.cancelled;
     final start = card.startsAt;
-    final over = !cancelled && start != null && start.add(const Duration(hours: 1)).isBefore(DateTime.now());
-    final tone = cancelled ? Tone.danger : over ? Tone.neutral : Tone.brand;
+    final over =
+        !cancelled &&
+        start != null &&
+        start.add(const Duration(hours: 1)).isBefore(DateTime.now());
+    final tone = cancelled
+        ? Tone.danger
+        : over
+        ? Tone.neutral
+        : Tone.brand;
     final c = toneColors(tone);
-    final day = start == null ? card.date : DateFormat('EEE, d MMM yyyy').format(start);
-    final clock = start == null ? card.time : DateFormat('h:mm a').format(start);
+    final day = start == null
+        ? card.date
+        : DateFormat('EEE, d MMM yyyy').format(start);
+    final clock = start == null
+        ? card.time
+        : DateFormat('h:mm a').format(start);
     return Center(
       child: Container(
         width: 300.w,
         margin: EdgeInsets.only(bottom: 12.h),
-        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(R.xl), border: Border.all(color: cancelled ? C.dangerSoft : C.panelBorder)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-            decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(R.xl))),
-            child: Row(children: [
-              Icon(cancelled ? Icons.event_busy_rounded : Icons.video_call_rounded, color: c.fg, size: 20.r),
-              SizedBox(width: 8.w),
-              Expanded(child: Text(cancelled ? 'Meeting cancelled' : over ? 'Past meeting' : 'Meeting with your teacher', style: T.smallStrong.copyWith(color: c.fg))),
-              Text(time, style: T.small.copyWith(fontSize: 10.5.sp)),
-            ]),
-          ),
-          Padding(
-            padding: EdgeInsets.all(14.r),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(day, style: T.h3.copyWith(decoration: cancelled ? TextDecoration.lineThrough : null)),
-              Text(clock, style: T.bodyStrong.copyWith(color: cancelled ? C.slate : C.primary, decoration: cancelled ? TextDecoration.lineThrough : null)),
-              if (card.note.isNotEmpty) ...[SizedBox(height: 6.h), Text(card.note, style: T.small, maxLines: 3, overflow: TextOverflow.ellipsis)],
-              if (!cancelled) ...[
-                SizedBox(height: 12.h),
-                AppButton(over ? 'Open meeting link' : 'Join on Google Meet', icon: Icons.videocam_rounded, kind: over ? BtnKind.outline : BtnKind.primary,
-                    onPressed: () => launchUrl(Uri.parse(card.link), mode: LaunchMode.externalApplication)),
-                SizedBox(height: 6.h),
-                Text('You will be reminded on the day, 1 hour before and 10 minutes before.', style: T.small.copyWith(fontSize: 11.sp), textAlign: TextAlign.center),
-              ],
-            ]),
-          ),
-        ]),
+        decoration: BoxDecoration(
+          color: C.bg,
+          borderRadius: BorderRadius.circular(R.xl),
+          border: Border.all(color: cancelled ? C.dangerSoft : C.panelBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+              decoration: BoxDecoration(
+                color: c.bg,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(R.xl)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    cancelled
+                        ? Icons.event_busy_rounded
+                        : Icons.video_call_rounded,
+                    color: c.fg,
+                    size: 20.r,
+                  ),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      cancelled
+                          ? 'Meeting cancelled'
+                          : over
+                          ? 'Past meeting'
+                          : 'Meeting with your teacher',
+                      style: T.smallStrong.copyWith(color: c.fg),
+                    ),
+                  ),
+                  Text(time, style: T.small.copyWith(fontSize: 10.5.sp)),
+                ],
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.all(14.r),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    day,
+                    style: T.h3.copyWith(
+                      decoration: cancelled ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  Text(
+                    clock,
+                    style: T.bodyStrong.copyWith(
+                      color: cancelled ? C.slate : C.primary,
+                      decoration: cancelled ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  if (card.note.isNotEmpty) ...[
+                    SizedBox(height: 6.h),
+                    Text(
+                      card.note,
+                      style: T.small,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  if (!cancelled) ...[
+                    SizedBox(height: 12.h),
+                    AppButton(
+                      over ? 'Open meeting link' : 'Join on Google Meet',
+                      icon: Icons.videocam_rounded,
+                      kind: over ? BtnKind.outline : BtnKind.primary,
+                      onPressed: () => launchUrl(
+                        Uri.parse(card.link),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                    SizedBox(height: 6.h),
+                    Text(
+                      'You will be reminded on the day, 1 hour before and 10 minutes before.',
+                      style: T.small.copyWith(fontSize: 11.sp),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _DayPill extends StatelessWidget {
-  const _DayPill(this.label);
-  final String label;
+/// A document inside a bubble: file-type tile, name, size and "Tap to open".
+class _FileAttachment extends StatelessWidget {
+  const _FileAttachment({
+    required this.name,
+    required this.size,
+    required this.mine,
+    required this.onTap,
+  });
+  final String name, size;
+  final bool mine;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      margin: EdgeInsets.symmetric(vertical: 12.h),
-      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
-      decoration: BoxDecoration(
-        color: C.surfaceLow,
-        borderRadius: BorderRadius.circular(R.pill),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.calendar_today_outlined,
-            size: 13.r,
-            color: C.onSurfaceVariant,
-          ),
-          SizedBox(width: 6.w),
-          Text(
-            label,
-            style: T.small.copyWith(
-              color: C.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Open $name',
+    excludeSemantics: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(R.md),
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.all(8.r),
+        decoration: BoxDecoration(
+          color: mine ? Colors.white.withValues(alpha: .16) : C.surface,
+          borderRadius: BorderRadius.circular(R.md),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36.r,
+              height: 36.r,
+              decoration: BoxDecoration(
+                color: mine ? Colors.white.withValues(alpha: .2) : C.dangerSoft,
+                borderRadius: BorderRadius.circular(R.sm),
+              ),
+              child: Icon(
+                AppFileChip.iconFor(name),
+                size: 20.r,
+                color: mine ? Colors.white : C.danger,
+              ),
             ),
-          ),
-        ],
+            SizedBox(width: 10.w),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.smallStrong.copyWith(
+                      color: mine ? Colors.white : C.ink,
+                    ),
+                  ),
+                  Text(
+                    [if (size.isNotEmpty) size, 'Tap to open'].join(' • '),
+                    style: T.small.copyWith(
+                      color: mine ? Colors.white70 : C.slate,
+                      fontSize: 11.sp,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -538,109 +684,132 @@ class _ComposerState extends State<_Composer> {
       'Will ensure it is done',
       'Noted, thanks!',
     ];
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(S.page, 4.h, S.page, 10.h),
+    return Container(
+      decoration: const BoxDecoration(
+        color: C.bg,
+        border: Border(top: BorderSide(color: C.border)),
+      ),
+      padding: EdgeInsets.fromLTRB(10.w, 6.h, 10.w, 6.h),
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              height: 40.h,
+              height: 32.h,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: replies.length,
                 separatorBuilder: (_, _) => SizedBox(width: 8.w),
-                itemBuilder: (_, i) => ActionChip(
+                itemBuilder: (_, i) => InkWell(
                   key: ValueKey('quick-reply-$i'),
-                  label: Text(
-                    replies[i],
-                    style: T.smallStrong.copyWith(color: C.onSurface),
-                  ),
-                  backgroundColor: C.bg,
-                  side: const BorderSide(color: C.outline),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(R.pill),
-                  ),
-                  onPressed: thread == null
+                  borderRadius: BorderRadius.circular(R.pill),
+                  onTap: thread == null
                       ? null
                       : () => context.read<ChatBloc>().add(
                           SendChatMessage(replies[i]),
                         ),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 12.w),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: C.primarySoft,
+                      borderRadius: BorderRadius.circular(R.pill),
+                      border: Border.all(color: C.panelBorder),
+                    ),
+                    child: Text(
+                      replies[i],
+                      style: T.smallStrong.copyWith(color: C.primary),
+                    ),
+                  ),
                 ),
               ),
             ),
-            SizedBox(height: 8.h),
-            Container(
-              padding: EdgeInsets.fromLTRB(4.w, 4.h, 6.w, 4.h),
-              decoration: BoxDecoration(
-                color: C.bg,
-                borderRadius: BorderRadius.circular(R.xxl),
-                border: Border.all(color: C.outline),
-                boxShadow: const [
-                  BoxShadow(
-                    color: C.cardShadow,
-                    blurRadius: 12,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    key: const Key('chat-attach'),
-                    tooltip: 'Attach a file',
-                    onPressed: thread == null ? null : _attach,
-                    icon: Icon(
-                      Icons.attach_file_rounded,
-                      size: 22.r,
-                      color: C.slate,
+            SizedBox(height: 6.h),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: 44.r),
+                    padding: EdgeInsets.symmetric(horizontal: 2.w),
+                    decoration: BoxDecoration(
+                      color: C.surface,
+                      borderRadius: BorderRadius.circular(22.r),
+                      border: Border.all(color: C.border),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          key: const Key('chat-attach'),
+                          tooltip: 'Attach a file',
+                          onPressed: thread == null ? null : _attach,
+                          icon: Icon(
+                            Icons.attach_file_rounded,
+                            size: 21.r,
+                            color: C.slate,
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            key: const Key('chat-input'),
+                            controller: _text,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.send,
+                            textCapitalization: TextCapitalization.sentences,
+                            onSubmitted: (_) => _send(),
+                            style: T.body.copyWith(
+                              color: C.ink,
+                              fontSize: 15.sp,
+                              height: 1.3,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Message',
+                              hintStyle: T.body.copyWith(
+                                color: C.muted,
+                                fontSize: 15.sp,
+                              ),
+                              filled: false,
+                              isDense: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                vertical: 12.h,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('chat-voice'),
+                          tooltip: 'Record a voice note',
+                          onPressed: thread == null ? null : _voice,
+                          icon: Icon(
+                            Icons.mic_none_rounded,
+                            size: 21.r,
+                            color: C.slate,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('chat-input'),
-                      controller: _text,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      style: T.bodyStrong.copyWith(fontWeight: FontWeight.w500),
-                      decoration: InputDecoration(
-                        hintText: 'Type a message...',
-                        filled: false,
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 10.h),
-                      ),
-                    ),
+                ),
+                SizedBox(width: 8.w),
+                IconButton.filled(
+                  key: const Key('chat-send'),
+                  tooltip: 'Send',
+                  onPressed: sending || thread == null ? null : () => _send(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: C.primary,
+                    foregroundColor: Colors.white,
+                    fixedSize: Size(44.r, 44.r),
+                    minimumSize: Size(44.r, 44.r),
                   ),
-                  IconButton(
-                    key: const Key('chat-voice'),
-                    tooltip: 'Record a voice note',
-                    onPressed: thread == null ? null : _voice,
-                    icon: Icon(
-                      Icons.mic_none_rounded,
-                      size: 22.r,
-                      color: C.slate,
-                    ),
-                  ),
-                  SizedBox(width: 2.w),
-                  IconButton.filled(
-                    key: const Key('chat-send'),
-                    tooltip: 'Send',
-                    onPressed: sending || thread == null ? null : () => _send(),
-                    style: IconButton.styleFrom(
-                      backgroundColor: C.primary,
-                      foregroundColor: Colors.white,
-                      minimumSize: Size(46.r, 46.r),
-                    ),
-                    icon: Icon(Icons.send_rounded, size: 20.r),
-                  ),
-                ],
-              ),
+                  icon: Icon(Icons.send_rounded, size: 19.r),
+                ),
+              ],
             ),
           ],
         ),

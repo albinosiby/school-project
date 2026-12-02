@@ -42,7 +42,7 @@ describe("NoticesView", () => {
     expect(titles[2]).toContain("Exam duty roster");
     expect(screen.queryByText("PTM slots")).not.toBeInTheDocument();
     expect(screen.queryByText("Draft circular")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Unread/ })).toHaveTextContent("(2)");
+    expect(screen.getByRole("tab", { name: /Unread/ })).toHaveTextContent(/^Unread2$/);
   });
 
   it("opening a notice marks it read in att_circulars and Acknowledge records ack + ackAt", async () => {

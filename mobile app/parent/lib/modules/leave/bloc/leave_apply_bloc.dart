@@ -18,7 +18,7 @@ class LeaveApplyEvent extends Equatable {
   final String childId, reason;
   final DateTime from, to;
   final LeaveType type;
-  final String? attachment;
+  final LeaveSlipFile? attachment;
 
   /// Remaining allowance of the type's pool; null skips the balance check.
   final int? daysLeft;
@@ -38,7 +38,7 @@ class LeaveApplyEvent extends Equatable {
 enum ApplyStatus { idle, submitting, success, failure }
 
 /// Which form field an error belongs to (shown inline under it).
-enum LeaveField { reason, dates, balance, submit }
+enum LeaveField { reason, dates, balance, attachment, submit }
 
 class LeaveApplyState extends Equatable {
   const LeaveApplyState({
@@ -88,6 +88,9 @@ class LeaveApplyBloc extends Bloc<LeaveApplyEvent, LeaveApplyState> {
             'Only $left ${event.type.pool.label} leave day${left == 1 ? '' : 's'} left this year.',
           ),
         );
+      final fileProblem = event.attachment?.problem;
+      if (fileProblem != null)
+        return emit(fail(LeaveField.attachment, fileProblem));
       emit(const LeaveApplyState(status: ApplyStatus.submitting));
       try {
         await _repo.apply(

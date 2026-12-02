@@ -1,26 +1,18 @@
 import '../../family/models/family_models.dart';
-import '../models/auth_models.dart';
 
-/// Sign-in is two steps: identify the guardian (mobile number or email + password), then verify the passcode.
+/// Sign-in to one chosen school: email + password, or Google with the email the school registered.
+/// Every sign-in checks that the login is a parent login of [schoolId]; otherwise it signs out again and throws
+/// [AppException] with the reason.
 abstract class IAuthRepository {
-  /// Sends a passcode to a registered mobile number (10 digits). Throws [AppException] if it is not linked.
-  Future<OtpChallenge> requestOtpForMobile(String mobile);
+  /// Email and password. Throws [AppException] with a readable message on bad credentials, no network, too many
+  /// attempts, a disabled login, or a login of another school.
+  Future<Guardian> signInWithEmail({required String schoolId, required String email, required String password});
 
-  /// Checks email + password, then sends a passcode to the guardian's registered mobile.
-  /// Throws [AppException] on bad credentials.
-  Future<OtpChallenge> requestOtpWithPassword(
-    String email,
-    String password,
-  );
+  /// Google account picker, then the same checks as [signInWithEmail]. Returns null when the picker was cancelled.
+  Future<Guardian?> signInWithGoogle({required String schoolId});
 
-  /// Sends a new passcode for the same sign-in over [channel].
-  Future<OtpChallenge> resendOtp(OtpChallenge challenge, OtpChannel channel);
-
-  /// Verifies the passcode and starts the session. Throws [AppException] on a wrong or expired code.
-  Future<Guardian> verifyOtp(OtpChallenge challenge, String code);
-
-  /// Google / Apple sign-in (simulated: signs in the demo guardian).
-  Future<Guardian> signInWithProvider(SocialProvider provider);
+  /// Sends a password reset email to [email]. Throws [AppException] for an invalid email or when it cannot be sent.
+  Future<void> sendPasswordReset(String email);
 
   /// The guardian of the saved session, or null when signed out.
   Future<Guardian?> currentGuardian();

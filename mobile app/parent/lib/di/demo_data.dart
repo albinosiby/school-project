@@ -103,11 +103,32 @@ class DemoData {
     return TimetableWeek(periods);
   }
 
+  /// Per-period marks matching the day's mark: late = first period late, half day = absent after the third period.
+  static AttendanceRecord _withPeriods(AttendanceRecord r, int count) {
+    if (r.status == AttendanceStatus.holiday || count == 0) return r;
+    AttendanceStatus mark(int n) => switch (r.status) {
+      AttendanceStatus.late =>
+        n == 1 ? AttendanceStatus.late : AttendanceStatus.present,
+      AttendanceStatus.halfDay =>
+        n <= 3 ? AttendanceStatus.present : AttendanceStatus.absent,
+      final s => s,
+    };
+    return AttendanceRecord(
+      date: r.date,
+      status: r.status,
+      note: r.note,
+      periods: {for (var n = 1; n <= count; n++) n: mark(n)},
+    );
+  }
+
   // ---- Attendance (a term, ending yesterday; today for Aarav only) -----------------------------
   static AttendanceData attendance(String childId, {DateTime? now}) {
     final t = dateOnly(now ?? DateTime.now());
     final seed = _isAarav(childId) ? 7 : 11;
     final records = <AttendanceRecord>[];
+    final week = timetable(childId);
+    int periodsOn(DateTime d) =>
+        week.forDay(d.weekday).where((p) => !p.isBreak).length;
     for (var back = 120; back >= 1; back--) {
       final d = t.subtract(Duration(days: back));
       if (d.weekday > DateTime.friday) continue;
@@ -146,11 +167,20 @@ class DemoData {
       } else {
         r = AttendanceRecord(date: d, status: AttendanceStatus.present);
       }
-      records.add(r);
+      records.add(_withPeriods(r, periodsOn(d)));
     }
-    // Today: Aarav is already marked present; Ananya is "not marked yet".
+    // Today: Aarav is marked present for the first two periods (the rest not yet); Ananya is "not marked yet".
     if (_isAarav(childId) && t.weekday <= DateTime.friday) {
-      records.add(AttendanceRecord(date: t, status: AttendanceStatus.present));
+      records.add(
+        AttendanceRecord(
+          date: t,
+          status: AttendanceStatus.present,
+          periods: {
+            for (var n = 1; n <= 2 && n <= periodsOn(t); n++)
+              n: AttendanceStatus.present,
+          },
+        ),
+      );
     }
     return AttendanceData(records);
   }
@@ -455,7 +485,9 @@ class DemoData {
     // Monday + Tuesday about two and a half weeks ago: always 2 working days of casual leave, whatever today is
     // (a fixed "18 days ago" fell on a weekend on some dates, leaving the casual pool untouched)
     final back = plusDays(-18, from: t);
-    final monday = back.subtract(Duration(days: back.weekday - DateTime.monday));
+    final monday = back.subtract(
+      Duration(days: back.weekday - DateTime.monday),
+    );
     return [
       LeaveRequest(
         id: 'lv_${childId}_2',

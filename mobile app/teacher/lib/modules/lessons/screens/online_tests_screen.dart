@@ -154,6 +154,12 @@ class _TestCard extends StatelessWidget {
                 Expanded(child: SoftActionButton(Icons.play_arrow_rounded, 'Start Now', () => bloc.add(OnlineTestStarted(t.id)))),
               ]),
             ),
+          if (status == 'live' || status == 'completed')
+            Padding(
+              padding: EdgeInsets.only(top: 8.h),
+              child: SoftActionButton(Icons.fact_check_outlined, status == 'live' ? 'View Submissions' : 'View Results & Mark',
+                  () => context.push(RoutePaths.testResults(t.id))),
+            ),
           if (status == 'live')
             Padding(
               padding: EdgeInsets.only(top: 8.h),

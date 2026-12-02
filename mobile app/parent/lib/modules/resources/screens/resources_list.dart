@@ -108,15 +108,15 @@ class _ResourceCard extends StatelessWidget {
       padding: EdgeInsets.only(bottom: 10.h),
       child: Material(
         color: C.bg,
-        borderRadius: BorderRadius.circular(R.lg),
+        borderRadius: BorderRadius.circular(R.xl),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: Key('resource-${r.id}'),
           onTap: () => openResource(context, r),
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(R.lg),
-              border: Border.all(color: C.outline.withValues(alpha: .6)),
+              borderRadius: BorderRadius.circular(R.xl),
+              border: Border.all(color: C.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

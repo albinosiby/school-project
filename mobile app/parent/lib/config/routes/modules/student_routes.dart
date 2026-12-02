@@ -7,14 +7,8 @@ import '../routes.dart';
 
 /// Pushed routes of the student profile, certificates, PTM and teachers modules.
 final List<RouteBase> studentRoutes = [
-  GoRoute(
-    path: RoutePaths.studentProfile,
-    builder: (_, _) => const StudentProfileScreen(),
-  ),
-  GoRoute(
-    path: RoutePaths.certificates,
-    builder: (_, _) => const CertificatesScreen(),
-  ),
+  GoRoute(path: RoutePaths.studentProfile, builder: (_, _) => const StudentProfileScreen()),
+  GoRoute(path: RoutePaths.certificates, builder: (_, _) => const CertificatesScreen()),
   GoRoute(
     path: RoutePaths.ptm,
     builder: (_, s) => PtmScreen(teacherId: s.uri.queryParameters['teacher']),

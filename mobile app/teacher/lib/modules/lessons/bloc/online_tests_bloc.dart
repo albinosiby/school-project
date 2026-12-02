@@ -7,12 +7,13 @@ import 'lessons_notice.dart';
 import 'online_tests_events.dart';
 import 'online_tests_states.dart';
 
-/// Online tests list and editor. Reloads when `ts_tests` changes.
+/// Online tests list, editor and results. Reloads when `ts_tests` or `ts_test_results` change.
 class OnlineTestsBloc extends Bloc<OnlineTestsEvent, OnlineTestsState> {
   OnlineTestsBloc(this._repo) : super(const OnlineTestsState()) {
     on<OnlineTestsLoadRequested>(_onLoad);
     on<OnlineTestAction>(_onAction);
     on<OnlineTestSaved>(_onSave);
+    on<OnlineTestAnswerMarked>(_onMark);
     _sub = _repo.watch().listen((_) => add(const OnlineTestsLoadRequested()));
   }
 
@@ -25,7 +26,12 @@ class OnlineTestsBloc extends Bloc<OnlineTestsEvent, OnlineTestsState> {
   Future<void> _onLoad(OnlineTestsLoadRequested e, Emitter<OnlineTestsState> emit) async {
     if (state.status == OnlineTestsStatus.initial) emit(state.copyWith(status: OnlineTestsStatus.loading));
     try {
-      emit(state.copyWith(status: OnlineTestsStatus.loaded, tests: await _repo.getAll()));
+      final tests = await _repo.getAll();
+      final results = {
+        for (final t in tests)
+          if (t.status == 'live' || t.status == 'completed') t.id: await _repo.results(t.id),
+      };
+      emit(state.copyWith(status: OnlineTestsStatus.loaded, tests: tests, results: results));
     } on AppException catch (err) {
       emit(state.copyWith(status: OnlineTestsStatus.failure, error: err.message));
     }
@@ -37,14 +43,15 @@ class OnlineTestsBloc extends Bloc<OnlineTestsEvent, OnlineTestsState> {
     final String msg;
     switch (e) {
       case OnlineTestStarted():
-        await _repo.update(t.copyWith(status: 'live'));
+        await _repo.update(t.copyWith(status: 'live', startedAt: DateTime.now().toUtc().toIso8601String()));
         msg = 'Test is now live';
       case OnlineTestEnded():
-        await _repo.update(t.copyWith(status: 'completed', results: TestResults(submitted: t.students - 2, avg: 68, high: 46, low: 15)));
+        // the summary of the real answer sheets (the server keeps it current while short answers are marked)
+        await _repo.update(t.copyWith(status: 'completed', results: resultsSummary(await _repo.results(t.id))));
         msg = 'Test ended. Results summary ready';
       case OnlineTestReused():
         final count = (await _repo.getAll()).length;
-        await _repo.create(t.copyWith(id: '', status: 'draft', title: '${t.title} (Copy)', clearResults: true, code: 'TEST-${t.cls.replaceAll('-', '')}-${count + 1}'));
+        await _repo.create(t.copyWith(id: '', status: 'draft', title: '${t.title} (Copy)', clearResults: true, startedAt: '', code: 'TEST-${t.cls.replaceAll('-', '')}-${count + 1}'));
         msg = 'Copied as a draft';
       case OnlineTestShared():
         await _repo.share(t.id);
@@ -70,6 +77,13 @@ class OnlineTestsBloc extends Bloc<OnlineTestsEvent, OnlineTestsState> {
     }
     if (t.notify && e.publish) await _repo.notify('Test "${t.title}" scheduled for Class ${t.cls}');
     emit(state.copyWith(notice: _notice(e.publish ? (isNew ? 'Test published' : 'Changes saved') : 'Draft saved', NoticeAction.pop)));
+  }
+
+  Future<void> _onMark(OnlineTestAnswerMarked e, Emitter<OnlineTestsState> emit) async {
+    final t = state.byId(e.result.testId) ?? await _repo.get(e.result.testId);
+    if (t == null) return;
+    await _repo.markAnswer(t, e.result, e.questionId, e.marks);
+    emit(state.copyWith(notice: _notice('Marks saved')));
   }
 
   @override

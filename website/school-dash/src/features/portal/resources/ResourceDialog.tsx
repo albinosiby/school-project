@@ -3,7 +3,8 @@
 // Files go to Storage first (with progress), then the `cl_resources` doc is written with the download URL.
 import { useRef, useState } from "react";
 import { FileUp, HardDrive, Link2, Lock, Play, Users, X } from "lucide-react";
-import { Button, Field, Input, Modal, ProgressBar, Select, Tabs, Textarea, useToast } from "@/components/ui";
+import { Button, Field, Input, Modal, ProgressBar, Select, Textarea, useToast } from "@/components/ui";
+import { IconTile, PortalTabs } from "@/components/portal/kit";
 import { classIdLabel } from "../teaching";
 import {
   FILE_ACCEPT, editPatch, emptyForm, fileError, formOf, isDriveLink, newResource, newResourceId, sizeLabel, titleFromFile, validateResource, youtubeId,
@@ -12,7 +13,7 @@ import {
 import { uploadResourceFile } from "./upload";
 
 type Errors = Partial<Record<keyof ResourceForm | "file", string>>;
-const KINDS: { id: ResourceKind; label: string }[] = [{ id: "file", label: "File" }, { id: "youtube", label: "YouTube" }, { id: "link", label: "Link" }];
+const KINDS: { id: ResourceKind; label: string; icon: typeof FileUp }[] = [{ id: "file", label: "File", icon: FileUp }, { id: "youtube", label: "YouTube", icon: Play }, { id: "link", label: "Link", icon: Link2 }];
 
 export function ResourceDialog({ editing, defaultClassId, classIds, subjectsFor, staffId, teacherName, create, update, onClose }: {
   editing: Resource | null; defaultClassId: string; classIds: string[]; subjectsFor: (classId: string) => string[]; staffId: string; teacherName: string;
@@ -73,7 +74,7 @@ export function ResourceDialog({ editing, defaultClassId, classIds, subjectsFor,
   return <Modal open onClose={busy ? () => {} : onClose} title={editing ? "Edit resource" : "Add a resource"} subtitle={form.classId ? `Class ${classLabel}` : undefined} width="max-w-xl"
     footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={save} disabled={busy}>{saveLabel}</Button></>}>
     <div className="space-y-4">
-      {!editing && <Tabs value={form.kind} onChange={(id) => { set("kind", id as ResourceKind); setErrors({}); }} items={KINDS} />}
+      {!editing && <PortalTabs label="Type" className="!w-full [&>button]:flex-1" value={form.kind} onChange={(id) => { set("kind", id); setErrors({}); }} items={KINDS} />}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Class" required error={errors.classId} hint={editing ? "The class cannot be changed" : undefined}>
@@ -92,23 +93,23 @@ export function ResourceDialog({ editing, defaultClassId, classIds, subjectsFor,
 
       {form.kind === "file" ? (
         editing ? (
-          <div className="flex items-center gap-3 rounded-lg bg-surface-container-low px-3 py-2.5 text-sm">
-            <FileUp size={18} className="shrink-0 text-secondary" /><span className="min-w-0 flex-1 truncate font-medium">{editing.fileName || editing.title}</span>
+          <div className="flex items-center gap-3 rounded-lg border border-outline-variant/70 bg-surface-container-low px-3 py-2.5 text-sm">
+            <IconTile icon={FileUp} size={34} /><span className="min-w-0 flex-1 truncate font-medium">{editing.fileName || editing.title}</span>
             <span className="text-xs text-on-surface-variant">{sizeLabel(editing.sizeBytes)}</span>
           </div>
         ) : (
           <div>
             <input ref={input} type="file" accept={FILE_ACCEPT} aria-label="File" className="sr-only" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
             {file ? (
-              <div className="flex items-center gap-3 rounded-lg bg-surface-container-low px-3 py-2.5 text-sm">
-                <FileUp size={18} className="shrink-0 text-secondary" /><span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
+              <div className="flex items-center gap-3 rounded-lg border border-outline-variant/70 bg-surface-container-low px-3 py-2.5 text-sm">
+                <IconTile icon={FileUp} size={34} /><span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
                 <span className="text-xs text-on-surface-variant">{sizeLabel(file.size)}</span>
-                {!busy && <button type="button" aria-label="Remove file" onClick={() => setFile(null)} className="grid size-7 cursor-pointer place-items-center rounded hover:bg-surface-container"><X size={16} /></button>}
+                {!busy && <button type="button" aria-label="Remove file" onClick={() => setFile(null)} className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-surface-container-high"><X size={16} /></button>}
               </div>
             ) : (
               <button type="button" onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files?.[0]); }}
-                className="flex w-full cursor-pointer flex-col items-center gap-1.5 rounded-lg border-2 border-dashed border-outline-variant px-4 py-6 text-center transition-colors hover:border-secondary hover:bg-surface-container-low">
-                <FileUp size={24} className="text-secondary" />
+                className="flex w-full cursor-pointer flex-col items-center gap-1.5 rounded-lg border-2 border-dashed border-outline-variant bg-surface-container-low px-4 py-7 text-center transition-colors hover:border-secondary/60 hover:bg-info-container/50">
+                <IconTile icon={FileUp} size={44} className="mb-1" />
                 <span className="text-sm font-semibold">Choose a file or drop it here</span>
                 <span className="text-xs text-on-surface-variant">Images, PDF, Word, PowerPoint, Excel — up to 25 MB</span>
               </button>
@@ -140,12 +141,12 @@ export function ResourceDialog({ editing, defaultClassId, classIds, subjectsFor,
       <Field label="Note" error={errors.description}><Textarea value={form.description} maxLength={2000} disabled={busy} className="min-h-20" onChange={(e) => set("description", e.target.value)} placeholder="What it is for, pages to read…" /></Field>
 
       <div>
-        <p id="res-vis" className="mb-1.5 text-xs font-semibold text-on-surface-variant">Who can see it</p>
+        <p id="res-vis" className="mb-2 text-xs font-semibold text-on-surface-variant">Who can see it</p>
         <div role="radiogroup" aria-labelledby="res-vis" className="grid grid-cols-2 gap-2">
           {([["parents", `Parents of ${classLabel}`, Users], ["private", "Only me", Lock]] as const).map(([v, label, Icon]) => {
             const on = form.visibility === v;
             return <button key={v} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => set("visibility", v)}
-              className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${on ? "border-secondary bg-info-container text-secondary" : "border-outline-variant hover:bg-surface-container-low"}`}>
+              className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-3 text-sm font-semibold transition-colors ${on ? "border-secondary bg-info-container text-secondary ring-1 ring-secondary/30" : "border-outline-variant text-on-surface-variant hover:border-secondary/40 hover:text-on-surface"}`}>
               <Icon size={16} /><span className="truncate">{label}</span></button>;
           })}
         </div>

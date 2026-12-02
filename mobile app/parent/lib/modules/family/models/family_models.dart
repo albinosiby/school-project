@@ -2,7 +2,13 @@ import 'package:school_sync/school_sync.dart';
 import 'package:equatable/equatable.dart';
 
 class Guardian extends Equatable {
-  const Guardian({required this.id, required this.name, required this.email, required this.phone, this.relation = 'Father'});
+  const Guardian({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.phone,
+    this.relation = 'Father',
+  });
   final String id, name, email, phone, relation;
 
   @override

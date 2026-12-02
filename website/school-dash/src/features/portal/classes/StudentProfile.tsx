@@ -3,9 +3,11 @@
 // student_profile_screen.dart + StudentProfileState). Every teacher of the class sees Overview, Attendance (a month
 // calendar with one dot per period, a day opens its periods with subject, teacher and mark) and Academics (marks per
 // subject and exam, assignments); the class teacher also gets Details (the admission record, via callables).
+import Link from "next/link";
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Phone } from "lucide-react";
-import { Avatar, Badge, Button, Card, LoadingSkeleton, Modal, Tabs } from "@/components/ui";
+import { Award, ChevronLeft, ChevronRight, FileText, Phone, ShieldCheck, Stethoscope, UsersRound } from "lucide-react";
+import { IconTile, PortalTabs, Ring } from "@/components/portal/kit";
+import { Avatar, Badge, Button, LoadingSkeleton, Modal } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { classIdLabel, todayIso } from "../teaching";
 import { HBars, TrendChart } from "./charts";
@@ -35,31 +37,46 @@ export function StudentProfile({ classId, studentId }: { classId: string; studen
   const records = c.records.filter((r) => !from || r.date >= from);
   const daily = dailyRecords(records);
   const summary = attendanceSummary(daily, studentId);
-  const tabs = [{ id: "overview", label: "Overview" }, { id: "attendance", label: "Attendance" }, { id: "academics", label: "Academics" }, ...(c.classTeacher ? [{ id: "details", label: "Details" }] : [])];
+  const tabs: { id: Tab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "attendance", label: "Attendance" }, { id: "academics", label: "Academics" }, ...(c.classTeacher ? [{ id: "details" as const, label: "Details" }] : [])];
   const low = summary.rate != null && summary.rate < c.minimum;
   const phone = String(student.phone ?? "").replace(/[^\d+]/g, "");
 
+  const age = ageOf(student.dob);
   return <div className="space-y-5">
     <BackLink href={back.href}>{back.label}</BackLink>
-    <Card className="p-5">
-      <div className="flex flex-wrap items-center gap-4">
-        <Avatar name={student.name} size={64} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2"><h1 className="t-headline-md truncate">{student.name}</h1>{c.classTeacher && <Badge tone="brand">Your class</Badge>}</div>
-          <p className="text-sm text-on-surface-variant">{[`Class ${classIdLabel(classId)}`, student.roll ? `Roll ${String(student.roll).padStart(2, "0")}` : "No roll no.", student.grn || student.admissionNumber ? `Adm ${student.grn || student.admissionNumber}` : ""].filter(Boolean).join(" · ")}</p>
+    <section className="overflow-hidden rounded-xl border border-outline-variant/80 bg-surface-container-lowest shadow-card">
+      <div aria-hidden className="relative h-24 bg-linear-to-br from-[#3B5BEA] via-secondary to-[#1B2F8F] sm:h-28">
+        <div className="absolute -top-16 right-10 size-44 rounded-full bg-white/10" /><div className="absolute -bottom-20 left-1/3 size-40 rounded-full bg-white/[0.06]" />
+      </div>
+      <div className="relative px-5 pb-5 sm:px-6">
+        <div className="flex flex-wrap items-end gap-4">
+          <span className="relative z-10 -mt-11 rounded-full bg-surface-container-lowest p-1 shadow-card sm:-mt-12"><Avatar name={student.name} size={88} image={typeof student.photo === "string" && student.photo ? student.photo : undefined} /></span>
+          <div className="min-w-0 flex-1 pt-3">
+            <h1 className="truncate text-[22px] font-extrabold tracking-tight sm:text-2xl">{student.name}</h1>
+            <p className="text-sm text-on-surface-variant">{[`Class ${classIdLabel(classId)}`, student.roll ? `Roll ${String(student.roll).padStart(2, "0")}` : "No roll no.", student.grn || student.admissionNumber ? `Adm ${student.grn || student.admissionNumber}` : ""].filter(Boolean).join(" · ")}</p>
+          </div>
+          <Ring value={summary.rate} size={78} tone={summary.rate == null ? "neutral" : low ? "danger" : "success"} label={`Attendance ${pct0(summary.rate)}`}>
+            <span className={cn("text-lg font-extrabold tabular-nums leading-5", low ? "text-error" : "text-success")}>{pct0(summary.rate)}</span>
+            <span className="text-[10px] text-on-surface-variant">attendance</span>
+          </Ring>
         </div>
-        <div className={cn("grid size-20 shrink-0 place-content-center rounded-full border-4 text-center", low ? "border-error/70" : "border-success/70")}>
-          <span className={cn("text-lg font-semibold tabular-nums", low ? "text-error" : "text-success")}>{pct0(summary.rate)}</span>
-          <span className="text-[10px] text-on-surface-variant">attendance</span>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {c.classTeacher && <Badge tone="brand"><Award size={12} />Your class</Badge>}
+          {student.gender && <Badge>{[student.gender, age != null ? `${age} yrs` : ""].filter(Boolean).join(" · ")}</Badge>}
+          {low && <Badge tone="danger">Below {c.minimum}% attendance</Badge>}
+        </div>
+        <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex items-center gap-3 rounded-lg bg-surface-container-low px-4 py-3 text-sm">
+            <IconTile icon={UsersRound} tone="neutral" size={36} />
+            <div className="min-w-0 flex-1"><p className="text-xs text-on-surface-variant">Guardian</p><p className="truncate font-semibold">{student.guardian || "Guardian not recorded"}</p></div>
+            {phone && <a href={`tel:${phone}`} className="inline-flex items-center gap-1.5 rounded-full bg-success-container px-3 py-1.5 text-xs font-bold text-success transition hover:brightness-95"><Phone size={14} />{student.phone}</a>}
+          </div>
+          <StudentTools classId={classId} studentId={studentId} />
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-surface-container-low px-4 py-3 text-sm">
-        <div className="min-w-0 flex-1"><p className="text-xs text-on-surface-variant">Guardian</p><p className="truncate font-medium">{student.guardian || "Guardian not recorded"}</p></div>
-        {phone && <a href={`tel:${phone}`} className="inline-flex items-center gap-1.5 rounded-full bg-success-container px-3 py-1.5 text-xs font-semibold text-success"><Phone size={14} />{student.phone}</a>}
-      </div>
-    </Card>
+    </section>
 
-    <Tabs variant="underline" items={tabs} value={tab} onChange={(v) => setTab(v as Tab)} />
+    <PortalTabs label="Student sections" items={tabs} value={tab} onChange={setTab} />
     {tab === "overview" && <Overview c={c} studentId={studentId} admissionDate={from} summary={summary} onTab={setTab} />}
     {tab === "attendance" && <AttendanceTab c={c} studentId={studentId} admissionDate={from} />}
     {tab === "academics" && <Academics c={c} studentId={studentId} />}
@@ -67,8 +84,25 @@ export function StudentProfile({ classId, studentId }: { classId: string; studen
   </div>;
 }
 
+/** whole years since a YYYY-MM-DD birth date */
+function ageOf(dob: unknown) {
+  const m = typeof dob === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(dob) : null;
+  if (!m) return null;
+  const now = new Date(), years = now.getFullYear() - Number(m[1]) - (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3])) ? 1 : 0);
+  return years > 0 && years < 30 ? years : null;
+}
+
+/** the class tools of this student: behaviour log, document requests, medical slips */
+function StudentTools({ classId, studentId }: { classId: string; studentId: string }) {
+  const q = `classId=${encodeURIComponent(classId)}&studentId=${encodeURIComponent(studentId)}`;
+  return <nav aria-label="Student tools" className="grid grid-cols-3 gap-2">
+    {([[`/me/behaviour?${q}`, "Behaviour", ShieldCheck], [`/me/documents?${q}`, "Documents", FileText], [`/me/medical-slips?${q}`, "Medical slips", Stethoscope]] as const).map(([href, label, Icon]) =>
+      <Link key={label} href={href} className="flex flex-col items-center justify-center gap-1 rounded-lg bg-info-container/70 px-3 py-2.5 text-xs font-bold text-on-surface transition hover:bg-info-container lg:w-28"><Icon size={18} className="text-secondary" />{label}</Link>)}
+  </nav>;
+}
+
 function Num({ value, label, tone }: { value: number; label: string; tone: string }) {
-  return <div className="rounded-md bg-surface-container-low px-3 py-2 text-center"><p className={cn("text-lg font-semibold tabular-nums", tone)}>{value}</p><p className="text-[11px] text-on-surface-variant">{label}</p></div>;
+  return <div className="rounded-lg border border-outline-variant/60 bg-surface-container-low px-3 py-3 text-center"><p className={cn("text-xl font-extrabold tabular-nums", tone)}>{value}</p><p className="text-[11px] font-medium text-on-surface-variant">{label}</p></div>;
 }
 function Counts({ s }: { s: ReturnType<typeof attendanceSummary> }) {
   return <div className="grid grid-cols-4 gap-2">
@@ -85,7 +119,7 @@ function Overview({ c, studentId, admissionDate, summary, onTab }: { c: Model; s
   const progress = studentExamProgress(c.marks, studentId);
   const homework = studentHomework(c.homework, studentId);
   const leaves = c.leaves.filter((l) => l.studentId === studentId).sort((a, b) => b.from.localeCompare(a.from));
-  return <div className="grid gap-5 lg:grid-cols-2">
+  return <div className="grid items-start gap-5 lg:grid-cols-2">
     <Section title="Attendance" subtitle={`${pct1(summary.rate)} of ${summary.days} school days · minimum ${c.minimum}%`} actions={<Button size="sm" variant="ghost" onClick={() => onTab("attendance")}>Calendar</Button>}>
       <Counts s={summary} />
     </Section>

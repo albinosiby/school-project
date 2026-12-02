@@ -94,6 +94,32 @@ service cloud.firestore {
         && !(get(hw).data.get('status', 'open').lower() in ['closed', 'completed', 'draft'])
         && get(hw).data.get('submission', {}).get('status', 'pending') != 'graded';
     }
+    // an online test answer sheet (par_test_submissions/{studentId}_{testId}, contract 13.10): once per child (create only),
+    // for the parent's own child, while that child's copy of the test is live and its window open, answering only the
+    // test's own questions; the server grades it into ts_test_results
+    function parentTestOk(sid, docId) {
+      let d = request.resource.data;
+      let t = /databases/$(database)/documents/schools/$(sid)/par_tests/$(docId);
+      return d.keys().hasOnly(['studentId', 'testId', 'uid', 'answers', 'startedAt', 'submittedAt'])
+        && d.studentId is string && d.testId is string && docId == d.studentId + '_' + d.testId
+        && isParent(sid, d.studentId) && d.uid == request.auth.uid
+        && d.answers is map && d.get('startedAt', '') is string && d.get('submittedAt', '') is string
+        && exists(t) && get(t).data.get('studentId', '') == d.studentId && get(t).data.get('testId', '') == d.testId
+        && get(t).data.get('status', '') == 'live'
+        && get(t).data.get('closesAtMs', 0) is int && request.time < timestamp.value(get(t).data.get('closesAtMs', 0))
+        && d.answers.keys().hasOnly(get(t).data.get('questionIds', []));
+    }
+    // a document upload (par_doc_submissions/{requestId}) for the parent's own child, on that child's copy of a request
+    // the school has not received yet; the server copies a checked version onto the teacher's cl_doc_requests (classShare.js)
+    function parentDocUploadOk(sid, docId) {
+      let d = request.resource.data;
+      let r = /databases/$(database)/documents/schools/$(sid)/par_doc_requests/$(docId);
+      return d.keys().hasOnly(['studentId', 'requestId', 'uid', 'files', 'note', 'submittedAt', 'updatedAt'])
+        && d.studentId is string && d.requestId == docId && isParent(sid, d.studentId) && d.uid == request.auth.uid
+        && d.files is list && d.files.size() > 0 && d.files.size() <= 5
+        && d.get('note', '') is string && d.get('note', '').size() <= 300
+        && exists(r) && get(r).data.get('studentId', '') == d.studentId && get(r).data.get('status', 'pending') != 'received';
+    }
     function studentDoc(sid, studentId) { return get(/databases/$(database)/documents/schools/$(sid)/students/$(studentId)).data; }
     // a message thread as it is after this write: the existing thread for a plain write, or the one created in the same batch
     function threadAfter(sid, threadId) { return getAfter(/databases/$(database)/documents/schools/$(sid)/msg_threads/$(threadId)).data; }
@@ -101,6 +127,12 @@ service cloud.firestore {
     // teacher owns the existing doc / the doc being written (teacherId field)
     function ownsExisting(staff) { return resource.data.get('teacherId', '') == staff; }
     function ownsIncoming(staff) { return request.resource.data.get('teacherId', '') == staff; }
+    // a teacher's own lesson plan: only a reviewer decides it, so the owner may set the review to 'none' or 'submitted' or leave it as it is
+    function ownPlanReviewOk(col, creating) {
+      let next = request.resource.data.get('review', {});
+      return col != 'ls_plans' || next.get('state', 'none') in ['none', 'submitted']
+        || (!creating && next == resource.data.get('review', {}));
+    }
     // staff_attendance / staff_regularizations written by a teacher carry their own staffId (and teacherId)
     function ownRequest(staff) {
       return request.resource.data.get('staffId', '') == staff && request.resource.data.get('teacherId', staff) == staff;
@@ -293,7 +325,7 @@ service cloud.firestore {
       return !(col in ['certificates', 'certificate_templates', 'certificate_snapshots', 'certificate_counters', 'certificate_reference_index', 'certificate_verification_index', 'certificate_operations', 'certificate_history',
           'fee_payments', 'fee_counters', 'fee_payment_requests', 'fee_payment_references', 'fee_invoice_status_history', 'fee_invoice_status_requests', 'teaching_access', 'class_teacher_assignments', 'staff_self', 'push_deliveries', 'academic_rollovers', 'academic_archives',
           'exm_duties', 'exm_activity', 'exm_schedule_history', 'exm_requests', 'exm_report_templates', 'exm_report_remarks', 'exm_report_batches', 'exm_report_cards',
-          'exm_results', 'exm_class_results'])
+          'exm_results', 'exm_class_results', 'leave_excusals'])
         && adminExamWrite(sid, col)
         && (col != 'fee_invoices' || (request.method == 'create' ? d.get('paid', 0) == 0 && d.get('statusOverride', null) == null && d.get('statusRevision', 0) == 0
             : request.method == 'delete' ? resource.data.get('paid', 0) == 0
@@ -307,7 +339,22 @@ service cloud.firestore {
     function parentLeaveOk(sid) {
       return isParent(sid, request.resource.data.get('studentId', ''))
         && request.resource.data.get('parentUid', '') == request.auth.uid
-        && request.resource.data.get('classId', '') == studentDoc(sid, request.resource.data.studentId).get('classId', '');
+        && request.resource.data.get('classId', '') == studentDoc(sid, request.resource.data.studentId).get('classId', '')
+        // the excusal count is written by the server (functions/leaveExcuse.js), never by the parent
+        && !request.resource.data.keys().hasAny(['excusedMarks', 'excusedAt'])
+        && (!('attachment' in request.resource.data) || leaveSlipOk(sid, request.resource.data));
+    }
+    // the medical slip / supporting document of a leave request: a file the parent uploaded into the child's own folder
+    // schools/{sid}/leave-slips/{classId}/{studentId}/{millis}_{name} (storage.rules), as {name, url, path, type, size}
+    function leaveSlipOk(sid, d) {
+      let a = d.attachment;
+      return a is map && a.keys().hasOnly(['name', 'url', 'path', 'type', 'size'])
+        && a.get('name', '') is string && a.get('name', '').size() > 0 && a.get('name', '').size() <= 200
+        && a.get('url', '') is string && a.get('url', '').size() <= 2000 && a.get('url', '').matches('https://.+')
+        && a.get('path', '') is string && a.get('path', '').size() <= 400
+        && a.get('path', '').matches('schools/' + sid + '/leave-slips/' + d.classId + '/' + d.studentId + '/[0-9]+_[A-Za-z0-9._-]{1,80}')
+        && a.get('type', '') in ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp', 'application/pdf']
+        && a.get('size', 0) is int && a.get('size', 0) > 0 && a.get('size', 0) <= 10 * 1024 * 1024;
     }
     // a parent's booking of ptm_slots/{slotId} (contract 13.7): own child and class, a future slot, the slot's own details
     function slotDoc(sid, slotId) { return get(/databases/$(database)/documents/schools/$(sid)/ptm_slots/$(slotId)).data; }
@@ -325,6 +372,23 @@ service cloud.firestore {
         && d.get('mode', '') in slot.get('modes', [])
         && slot.startMs > request.time.toMillis()
         && !d.keys().hasAny(['minutes', 'joinedAt', 'cancelledBy', 'cancelReason', 'cancelledAt']);
+    }
+    // a teacher's own meeting slot (contract 13.7): id pts_{staffId}_{YYYYMMDDHHmm}, the office's slot shape, open, in the future
+    function teacherSlotOk(docId, staff) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'teacherId', 'teacher', 'start', 'startMs', 'mins', 'modes', 'room', 'link', 'booked', 'createdBy', 'updatedAt', 'updatedBy', '_o'])
+        && d.get('teacherId', '') == staff && docId.matches('pts_' + staff + '_[0-9]{12}')
+        && d.get('booked', true) == false
+        && d.get('startMs', 0) is int && d.startMs > request.time.toMillis()
+        && d.get('start', '') is string && d.start.size() > 0 && d.start.size() <= 40
+        && d.get('mins', 0) is int && d.mins >= 5 && d.mins <= 120
+        && d.get('modes', []) is list && d.modes.size() > 0 && d.modes.hasOnly(['In-Person', 'Virtual'])
+        && optionalText(d, 'teacher', 120) && optionalText(d, 'room', 120) && optionalText(d, 'link', 500);
+    }
+    // a slot holds an active meeting while its booking (ptm_bookings/{slotId}) is Scheduled
+    function ptmSlotTaken(sid, slotId) {
+      let b = /databases/$(database)/documents/schools/$(sid)/ptm_bookings/$(slotId);
+      return exists(b) && get(b).data.get('status', '') == 'Scheduled';
     }
     // a parent's certificate request (contract 13.7): own child and class, own uid, no issue fields
     function validCertificateIdentity(d) {
@@ -521,7 +585,7 @@ service cloud.firestore {
             || (col == 'staff_regularizations' && ownRequest(staff) && request.resource.data.get('status', '') == 'Pending')
             // the mirrored row that puts a leave request into the admin approvals queue (always starts pending)
             || (col == 'approvals' && request.resource.data.get('kind', '') == 'leave' && request.resource.data.get('status', '') == 'pending')
-            || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsIncoming(staff))
+            || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsIncoming(staff) && ownPlanReviewOk(col, true))
             // parent messages: a thread with a child's guardians, and messages in the teacher's own threads
             || (col == 'msg_threads' && ownsIncoming(staff) && docId == 'thr_' + request.resource.data.get('studentId', '') + '_' + staff
                 && studentDoc(sid, request.resource.data.studentId).get('guardianUids', []).hasAll(request.resource.data.get('parentUids', [])) && newThreadOk())
@@ -529,6 +593,8 @@ service cloud.firestore {
                 && threadAfter(sid, request.resource.data.get('threadId', 'none')).get('teacherId', '') == staff && messageMatchesThread(sid))
             // a meeting scheduled from one of the teacher's own parent chats (the function owns `reminders`)
             || (col == 'msg_meetings' && ownsIncoming(staff) && meetingMatchesThread(sid, staff))
+            // own parent-teacher meeting slots, open and in the future (contract 13.7)
+            || (col == 'ptm_slots' && teacherSlotOk(docId, staff))
             || (col == 'msg_presence' && docId == request.auth.uid && presenceOk())));
     }
     function teacherUpdate(sid, col, docId) {
@@ -557,17 +623,25 @@ service cloud.firestore {
                 && request.resource.data.get('status', '') in ['Pending', 'Approved', 'Rejected'])
             // reading a thread resets the teacher's own unread counter, nothing else
             || (col == 'msg_threads' && ownsExisting(staff) && onlyKeys(['unreadTeacher', 'updatedAt', 'updatedBy']) && request.resource.data.get('unreadTeacher', 0) == 0)
+            // cancel a meeting a parent booked on the teacher's own slot, with a reason (the server tells the parent, frees the slot)
+            || (col == 'ptm_bookings' && ownsExisting(staff) && resource.data.get('status', '') == 'Scheduled'
+                && onlyKeys(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'updatedAt', 'updatedBy'])
+                && request.resource.data.get('status', '') == 'Cancelled' && request.resource.data.get('cancelledBy', '') == 'teacher'
+                && request.resource.data.get('cancelReason', '') is string && request.resource.data.get('cancelReason', '').size() > 0
+                && request.resource.data.get('cancelReason', '').size() <= 500)
             // reschedule / cancel own meetings (the thread, student and guardians never change)
             || (col == 'msg_meetings' && ownsExisting(staff) && ownsIncoming(staff) && meetingMatchesThread(sid, staff)
                 && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['threadId', 'studentId', 'parentUids', 'createdAt', 'createdBy']))
             || (col == 'msg_presence' && docId == request.auth.uid && presenceOk())
-            || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsExisting(staff) && ownsIncoming(staff))));
+            || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsExisting(staff) && ownsIncoming(staff) && ownPlanReviewOk(col, false))));
     }
     function teacherDelete(sid, col, docId) {
       let p = profile();
       let staff = p.get('staffId', '');
       return docId is string && teacherSession(sid, p) && (
             (col in ['staff_leaves', 'staff_regularizations'] && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending')
+            // withdraw an own meeting slot while no meeting is booked on it (cancel the booking first)
+            || (col == 'ptm_slots' && ownsExisting(staff) && !ptmSlotTaken(sid, docId))
             || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsExisting(staff)));
     }
 
@@ -593,6 +667,8 @@ service cloud.firestore {
           || (col in ['ops_periods', 'live_classes'] && resource.data.get('classId', '') in myClasses())
           || (col in ['par_attendance', 'par_homework', 'par_results', 'student_leaves', 'ptm_bookings', 'fee_claims', 'par_hw_submissions']
               && resource.data.get('studentId', '') in myStudents())
+          // online tests (contract 13.10): the child's copy of a published test (no answer key) and the child's answer sheet
+          || (col in ['par_tests', 'par_test_submissions'] && resource.data.get('studentId', '') in myStudents())
           // Staff records always have studentId == ''; this also permits legacy studentId-only queries.
           || (col == 'certificates' && resource.data.get('studentId', '') in myStudents())
           // meeting slots carry no student data (contract 13.7)
@@ -610,6 +686,8 @@ service cloud.firestore {
           // compiled exam results, only the published version (EXAMS_SHEETS_RESULTS_CONTRACT.md section 2)
           || (col == 'exm_results' && resource.data.get('studentId', '') in myStudents() && resource.data.get('status', '') == 'Published')
           || (col == 'consents' && docId == request.auth.uid)
+          // behaviour logs and document requests the teachers shared, and the parent's own uploads (classShare.js)
+          || (col in ['par_behaviour', 'par_doc_requests', 'par_doc_submissions'] && resource.data.get('studentId', '') in myStudents())
           // class resources a teacher shared with parents (cl_resources is teacher-private otherwise)
           || (col == 'cl_resources' && resource.data.get('visibility', '') == 'parents' && resource.data.get('classId', '') in myClasses()));
 
@@ -624,10 +702,14 @@ service cloud.firestore {
           || (col == 'ptm_bookings' && parentBookingOk(sid, docId))
           || (col == 'certificates' && parentCertificateOk(sid))
           || (col == 'fee_claims' && parentClaimOk(sid))
-          || (col == 'par_hw_submissions' && parentHandinOk(sid, docId)));
+          || (col == 'par_hw_submissions' && parentHandinOk(sid, docId))
+          || (col == 'par_test_submissions' && parentTestOk(sid, docId))
+          || (col == 'par_doc_submissions' && parentDocUploadOk(sid, docId)));
         allow update: if isParentIn(sid) && (
           // replace a homework hand-in while the homework is open and not graded
           (col == 'par_hw_submissions' && isParent(sid, resource.data.get('studentId', '')) && parentHandinOk(sid, docId)) ||
+          // replace a document upload until the school has received the document
+          (col == 'par_doc_submissions' && isParent(sid, resource.data.get('studentId', '')) && parentDocUploadOk(sid, docId)) ||
           // meetings: re-book a cancelled slot, cancel a scheduled meeting of own child, record the join tap
           (col == 'ptm_bookings' && resource.data.get('status', '') == 'Cancelled' && parentBookingOk(sid, docId))
           || (col == 'ptm_bookings' && isParent(sid, resource.data.get('studentId', '')) && resource.data.get('status', '') == 'Scheduled'

@@ -5,6 +5,12 @@ import '../routes.dart';
 
 /// Pushed routes of the academics (attendance, homework, marks, timetable) and fees modules.
 final List<RouteBase> academicsRoutes = [
-  GoRoute(path: RoutePaths.homeworkDetail, builder: (_, s) => HomeworkDetailScreen(id: s.pathParameters['id']!)),
-  GoRoute(path: RoutePaths.marksDetail, builder: (_, s) => MarksDetailScreen(id: s.pathParameters['id']!)),
+  GoRoute(
+    path: RoutePaths.homeworkDetail,
+    builder: (_, s) => HomeworkDetailScreen(id: s.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: RoutePaths.marksDetail,
+    builder: (_, s) => MarksDetailScreen(id: s.pathParameters['id']!),
+  ),
 ];

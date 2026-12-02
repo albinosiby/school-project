@@ -34,8 +34,9 @@ class BehaviourBloc extends Bloc<BehaviourEvent, BehaviourState> {
   }
 
   Future<void> _onNotify(BehaviourParentNotified e, Emitter<BehaviourState> emit) async {
-    await _repo.updateLog(e.log.copyWith(status: 'Parent notified'));
-    emit(state.copyWith(notice: 'Parent notified', bumpNotice: true));
+    final dossier = e.log.extra['dossier'] != false;
+    await _repo.updateLog(e.log.copyWith(status: e.share ? 'Parent notified' : (dossier ? 'Logged to Dossier' : 'Logged'), notify: e.share));
+    emit(state.copyWith(notice: e.share ? 'Parent notified' : 'Removed from the parent app', bumpNotice: true));
   }
 
   Future<void> _onDelete(BehaviourLogDeleted e, Emitter<BehaviourState> emit) async {

@@ -53,6 +53,24 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
         emit(state.copyWith(items: items, error: errorMessage(e)));
       }
     });
+    on<ClearReadNotifications>((event, emit) async {
+      final read = [
+        for (final n in state.items)
+          if (n.read) n.id,
+      ];
+      if (read.isEmpty) return;
+      emit(state.copyWith(items: [
+        for (final n in state.items)
+          if (!n.read) n,
+      ]));
+      try {
+        for (final id in read) {
+          await _repo.delete(id);
+        }
+      } catch (e) {
+        emit(state.copyWith(error: errorMessage(e)));
+      }
+    });
     on<AcknowledgeNotification>((event, emit) => _repo.acknowledge(event.id));
     add(const LoadNotifications());
   }

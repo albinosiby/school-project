@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../design_system/design_system.dart';
 
-/// Grey date box with an icon square, caps caption and the date (Figma "FROM / TO").
+/// Date pick tile (teacher "START DATE / END DATE"): plain brand icon, caps caption and the date.
 class LeaveDateBox extends StatelessWidget {
   const LeaveDateBox({
     super.key,
@@ -20,46 +20,32 @@ class LeaveDateBox extends StatelessWidget {
     label: '$caption date, $value',
     excludeSemantics: true,
     child: Material(
-      color: C.surfaceLow,
-      borderRadius: BorderRadius.circular(R.md),
+      color: C.bg,
+      borderRadius: BorderRadius.circular(R.lg),
       child: InkWell(
-        borderRadius: BorderRadius.circular(R.md),
+        borderRadius: BorderRadius.circular(R.lg),
         onTap: onTap,
         child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+          constraints: BoxConstraints(minHeight: 56.h),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(R.md),
-            border: Border.all(color: C.outline),
+            borderRadius: BorderRadius.circular(R.lg),
+            border: Border.all(color: C.panelBorder),
           ),
           child: Row(
             children: [
-              Container(
-                width: 34.r,
-                height: 34.r,
-                decoration: BoxDecoration(
-                  color: C.outline,
-                  borderRadius: BorderRadius.circular(R.sm),
-                ),
-                child: Icon(icon, size: 18.r, color: C.primary),
-              ),
+              Icon(icon, size: 20.r, color: C.primary),
               SizedBox(width: 10.w),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      caption,
-                      style: T.small.copyWith(
-                        fontSize: 10.5.sp,
-                        color: C.onSurfaceVariant,
-                        letterSpacing: .5,
-                      ),
-                    ),
+                    Text(caption, style: T.capsMuted.copyWith(fontSize: 10.sp)),
                     Text(
                       value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: T.bodyStrong.copyWith(color: C.onSurface),
+                      style: T.bodyStrong,
                     ),
                   ],
                 ),
@@ -68,6 +54,73 @@ class LeaveDateBox extends StatelessWidget {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// Tinted info strip with an icon, a line of text and an optional trailing widget (teacher AttBanner).
+class LeaveBanner extends StatelessWidget {
+  const LeaveBanner({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.tone = Tone.brand,
+    this.trailing,
+  });
+  final IconData icon;
+  final String text;
+  final Tone tone;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = toneColors(tone);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: tone == Tone.brand ? C.primarySoft : c.bg,
+        borderRadius: BorderRadius.circular(R.md),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18.r, color: tone == Tone.brand ? C.primary : c.fg),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(text, style: T.small.copyWith(color: C.ink)),
+          ),
+          if (trailing != null) ...[SizedBox(width: 8.w), trailing!],
+        ],
+      ),
+    );
+  }
+}
+
+/// Caps section label between cards (teacher "AVAILABLE QUOTA"), with an optional trailing widget.
+/// [caps] false shows the title as a bold heading instead.
+class LeaveCapsLabel extends StatelessWidget {
+  const LeaveCapsLabel(
+    this.label, {
+    super.key,
+    this.trailing,
+    this.caps = true,
+  });
+  final String label;
+  final Widget? trailing;
+  final bool caps;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(2.w, 16.h, 2.w, 8.h),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            caps ? label.toUpperCase() : label,
+            style: caps ? T.capsMuted : T.h3,
+          ),
+        ),
+        ?trailing,
+      ],
     ),
   );
 }
@@ -95,6 +148,10 @@ class LeaveAttachBox extends StatelessWidget {
         painter: _DashedBorder(radius: R.md),
         child: Container(
           width: double.infinity,
+          decoration: BoxDecoration(
+            color: C.panel,
+            borderRadius: BorderRadius.circular(R.md),
+          ),
           padding: EdgeInsets.symmetric(vertical: 18.h, horizontal: 12.w),
           child: Column(
             children: [
@@ -117,7 +174,7 @@ class LeaveAttachBox extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: T.bodyStrong.copyWith(color: C.onSurface),
               ),
-              Text(hint, style: T.small.copyWith(color: C.muted)),
+              Text(hint, textAlign: TextAlign.center, style: T.small),
             ],
           ),
         ),
@@ -133,7 +190,7 @@ class _DashedBorder extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = C.muted
+      ..color = C.primary.withValues(alpha: .45)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     final path = Path()

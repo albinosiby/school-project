@@ -9,7 +9,9 @@ import 'package:parent_app/di/injection.dart';
 import 'package:parent_app/modules/auth/bloc/auth_bloc.dart';
 import 'package:parent_app/modules/family/bloc/family_bloc.dart';
 import 'package:parent_app/modules/family/models/family_models.dart';
+import 'package:parent_app/modules/messages/screens/messages_screen.dart';
 import 'package:parent_app/modules/notices/repositories/notice_repository_interface.dart';
+import 'package:parent_app/modules/notices/screens/circular_detail_screen.dart';
 import 'package:parent_app/modules/notifications/bloc/notifications_bloc.dart';
 import 'package:parent_app/modules/notifications/models/notification_models.dart';
 import 'package:parent_app/modules/notifications/repositories/notification_repository_interface.dart';
@@ -17,7 +19,6 @@ import 'package:parent_app/modules/notifications/screens/notification_detail_scr
 import 'package:parent_app/modules/notifications/screens/notifications_screen.dart';
 import 'package:parent_app/modules/profile/bloc/profile_bloc.dart';
 import 'package:parent_app/modules/profile/repositories/profile_repository_interface.dart';
-import 'package:parent_app/modules/profile/screens/edit_profile_screen.dart';
 import 'package:parent_app/modules/profile/screens/profile_screen.dart';
 import 'package:parent_app/modules/settings/bloc/settings_bloc.dart';
 import 'package:parent_app/modules/settings/models/app_settings.dart';
@@ -121,7 +122,7 @@ void main() {
       final bloc = getIt<NotificationsBloc>();
       final s = await bloc.stream.firstWhere((s) => s.status == LoadStatus.loaded);
       expect(s.unread, 4);
-      expect(s.countFor(NotificationFilter.notices), 6);
+      expect(s.countFor(NotificationFilter.school), 7); // 6 school notices + the rain advisory
       bloc.add(const ChangeNotificationFilter(NotificationFilter.unread));
       final f = await bloc.stream.firstWhere((s) => s.filter == NotificationFilter.unread);
       expect(f.visible.length, 4);
@@ -224,13 +225,6 @@ void main() {
       await bloc.close();
     });
 
-    test('normalizeIndianMobile', () {
-      expect(normalizeIndianMobile('9876543210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('+91 98765-43210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('09876543210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('12345'), isNull);
-      expect(normalizeIndianMobile('5876543210'), isNull);
-    });
   });
 
   // ---------------------------------------------------------------- screens
@@ -260,152 +254,13 @@ void main() {
       expect(find.text('Verified'), findsOneWidget);
       expect(find.text('+91 98110 33819 (Spouse)'), findsOneWidget);
 
-      // Biometric toggle persists through SettingsBloc.
-      await _tap(t, find.byKey(const ValueKey('profile-biometric')));
-      expect(find.text('Biometric login turned off'), findsOneWidget);
-      expect(getIt<LocalStorageService>().getBool('settings_biometric'), isFalse);
-
-      // Help sheet.
-      await _tap(t, find.text('Help & support'));
-      expect(find.text('Call the school office'), findsOneWidget);
-      await t.tap(find.text('support@greenfield.edu.in'));
-      await t.pumpAndSettle();
-      expect(find.text('support@greenfield.edu.in copied'), findsOneWidget);
     });
 
-    testWidgets('menu rows open edit profile, settings and notifications', (t) async {
+    testWidgets('Messages quick action opens messages', (t) async {
       await _open(t, RoutePaths.profile);
-      await t.tap(find.text('Edit profile').first);
+      await t.tap(find.text('Messages').first);
       await t.pumpAndSettle();
-      expect(find.byType(EditProfileScreen), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      expect(find.byType(ProfileScreen), findsOneWidget);
-
-      await _tap(t, find.text('Settings'));
-      expect(find.byType(SettingsScreen), findsOneWidget);
-      await t.tap(find.byTooltip('Back'));
-      await t.pumpAndSettle();
-
-      await _tap(t, find.text('Notifications'));
-      expect(find.byType(NotificationsScreen), findsOneWidget);
-      await t.tap(find.byTooltip('Back'));
-      await t.pumpAndSettle();
-
-      // Header bell.
-      await t.tap(find.byKey(const ValueKey('notification-bell')));
-      await t.pumpAndSettle();
-      expect(find.byType(NotificationsScreen), findsOneWidget);
-    });
-
-    testWidgets('log out asks for confirmation, then signs out', (t) async {
-      await _open(t, RoutePaths.profile);
-      await _tap(t, find.text('Log out'));
-      expect(find.text('Log out?'), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      expect(getIt<AuthBloc>().state.isAuthenticated, isTrue);
-
-      await _tap(t, find.text('Log out'));
-      await t.tap(find.widgetWithText(TextButton, 'Log out'));
-      await t.pumpAndSettle();
-      expect(getIt<AuthBloc>().state.isAuthenticated, isFalse);
-      expect(find.byType(ProfileScreen), findsNothing);
-    });
-  });
-
-  group('6.1 Edit Profile', () {
-    testWidgets('validates inline', (t) async {
-      await _open(t, RoutePaths.editProfile);
-      await t.enterText(find.byKey(const ValueKey('edit-name')).last, 'A');
-      await t.enterText(find.byKey(const ValueKey('edit-phone')).last, '12345');
-      await t.enterText(find.byKey(const ValueKey('edit-email')).last, 'not-an-email');
-      await t.tap(find.text('Save profile changes'));
-      await t.pumpAndSettle();
-      expect(find.text('Enter your full name'), findsOneWidget);
-      expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
-      expect(find.text('Enter a valid email address'), findsOneWidget);
-      expect(find.text('Please fix the highlighted fields'), findsOneWidget);
-
-      // Emergency number must differ from the guardian's own.
-      await t.enterText(find.byKey(const ValueKey('edit-phone')).last, '9876543210');
-      await _show(t, find.byKey(const ValueKey('edit-emergency-phone')));
-      await t.enterText(find.byKey(const ValueKey('edit-emergency-phone')).last, '+91 98765 43210');
-      await t.tap(find.text('Save profile changes'));
-      await t.pumpAndSettle();
-      expect(find.text('Use a different number from your own'), findsOneWidget);
-    });
-
-    testWidgets('saves and updates the guardian everywhere', (t) async {
-      await _open(t, RoutePaths.profile);
-      await t.tap(find.text('Edit profile').first);
-      await t.pumpAndSettle();
-      await t.tap(find.text('Mother'));
-      await t.enterText(find.byKey(const ValueKey('edit-name')).last, 'Mrs. Priya Sharma');
-      await t.enterText(find.byKey(const ValueKey('edit-email')).last, 'priya.sharma@example.com');
-      await _show(t, find.byKey(const ValueKey('edit-emergency-name')));
-      await t.enterText(find.byKey(const ValueKey('edit-emergency-name')).last, 'Mr. Rajesh Sharma');
-      await t.tap(find.text('Save profile changes'));
-      await t.pumpAndSettle();
-      expect(find.text('Profile updated'), findsOneWidget);
-      expect(find.byType(ProfileScreen), findsOneWidget);
-      expect(find.text('Mrs. Priya Sharma'), findsWidgets);
-      expect(find.text('Primary guardian - Mother'), findsOneWidget);
-      expect(getIt<FamilyBloc>().state.guardian?.name, 'Mrs. Priya Sharma');
-      expect(getIt<FamilyBloc>().state.guardian?.email, 'priya.sharma@example.com');
-    });
-
-    testWidgets('no changes, and cancel with changes asks to discard', (t) async {
-      await _open(t, RoutePaths.profile);
-      await t.tap(find.text('Edit profile').first);
-      await t.pumpAndSettle();
-      await t.tap(find.text('Save profile changes'));
-      await t.pumpAndSettle();
-      expect(find.text('No changes to save'), findsOneWidget);
-
-      await t.enterText(find.byKey(const ValueKey('edit-name')).last, 'Mr. Rajesh Kumar Sharma');
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      expect(find.text('Discard changes?'), findsOneWidget);
-      await t.tap(find.text('Discard'));
-      await t.pumpAndSettle();
-      expect(find.byType(ProfileScreen), findsOneWidget);
-      expect(getIt<FamilyBloc>().state.guardian?.name, 'Mr. Rajesh Sharma');
-    });
-
-    testWidgets('6.1.1 change picture: camera, gallery, remove, cancel', (t) async {
-      await _open(t, RoutePaths.editProfile);
-      Future<int?> photo() async => (await getIt<IProfileRepository>().watchProfile().first).photoStyle;
-
-      await t.tap(find.byKey(const ValueKey('edit-photo')));
-      await t.pumpAndSettle();
-      expect(find.text('Update profile picture'), findsOneWidget);
-      await t.tap(find.text('Take photo'));
-      await t.pumpAndSettle();
-      expect(find.text('Profile photo updated'), findsOneWidget);
-      expect(await photo(), 1);
-
-      await t.tap(find.byKey(const ValueKey('edit-photo')));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Upload from gallery'));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('gallery-photo-3')));
-      await t.pumpAndSettle();
-      expect(await photo(), 3);
-
-      await t.tap(find.byKey(const ValueKey('edit-photo')));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Remove photo'));
-      await t.pumpAndSettle();
-      expect(find.text('Profile photo removed'), findsOneWidget);
-      expect(await photo(), isNull);
-
-      await t.tap(find.byKey(const ValueKey('edit-photo')));
-      await t.pumpAndSettle();
-      expect(find.text('Remove photo'), findsNothing);
-      await t.tap(find.text('Cancel').last);
-      await t.pumpAndSettle();
-      expect(find.text('Update profile picture'), findsNothing);
+      expect(find.byType(MessagesScreen), findsOneWidget);
     });
   });
 
@@ -474,22 +329,25 @@ void main() {
   });
 
   group('7. Notifications', () {
-    testWidgets('filters, counts and grouping', (t) async {
+    testWidgets('"N new" header, filter chips with counts, NEW / day groups and type labels', (t) async {
       await _open(t, RoutePaths.notifications);
-      expect(find.text('Today'), findsOneWidget);
-      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.text('4 new'), findsOneWidget);
+      expect(find.text('NEW'), findsOneWidget);
+      expect(find.text('YESTERDAY'), findsOneWidget);
       expect(find.text('Bus #14 departed campus'), findsOneWidget);
+      expect(find.text('School Bus'), findsOneWidget); // the coloured type label
 
       await t.tap(find.byKey(const ValueKey('notification-filter-unread')));
       await t.pumpAndSettle();
       expect(find.text('Q3 tuition fee invoice ready'), findsNothing);
       expect(find.text('Bus #14 departed campus'), findsOneWidget);
 
-      await t.ensureVisible(find.byKey(const ValueKey('notification-filter-transit')));
+      await t.ensureVisible(find.byKey(const ValueKey('notification-filter-transport')));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('notification-filter-transit')));
+      await t.tap(find.byKey(const ValueKey('notification-filter-transport')));
       await t.pumpAndSettle();
       expect(find.text('Term 2 Math pre-board schedule released'), findsNothing);
+      expect(find.text('Bus #14 departed campus'), findsOneWidget);
 
       await t.ensureVisible(find.byKey(const ValueKey('notification-filter-fees')));
       await t.pumpAndSettle();
@@ -499,12 +357,13 @@ void main() {
       expect(find.text('Bus #14 departed campus'), findsNothing);
     });
 
-    testWidgets('mark all read, X and swipe delete, acknowledge, quick action', (t) async {
+    testWidgets('tap opens the target and marks read, long-press and swipe delete, ⋮ mark all read and clear read',
+        (t) async {
       await _open(t, RoutePaths.notifications);
       final bloc = getIt<NotificationsBloc>();
 
-      // Quick action on an unread card deep-links and marks it read.
-      await t.tap(find.text('Track live bus'));
+      // Tapping a row marks it read and opens its route.
+      await t.tap(find.text('Bus #14 departed campus'));
       await t.pumpAndSettle();
       expect(find.byType(NotificationsScreen), findsNothing);
       expect(bloc.state.byId('nf_bus')?.read, isTrue);
@@ -512,17 +371,11 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(NotificationsScreen), findsOneWidget);
 
-      // Acknowledge the school notice.
-      await _tap(t, find.text('Acknowledge').first);
-      expect(find.text('Notice acknowledged'), findsOneWidget);
-      expect(bloc.state.byId('notice_nt_1')?.acknowledged, isTrue);
-
-      // X delete.
+      // Long-press -> delete.
       await _show(t, find.byKey(const ValueKey('notification-nf_merit')));
-      await t.tap(find.descendant(
-        of: find.byKey(const ValueKey('notification-nf_merit')),
-        matching: find.byTooltip('Delete notification'),
-      ));
+      await t.longPress(find.byKey(const ValueKey('notification-nf_merit')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Delete notification'));
       await t.pumpAndSettle();
       expect(find.text('Notification deleted'), findsOneWidget);
       expect(bloc.state.byId('nf_merit'), isNull);
@@ -533,26 +386,44 @@ void main() {
       await t.pumpAndSettle();
       expect(bloc.state.byId('nf_fee'), isNull);
 
-      // Mark all read.
-      await _show(t, find.byKey(const ValueKey('mark-all-read')), delta: -300);
+      // ⋮ -> Mark all as read.
+      await t.tap(find.byKey(const ValueKey('notification-options')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('mark-all-read')));
       await t.pumpAndSettle();
       expect(bloc.state.unread, 0);
-      await t.tap(find.byKey(const ValueKey('notification-filter-unread')));
+      expect(find.text('All caught up'), findsOneWidget);
+
+      // ⋮ -> Clear read notifications.
+      await t.tap(find.byKey(const ValueKey('notification-options')));
       await t.pumpAndSettle();
-      expect(find.text('You are all caught up'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('clear-read')));
+      await t.pumpAndSettle();
+      expect(bloc.state.items, isEmpty);
+      expect(find.text('No notifications'), findsOneWidget);
+    });
+
+    testWidgets('a school notice opens its circular and counts as read there', (t) async {
+      await _open(t, RoutePaths.notifications);
+      final bloc = getIt<NotificationsBloc>();
+      await _tap(t, find.text('Parent-teacher meeting this Saturday'));
+      expect(find.byType(CircularDetailScreen), findsOneWidget);
+      expect(bloc.state.byId('notice_nt_1')?.read, isTrue);
+      final notices = await getIt<INoticeRepository>().watchNotices(DemoData.aarav.id).first;
+      expect(notices.firstWhere((n) => n.id == 'nt_1').read, isTrue);
+      await t.pumpAndSettle();
     });
   });
 
   group('7.1 Notification Detail', () {
-    testWidgets('opens from the list, marks read, acknowledge and delete', (t) async {
-      await _open(t, RoutePaths.notifications);
+    testWidgets('marks read, acknowledge, read circular and delete', (t) async {
+      await _open(t, RoutePaths.notification('notice_nt_1'));
       final bloc = getIt<NotificationsBloc>();
-      expect(bloc.state.byId('notice_nt_1')?.read, isFalse);
-      await _tap(t, find.text('Parent-teacher meeting this Saturday'));
       expect(find.byType(NotificationDetailScreen), findsOneWidget);
       expect(bloc.state.byId('notice_nt_1')?.read, isTrue);
+      expect(find.text('CIRCULAR'), findsOneWidget); // the type label
       expect(find.text('The school has asked you to acknowledge this notice.'), findsOneWidget);
+      expect(find.text('Read circular'), findsOneWidget);
       await t.tap(find.text('Acknowledge'));
       await t.pumpAndSettle();
       expect(find.text('Acknowledged'), findsOneWidget);

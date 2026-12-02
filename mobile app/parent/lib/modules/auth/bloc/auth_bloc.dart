@@ -1,6 +1,7 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/bloc/child_data_bloc.dart' show errorMessage;
+import '../../family/models/family_models.dart' show Guardian;
 import '../models/auth_models.dart';
 import '../repositories/auth_repository_interface.dart';
 import 'auth_events.dart';
@@ -10,57 +11,49 @@ export '../models/auth_models.dart';
 export 'auth_events.dart';
 export 'auth_states.dart';
 
-/// Session + two-step sign-in (identify, then passcode) + Google/Apple (simulated).
+/// Session + sign-in to the chosen school (email + password or Google) + password reset.
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._repo) : super(const AuthState()) {
     on<AuthStarted>((event, emit) async {
-      final g = await _repo.currentGuardian();
+      // never leave the app on its splash: a failed session restore shows the sign-in page
+      Guardian? g;
+      try {
+        g = await _repo.currentGuardian();
+      } catch (_) {
+        g = null;
+      }
       emit(
         g == null
             ? const AuthState(status: AuthStatus.unauthenticated)
             : AuthState(status: AuthStatus.authenticated, guardian: g),
       );
     });
-    on<MobileOtpRequested>(
-      (e, emit) => _requestOtp(emit, () => _repo.requestOtpForMobile(e.mobile)),
-      transformer: droppable(),
-    );
-    on<LoginSubmitted>(
-      (e, emit) => _requestOtp(
+    on<EmailSignInRequested>(
+      (e, emit) => _signIn(
         emit,
-        () => _repo.requestOtpWithPassword(e.email, e.password),
+        SignInMethod.email,
+        () => _repo.signInWithEmail(schoolId: e.schoolId, email: e.email, password: e.password),
       ),
       transformer: droppable(),
     );
-    on<OtpSubmitted>(_verify, transformer: droppable());
-    on<OtpResendRequested>(_resend, transformer: droppable());
-    on<OtpCancelled>((event, emit) {
-      if (state.isAuthenticated) return;
-      emit(const AuthState(status: AuthStatus.unauthenticated));
-    });
-    on<SocialSignInRequested>((event, emit) async {
-      emit(
-        state.copyWith(
-          status: AuthStatus.authenticating,
-          clearError: true,
-          clearChallenge: true,
-        ),
-      );
+    on<GoogleSignInRequested>(
+      (e, emit) => _signIn(emit, SignInMethod.google, () => _repo.signInWithGoogle(schoolId: e.schoolId)),
+      transformer: droppable(),
+    );
+    on<PasswordResetRequested>((e, emit) async {
+      if (state.busy) return;
+      emit(AuthState(status: state.status, resetSending: true));
       try {
-        final g = await _repo.signInWithProvider(event.provider);
-        emit(
-          AuthState(
-            status: AuthStatus.authenticated,
-            guardian: g,
-            provider: event.provider,
-          ),
-        );
-      } catch (e) {
-        emit(
-          AuthState(status: AuthStatus.unauthenticated, error: errorMessage(e)),
-        );
+        await _repo.sendPasswordReset(e.email);
+        emit(AuthState(status: state.status, resetSentTo: e.email.trim()));
+      } catch (err) {
+        emit(AuthState(status: state.status, error: errorMessage(err)));
       }
     }, transformer: droppable());
+    on<AuthMessageCleared>((event, emit) {
+      if (state.isAuthenticated || state.busy) return;
+      emit(AuthState(status: state.status));
+    });
     on<LogoutRequested>((event, emit) async {
       await _repo.logout();
       emit(const AuthState(status: AuthStatus.unauthenticated));
@@ -69,76 +62,19 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
   final IAuthRepository _repo;
 
-  Future<void> _requestOtp(
-    Emitter<AuthState> emit,
-    Future<OtpChallenge> Function() request,
-  ) async {
-    emit(
-      state.copyWith(
-        status: AuthStatus.authenticating,
-        clearError: true,
-        clearChallenge: true,
-        attempts: 0,
-      ),
-    );
+  Future<void> _signIn(Emitter<AuthState> emit, SignInMethod method, Future<Guardian?> Function() signIn) async {
+    if (state.isAuthenticated) return;
+    emit(const AuthState(status: AuthStatus.authenticating));
     try {
-      final c = await request();
-      // backends without a passcode step (Firebase email login) sign in directly
-      if (c.verified) {
-        emit(
-          AuthState(
-            status: AuthStatus.authenticated,
-            guardian: await _repo.verifyOtp(c, ''),
-          ),
-        );
-        return;
-      }
-      emit(AuthState(status: AuthStatus.otpSent, challenge: c));
-    } catch (e) {
+      final g = await signIn();
       emit(
-        AuthState(status: AuthStatus.unauthenticated, error: errorMessage(e)),
+        g ==
+                null // Google picker cancelled: back to the form, no message
+            ? const AuthState(status: AuthStatus.unauthenticated)
+            : AuthState(status: AuthStatus.authenticated, guardian: g, method: method),
       );
-    }
-  }
-
-  Future<void> _verify(OtpSubmitted event, Emitter<AuthState> emit) async {
-    final c = state.challenge;
-    if (c == null || state.status != AuthStatus.otpSent) return;
-    if (state.attemptsExhausted) {
-      emit(state.copyWith(error: 'Too many attempts. Request a new code.'));
-      return;
-    }
-    emit(state.copyWith(status: AuthStatus.verifying, clearError: true));
-    try {
-      final g = await _repo.verifyOtp(c, event.code);
-      emit(AuthState(status: AuthStatus.authenticated, guardian: g));
     } catch (e) {
-      final attempts = state.attempts + 1;
-      final left = OtpChallenge.maxAttempts - attempts;
-      emit(
-        state.copyWith(
-          status: AuthStatus.otpSent,
-          attempts: attempts,
-          error: left > 0
-              ? '${errorMessage(e)} $left ${left == 1 ? 'attempt' : 'attempts'} left.'
-              : 'Too many attempts. Request a new code.',
-        ),
-      );
-    }
-  }
-
-  Future<void> _resend(
-    OtpResendRequested event,
-    Emitter<AuthState> emit,
-  ) async {
-    final c = state.challenge;
-    if (c == null || state.status != AuthStatus.otpSent) return;
-    emit(state.copyWith(resending: true, clearError: true));
-    try {
-      final next = await _repo.resendOtp(c, event.channel);
-      emit(AuthState(status: AuthStatus.otpSent, challenge: next));
-    } catch (e) {
-      emit(state.copyWith(resending: false, error: errorMessage(e)));
+      emit(AuthState(status: AuthStatus.unauthenticated, error: errorMessage(e)));
     }
   }
 }

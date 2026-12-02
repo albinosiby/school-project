@@ -42,3 +42,8 @@ class AcknowledgeNotification extends NotificationsEvent {
   @override
   List<Object?> get props => [id];
 }
+
+/// Removes every read notification from the centre (hidden on this device: parents may only set `read`).
+class ClearReadNotifications extends NotificationsEvent {
+  const ClearReadNotifications();
+}

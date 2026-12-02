@@ -2,7 +2,9 @@
 // StoreAdapter, plus a rules-conformance sweep over all of them (see website/firestore.rules, teacher section).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teacher_app/di/injection.dart';
+import 'package:teacher_app/modules/attendance/models/attendance_models.dart' show MedicalSlip;
 import 'package:teacher_app/modules/attendance/models/marks_models.dart';
+import 'package:teacher_app/modules/attendance/screens/medical_slips_screen.dart' show excusedNote;
 import 'package:teacher_app/utils/services/data_store.dart';
 import 'package:teacher_app/utils/services/firebase/store_adapters.dart';
 import 'helpers/firebase_app.dart';
@@ -338,6 +340,27 @@ void main() {
       expect(a.write(ctx, remote, {'id': 'nope', 'status': 'Approved'}), isEmpty);
       expect(isMedicalLeave({'type': 'Medical Leave'}), isTrue);
       expect(isMedicalLeave({'cat': 'leave', 'type': 'Personal Leave'}), isFalse);
+    });
+
+    test('medical slips: the uploaded file (url, path, type), the old name-only field and the excusal count', () {
+      const a = MedicalSlipsAdapter();
+      final rows = a.build(ctx, {
+        'student_leaves': [
+          {'id': 'u1', 'studentId': 'stu_1', 'classId': 'cls_10B', 'from': '2026-11-05', 'cat': 'medical', 'status': 'Approved', 'excusedMarks': 4, 'attachmentName': 'slip.jpg',
+            'attachment': {'name': 'slip.jpg', 'url': 'https://files.example/slip.jpg', 'path': 'schools/s/leave-slips/cls_10B/stu_1/1_slip.jpg', 'type': 'image/jpeg', 'size': 900}},
+          {'id': 'u2', 'studentId': 'stu_1', 'classId': 'cls_10B', 'from': '2026-11-01', 'cat': 'medical', 'status': 'Pending', 'attachmentName': 'old_slip.pdf'},
+        ],
+        'staff': [{'id': 'stf_025', 'name': 'Mrs. Anita Sharma'}],
+      });
+      final up = MedicalSlip.fromJson(rows.first), old = MedicalSlip.fromJson(rows.last);
+      expect((up.file, up.fileUrl, up.filePath, up.fileType, up.hasFile, up.excusedMarks),
+          ('slip.jpg', 'https://files.example/slip.jpg', 'schools/s/leave-slips/cls_10B/stu_1/1_slip.jpg', 'image/jpeg', true, 4));
+      expect((old.file, old.hasFile, old.excusedMarks), ('old_slip.pdf', false, null));
+      expect(MedicalSlip.fromJson(up.toJson()), up);
+      expect(excusedNote(up), '4 absence entries marked Excused');
+      expect(excusedNote(MedicalSlip.fromJson({...up.toJson(), 'excusedMarks': 1})), '1 absence entry marked Excused');
+      expect(excusedNote(MedicalSlip.fromJson({...up.toJson(), 'excusedMarks': 0})), 'No absences were marked on these dates');
+      expect(excusedNote(old), 'Absences on these dates are being marked Excused');
     });
 
     test('attendance, check-in and regularization ids and stamps', () {

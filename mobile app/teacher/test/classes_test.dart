@@ -474,7 +474,7 @@ void main() {
       await t.pumpAndSettle();
       await tapText(t, 'Send Request');
       expect(db.list('cl_doc_requests').where((r) => r['studentId'] == 'stu_101').length, 1);
-      expect(find.text('PENDING REQUESTS'), findsOneWidget);
+      expect(find.text('OPEN REQUESTS'), findsOneWidget);
     });
 
     testWidgets('new homework validates, sets it for the class and opens it', (t) async {

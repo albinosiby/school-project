@@ -36,13 +36,13 @@ describe("Resources", () => {
     expect(card("Res vid1").querySelector("img")).toHaveAttribute("src", "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
     expect(card("Res pdf1")).toHaveTextContent("PDF · Mathematics · 2 KB");
     expect(within(card("Res pdf1")).getByRole("link", { name: "Open Res pdf1" })).toHaveAttribute("href", "https://files.test/pdf1.pdf");
-    expect(screen.getByRole("tab", { name: /^All\s*\(3\)$/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /^Shared with parents\s*\(1\)$/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Videos\s*\(1\)$/ }));
+    expect(screen.getByRole("tab", { name: /^All\s*3$/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Shared with parents\s*1$/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^Videos\s*1$/ }));
     expect(titles()).toEqual(["Res vid1"]);
-    await user.click(screen.getByRole("tab", { name: /^Only me\s*\(2\)$/ }));
+    await user.click(screen.getByRole("tab", { name: /^Only me\s*2$/ }));
     expect(titles()).toEqual(["Res drv1", "Res pdf1"]);
-    await user.click(screen.getByRole("tab", { name: /^All\s*\(3\)$/ }));
+    await user.click(screen.getByRole("tab", { name: /^All\s*3$/ }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Class" }), "cls_10B");
     expect(titles()).toEqual(["Res vid1", "Res pdf1"]);
     await user.type(screen.getByRole("textbox", { name: "Search resources" }), "pdf1");

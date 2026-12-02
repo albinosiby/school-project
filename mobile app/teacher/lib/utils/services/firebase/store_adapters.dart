@@ -1613,7 +1613,12 @@ class MedicalSlipsAdapter extends StoreAdapter {
         'from': d['from'] ?? '',
         'to': d['to'] ?? d['from'] ?? '',
         'days': _days(d),
-        'file': att is Map ? '${att['name'] ?? ''}' : '${att ?? ''}',
+        'file': att is Map ? '${att['name'] ?? ''}' : '${att ?? d['attachmentName'] ?? ''}',
+        // the parent app's upload (Storage leave-slips/…): {name, url, path, type, size}
+        if (att is Map && '${att['url'] ?? ''}'.startsWith('http')) 'fileUrl': '${att['url']}',
+        if (att is Map && att['path'] != null) 'filePath': '${att['path']}',
+        if (att is Map && (att['type'] ?? att['contentType']) != null) 'fileType': '${att['type'] ?? att['contentType']}',
+        if (d['excusedMarks'] is num) 'excusedMarks': (d['excusedMarks'] as num).toInt(),
         'uploader': '${d['by'] ?? d['name'] ?? 'Parent'}',
         'uploadedAt': '${d['appliedOn'] ?? d['createdAt'] ?? ''}',
         'status': '${d['status'] ?? 'Pending'}',

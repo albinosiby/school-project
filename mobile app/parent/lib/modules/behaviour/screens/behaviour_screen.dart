@@ -5,11 +5,13 @@ import '../../../config/routes/routes.dart';
 import '../../../core/widgets/child_data_view.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../../utils/services/link_launcher.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../family/models/family_models.dart';
 import '../../home/screens/widgets/parent_page_scaffold.dart';
 import '../bloc/behaviour_bloc.dart';
 import '../models/behaviour_models.dart';
+import '../../academics/screens/widgets/academic_widgets.dart';
 import 'widgets/conduct_entry_card.dart';
 
 /// Figma "1.2 Behaviour": conduct pulse, merit stats, filtered activity log (acknowledge guidance
@@ -70,6 +72,19 @@ class _BehaviourBodyState extends State<_BehaviourBody> {
         ),
         SizedBox(height: 10.h),
         Text(e.note, style: T.body.copyWith(color: C.onSurface)),
+        if (e.evidenceUrl != null) ...[
+          SizedBox(height: 10.h),
+          AppFileChip(
+            key: const Key('conduct-evidence'),
+            name: e.evidenceName ?? 'Attachment',
+            sub: 'Attached by ${e.teacher}',
+            tone: Tone.brand,
+            onTap: () async {
+              final ok = await getIt<LinkLauncher>().open(e.evidenceUrl!);
+              if (!ok && ctx.mounted) AppDialogs.showSnackBar(ctx, message: 'Could not open the attachment.');
+            },
+          ),
+        ],
         if (e.parentNote != null) ...[
           SizedBox(height: 10.h),
           AppInfoTile(
@@ -110,93 +125,15 @@ class _BehaviourBodyState extends State<_BehaviourBody> {
     return ListView(
       padding: EdgeInsets.fromLTRB(S.page, 8.h, S.page, 32.h),
       children: [
-        AppSurfaceCard(
-          hero: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const AppEyebrow('Overall Conduct Pulse'),
-                        SizedBox(height: 8.h),
-                        Text.rich(
-                          TextSpan(
-                            text: '${r.positiveIndex}%',
-                            style: T.title.copyWith(
-                              fontSize: 32.sp,
-                              color: C.onSurface,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: '  Positive Index',
-                                style: T.h3.copyWith(color: C.primary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          r.percentile,
-                          style: T.small.copyWith(color: C.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 48.r,
-                    height: 48.r,
-                    decoration: BoxDecoration(
-                      color: C.primary,
-                      borderRadius: BorderRadius.circular(R.md),
-                    ),
-                    child: Icon(
-                      Icons.sentiment_satisfied_alt_rounded,
-                      color: Colors.white,
-                      size: 26.r,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 14.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppMetricBox(
-                      icon: Icons.star_rounded,
-                      badge: newPraise > 0 ? '+$newPraise new' : null,
-                      value: '${r.praiseStars}',
-                      label: 'Praise Stars',
-                    ),
-                  ),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: AppMetricBox(
-                      icon: Icons.shield_outlined,
-                      badge: r.activeFlags == 0 ? 'Clean' : 'Review',
-                      tone: r.activeFlags == 0 ? Tone.success : Tone.warning,
-                      value: '${r.activeFlags}',
-                      label: 'Active Flags',
-                    ),
-                  ),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: AppMetricBox(
-                      icon: Icons.emoji_events_outlined,
-                      badge: 'Rank #${r.rank}',
-                      value:
-                          '${r.meritsLogged >= 0 ? '+' : ''}${r.meritsLogged}',
-                      label: 'Merits Logged',
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+        AcademicHero(
+          eyebrow: 'Overall conduct pulse',
+          value: '${r.positiveIndex}%',
+          label: r.percentile.isEmpty ? 'Positive index' : 'Positive index\n${r.percentile}',
+          stats: [
+            ('${r.praiseStars}', newPraise > 0 ? 'Stars • +$newPraise new' : 'Praise stars'),
+            ('${r.activeFlags}', r.activeFlags == 0 ? 'Flags • Clean' : 'Flags • Review'),
+            ('${r.meritsLogged >= 0 ? '+' : ''}${r.meritsLogged}', r.rank > 0 ? 'Merits • Rank #${r.rank}' : 'Merits logged'),
+          ],
         ),
         SizedBox(height: 16.h),
         AppSolidChips(
@@ -214,8 +151,6 @@ class _BehaviourBodyState extends State<_BehaviourBody> {
         SizedBox(height: 16.h),
         Row(
           children: [
-            Icon(Icons.history_edu_rounded, size: 18.r, color: C.primary),
-            SizedBox(width: 8.w),
             Expanded(
               child: Text(
                 'Conduct Activity Log',
@@ -255,7 +190,9 @@ class _BehaviourBodyState extends State<_BehaviourBody> {
           Text('Teacher Remarks', style: T.h3.copyWith(color: C.onSurface)),
           SizedBox(height: 10.h),
           for (final m in r.remarks)
-            AppSurfaceCard(
+            AppCard(
+              radius: R.xl,
+              padding: EdgeInsets.all(14.r),
               margin: EdgeInsets.only(bottom: 10.h),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,8 +224,8 @@ class _BehaviourBodyState extends State<_BehaviourBody> {
             ),
         ],
         SizedBox(height: 6.h),
-        AppSurfaceCard(
-          color: C.panel,
+        PanelCard(
+          padding: EdgeInsets.all(16.r),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

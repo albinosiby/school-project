@@ -9,6 +9,9 @@ class AppConstants {
   static const String themeKey = 'app_theme';
   static const String onboardingKey = 'onboarding_complete';
   static const String selectedChildKey = 'selected_child';
+  /// Sign-in: the school directory saved for the next start, and the school the parent chose (JSON).
+  static const String institutionsCacheKey = 'institutions_cache';
+  static const String chosenInstitutionKey = 'chosen_institution';
 
   // Responsive design frame (Figma "Parent App ( 402 * 874)")
   static const double designWidth = 402;

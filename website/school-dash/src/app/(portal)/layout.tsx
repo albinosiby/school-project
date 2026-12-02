@@ -3,6 +3,7 @@ import { AuthGuard } from "@/components/AuthGuard";
 import { CollectionGuard } from "@/components/CollectionGuard";
 import { PortalShell } from "@/components/portal/PortalShell";
 import { LoadingSkeleton, ToastProvider } from "@/components/ui";
+import "./portal.css";
 
 /** /me/**: the staff portal (docs/STAFF_PORTAL_CONTRACT.md), for teacher, staff, driver and attendant accounts. */
 export default function PortalLayout({ children }: { children: React.ReactNode }) {

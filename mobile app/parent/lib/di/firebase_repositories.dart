@@ -2,12 +2,16 @@ import '../modules/resources/repositories/firebase_resource_repository.dart';
 import '../modules/resources/repositories/resource_repository_interface.dart';
 import '../utils/services/cache_service.dart';
 import 'package:get_it/get_it.dart';
-import '../modules/auth/repositories/firebase_registration_repository.dart';
+import '../modules/institutions/repositories/firebase_institution_repository.dart';
+import '../modules/institutions/repositories/institution_repository_interface.dart';
 import '../modules/consent/repositories/consent_repository_interface.dart';
 import '../modules/consent/repositories/firebase_consent_repository.dart';
-import '../modules/auth/repositories/registration_repository_interface.dart';
+import '../modules/tests/repositories/firebase_test_repository.dart';
+import '../modules/tests/repositories/test_repository_interface.dart';
 import '../modules/behaviour/repositories/behaviour_repository_interface.dart';
 import '../modules/behaviour/repositories/firebase_behaviour_repository.dart';
+import '../modules/documents/repositories/document_request_repository_interface.dart';
+import '../modules/documents/repositories/firebase_document_request_repository.dart';
 import '../modules/notifications/repositories/firebase_notification_repository.dart';
 import '../modules/notifications/repositories/notification_repository_interface.dart';
 import '../modules/profile/repositories/firebase_profile_repository.dart';
@@ -58,6 +62,7 @@ void registerFirebaseRepositories(GetIt getIt) {
   final session = ParentSession(onClear: () => getIt<CacheService>().clear());
   replace<ParentSession>(session);
   replace<ParentPushService>(ParentPushService());
+  replace<IInstitutionRepository>(FirebaseInstitutionRepository(getIt<LocalStorageService>()));
   replace<IAuthRepository>(FirebaseAuthRepository(session, getIt()));
   replace<IFamilyRepository>(FirebaseFamilyRepository(session));
   replace<IAttendanceRepository>(FirebaseAttendanceRepository(session));
@@ -78,8 +83,9 @@ void registerFirebaseRepositories(GetIt getIt) {
   replace<IPtmRepository>(FirebasePtmRepository(session, getIt()));
   replace<ITransportRepository>(FirebaseTransportRepository(session, storage));
   replace<IConsentRepository>(FirebaseConsentRepository(session));
-  // conduct records and parent registration have no parent-readable data in the contract yet
-  replace<IBehaviourRepository>(FirebaseBehaviourRepository());
-  replace<IRegistrationRepository>(FirebaseRegistrationRepository());
+  replace<ITestRepository>(FirebaseTestRepository(session));
+  // shared behaviour logs and document requests (par_behaviour / par_doc_requests, classShare.js)
+  replace<IBehaviourRepository>(FirebaseBehaviourRepository(session));
+  replace<IDocumentRequestRepository>(FirebaseDocumentRequestRepository(session));
   // settings stay on the device (LocalSettingsRepository)
 }

@@ -13,8 +13,10 @@ import 'modules/academics_routes.dart';
 import 'modules/auth_routes.dart';
 import 'modules/home_routes.dart';
 import 'modules/messages_routes.dart';
+import 'modules/notices_routes.dart';
 import 'modules/profile_routes.dart';
 import 'modules/student_routes.dart';
+import 'modules/tests_routes.dart';
 import 'routes.dart';
 
 final _tabs = [
@@ -44,7 +46,7 @@ class GoRouterRefreshStream extends ChangeNotifier {
   }
 }
 
-/// Auth guard: signed-out users only see login / forgot password; signed-in users skip them.
+/// Auth guard: signed-out users only see sign-in (the school is picked there); signed-in users skip it.
 String? authRedirect(AuthState auth, String location) {
   if (auth.status == AuthStatus.unknown) return null;
   final signedIn = auth.isAuthenticated;
@@ -53,38 +55,49 @@ String? authRedirect(AuthState auth, String location) {
   return null;
 }
 
-GoRouter createRouter(
-  AuthBloc auth, {
-  String initialLocation = RoutePaths.home,
-}) => GoRouter(
+GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home}) => GoRouter(
   initialLocation: initialLocation,
   refreshListenable: GoRouterRefreshStream(auth.stream),
   redirect: (context, state) => authRedirect(auth.state, state.matchedLocation),
   routes: [
     ...authRoutes,
     StatefulShellRoute.indexedStack(
-      builder: (context, state, shell) => AdaptiveScaffold(navigationShell: shell, destinations: _tabs, title: 'Edvio Parent'),
+      builder: (context, state, shell) =>
+          AdaptiveScaffold(navigationShell: shell, destinations: _tabs, title: 'Edvio Parent'),
       branches: [
-        StatefulShellBranch(routes: [GoRoute(path: RoutePaths.home, builder: (_, _) => const HomeScreen())]),
-        StatefulShellBranch(routes: [GoRoute(path: RoutePaths.academics, builder: (_, s) => AcademicsScreen(section: s.uri.queryParameters['section']))]),
-        StatefulShellBranch(routes: [GoRoute(path: RoutePaths.fees, builder: (_, _) => const FeesScreen())]),
-        StatefulShellBranch(routes: [GoRoute(path: RoutePaths.messages, builder: (_, _) => const MessagesScreen())]),
-        StatefulShellBranch(routes: [GoRoute(path: RoutePaths.more, builder: (_, _) => const MoreScreen())]),
+        StatefulShellBranch(
+          routes: [GoRoute(path: RoutePaths.home, builder: (_, _) => const HomeScreen())],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: RoutePaths.academics,
+              builder: (_, s) => AcademicsScreen(section: s.uri.queryParameters['section']),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [GoRoute(path: RoutePaths.fees, builder: (_, _) => const FeesScreen())],
+        ),
+        StatefulShellBranch(
+          routes: [GoRoute(path: RoutePaths.messages, builder: (_, _) => const MessagesScreen())],
+        ),
+        StatefulShellBranch(
+          routes: [GoRoute(path: RoutePaths.more, builder: (_, _) => const MoreScreen())],
+        ),
       ],
     ),
     // Module routes. Fixed paths are listed before their ":id" siblings inside each module file.
     ...homeRoutes,
     ...academicsRoutes,
     ...messagesRoutes,
+    ...noticesRoutes,
     ...profileRoutes,
     ...studentRoutes,
+    ...testsRoutes,
   ],
   errorBuilder: (context, state) => DetailScaffold(
     title: 'Page not found',
-    body: AppEmptyState(
-      'Nothing here yet',
-      hint: 'No screen for ${state.uri}',
-      icon: Icons.explore_off_outlined,
-    ),
+    body: AppEmptyState('Nothing here yet', hint: 'No screen for ${state.uri}', icon: Icons.explore_off_outlined),
   ),
 );

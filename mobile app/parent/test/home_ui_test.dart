@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parent_app/config/routes/routes.dart';
 import 'package:parent_app/design_system/design_system.dart';
+import 'package:parent_app/modules/leave/models/leave_models.dart';
+import 'package:parent_app/modules/leave/screens/widgets/leave_slip_picker.dart';
 import 'package:parent_app/modules/transport/bloc/track_live_bloc.dart';
 import 'helpers/pump_app.dart';
 
@@ -69,11 +71,12 @@ void main() {
   tearDown(() => TrackLiveBloc.pollInterval = const Duration(seconds: 4));
 
   group('Home', () {
-    testWidgets('child card, bus and attendance cards', (t) async {
+    testWidgets('greeting, child status card, bus card', (t) async {
       await pumpApp(t, location: RoutePaths.home);
+      expect(find.text('Edvio Parent'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Good (morning|afternoon|evening), Mr. Rajesh')), findsOneWidget);
+      expect(find.text('Viewing Aarav Sharma • Class 10-B'), findsOneWidget);
       expect(find.text('Aarav Sharma'), findsWidgets);
-      expect(find.text('2 Children'), findsOneWidget);
-      expect(find.text('Secured RFID'), findsOneWidget);
       expect(find.text("TODAY'S ATTENDANCE"), findsOneWidget);
       expect(find.byKey(const Key('home-term-average')), findsOneWidget);
       if (_weekday) {
@@ -81,7 +84,7 @@ void main() {
         expect(find.text('ETA 12 mins'), findsOneWidget);
         expect(find.text('2 stops remaining'), findsOneWidget);
         expect(find.text('Present Today'), findsOneWidget);
-        expect(find.text('Gate entry verified via RFID Badge'), findsOneWidget);
+        expect(find.textContaining('Gate entry verified via RFID Badge'), findsOneWidget);
         // Track Live button and the card itself open Track Live.
         await _tapGoes(
           t,
@@ -99,32 +102,32 @@ void main() {
         find.text("TODAY'S ATTENDANCE"),
         (l) => l == RoutePaths.academicsSection('attendance'),
       );
+      await _tapGoes(
+        t,
+        find.byKey(const Key('home-child-trigger')),
+        (l) => l == RoutePaths.studentProfile,
+      );
     });
 
-    testWidgets('switching child from the pill and the name', (t) async {
+    testWidgets('switching child from the header pill', (t) async {
       await pumpApp(t, location: RoutePaths.home);
-      await t.tap(find.byKey(const Key('home-children-pill')));
+      await t.tap(find.byKey(const Key('child-pill')));
       await t.pumpAndSettle();
       expect(find.text('Switch child'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('switch-stu_ananya')));
+      await t.tap(find.byKey(const ValueKey('child-chip-stu_ananya')));
       await t.pumpAndSettle();
-      expect(find.text('Ananya Sharma'), findsWidgets);
+      expect(find.text('Viewing Ananya Sharma • Class 8-C'), findsOneWidget);
       // weekends show "No School Today" instead
       expect(
         find.textContaining(RegExp('Not Marked Yet|No School Today')),
         findsOneWidget,
       );
-      expect(
-        find.textContaining(
-          RegExp('No RFID gate entry yet|No gate entry on holidays'),
-        ),
-        findsOneWidget,
-      );
-      await t.tap(find.byKey(const Key('home-child-trigger')));
+      expect(find.text('--:--'), findsOneWidget); // no gate entry yet
+      await t.tap(find.byKey(const Key('child-pill')));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('switch-stu_aarav')));
+      await t.tap(find.byKey(const ValueKey('child-chip-stu_aarav')));
       await t.pumpAndSettle();
-      expect(find.text('Roll #14 • CBSE Campus'), findsOneWidget);
+      expect(find.text('Class 10-B • Roll #14'), findsOneWidget);
     });
 
     testWidgets('quick actions open the right screens', (t) async {
@@ -147,8 +150,21 @@ void main() {
       );
     });
 
-    testWidgets('below the fold: links, tasks, notices and support', (t) async {
+    testWidgets('below the fold: attention, schedule and circular', (t) async {
       await pumpApp(t, location: RoutePaths.home);
+      expect(find.text('Needs your attention'), findsOneWidget);
+      await _tapGoes(
+        t,
+        find.text('Homework'),
+        (l) => l == RoutePaths.academicsSection('homework'),
+      );
+      final hw = find.byWidgetPredicate((w) {
+        final k = w.key;
+        return k is ValueKey<String> && k.value.startsWith('attention-hw_') && k.value != 'attention-hw_more';
+      });
+      if (hw.evaluate().isNotEmpty) {
+        await _tapGoes(t, hw.first, (l) => l.startsWith('/academics/homework/'));
+      }
       await _tapGoes(
         t,
         find.text('Timetable'),
@@ -161,45 +177,21 @@ void main() {
           (l) => l == RoutePaths.liveClasses,
         );
       }
-      await _tapGoes(
-        t,
-        find.text('All Tasks'),
-        (l) => l == RoutePaths.academicsSection('homework'),
-      );
-      final task = find.byType(AppElevatedCard).evaluate().isEmpty
-          ? null
-          : find.textContaining('Due ');
-      if (task != null && task.evaluate().isNotEmpty) {
+      final circular = find.text('Latest Circular');
+      if (circular.evaluate().isNotEmpty) {
         await _tapGoes(
           t,
-          task.first,
-          (l) => l.startsWith('/academics/homework/'),
+          find.text('View all'),
+          (l) => l == RoutePaths.circulars,
         );
       }
-      await _tapGoes(t, find.text('PTM Schedule'), (l) => l == RoutePaths.ptm);
-      await _tapGoes(
-        t,
-        find.textContaining('From: ').first,
-        (l) => l.startsWith('/notifications/'),
-      );
-      await _reveal(t, find.text('Support'));
-      await t.tap(find.text('Support'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Accounts Office'));
-      await t.pumpAndSettle();
-      await _snack(t, 'Calling Accounts Office');
-      await t.tap(find.text('Support'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Portal Helpdesk'));
-      await t.pumpAndSettle();
-      await _snack(t, 'Email to Portal Helpdesk');
     });
   });
 
   group('Track Live', () {
     testWidgets('ETA, milestones, map controls, calls and alerts', (t) async {
       await pumpApp(t, location: RoutePaths.trackLive);
-      expect(find.text('TRACK LIVE'), findsOneWidget);
+      expect(find.widgetWithText(DetailHeader, 'Track Live'), findsOneWidget);
       expect(find.textContaining('12 mins'), findsWidgets);
       expect(find.text('Onboard Safe'), findsOneWidget);
       expect(find.textContaining('Drop ETA'), findsOneWidget);
@@ -255,12 +247,8 @@ void main() {
       await _go(t, RoutePaths.more);
     });
 
-    testWidgets('header: bell, avatar and back', (t) async {
+    testWidgets('header: avatar and back', (t) async {
       await pumpApp(t, location: RoutePaths.trackLive);
-      await t.tap(find.byTooltip('Notifications'));
-      await t.pumpAndSettle();
-      expect(_loc(t), RoutePaths.notifications);
-      await _go(t, RoutePaths.trackLive);
       await t.tap(find.byTooltip('My profile'));
       await t.pumpAndSettle();
       expect(_loc(t), RoutePaths.profile);
@@ -275,8 +263,8 @@ void main() {
     testWidgets('pulse, filters, acknowledge, details and actions', (t) async {
       await pumpApp(t, location: RoutePaths.behaviour);
       expect(find.text('OVERALL CONDUCT PULSE'), findsOneWidget);
-      expect(find.text('Review'), findsOneWidget); // one open flag
-      expect(find.text('Rank #3'), findsOneWidget);
+      expect(find.text('Flags • Review'), findsOneWidget); // one open flag
+      expect(find.text('Merits • Rank #3'), findsOneWidget);
 
       await _press(t, find.text('Guidance & Notes (2)'));
       expect(find.text('Late Homework Submission'), findsOneWidget);
@@ -310,11 +298,11 @@ void main() {
       await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(
-        find.text('Clean'),
+        find.text('Flags • Clean'),
         -250,
         scrollable: _vertical.first,
       );
-      expect(find.text('Clean'), findsOneWidget);
+      expect(find.text('Flags • Clean'), findsOneWidget);
 
       final transcript = find.text('Transcript (PDF)');
       await _reveal(t, transcript);
@@ -355,7 +343,13 @@ void main() {
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
 
-      // Simulated attachment, removed and added again.
+      // Attachment (picker replaced in tests), removed and added again.
+      addTearDown(() => leaveSlipPickerOverride = null);
+      leaveSlipPickerOverride = (source) async => LeaveSlipFile(
+        name: source == LeaveSlipSource.pdf ? 'invitation.pdf' : 'invitation.jpg',
+        mime: source == LeaveSlipSource.pdf ? 'application/pdf' : 'image/jpeg',
+        size: 120 * 1024,
+      );
       final box = find.text('Attach an invitation or letter');
       await _reveal(t, box);
       await t.tap(box);
@@ -411,7 +405,7 @@ void main() {
 
   testWidgets('Live classes keep working under the new header', (t) async {
     await pumpApp(t, location: RoutePaths.liveClasses);
-    expect(find.text('LIVE CLASSES'), findsOneWidget);
+    expect(find.widgetWithText(DetailHeader, 'Live classes'), findsOneWidget);
     expect(find.text('Upcoming and live'.toUpperCase()), findsWidgets);
     expect(find.byType(FilledButton), findsWidgets);
   });

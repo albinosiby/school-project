@@ -11,6 +11,7 @@ class DocumentsBloc extends Bloc<DocumentsEvent, DocumentsState> {
     on<DocumentsLoadRequested>(_onLoad);
     on<DocumentRequested>(_onRequest);
     on<DocumentRequestReceived>(_onReceived);
+    on<DocumentRequestAskedAgain>(_onAskAgain);
     on<DocumentRequestCancelled>(_onCancel);
     _sub = _repo.watch().listen((_) {
       if (state.studentId.isNotEmpty) add(DocumentsLoadRequested(state.studentId));
@@ -36,13 +37,18 @@ class DocumentsBloc extends Bloc<DocumentsEvent, DocumentsState> {
     final r = await _repo.addRequest(e.request);
     emit(state.copyWith(
       requests: [r, ...state.requests.where((x) => x.id != r.id)],
-      notice: 'Request for ${r.doc} sent${r.notify ? ' via WhatsApp & SMS' : ''}', bumpNotice: true,
+      notice: 'Request for ${r.doc} sent to the parent app${r.notify ? ' with a notification' : ''}', bumpNotice: true,
     ));
   }
 
   Future<void> _onReceived(DocumentRequestReceived e, Emitter<DocumentsState> emit) async {
     await _repo.markReceived(e.request);
     emit(state.copyWith(notice: '${e.request.doc} received', bumpNotice: true));
+  }
+
+  Future<void> _onAskAgain(DocumentRequestAskedAgain e, Emitter<DocumentsState> emit) async {
+    await _repo.askAgain(e.request, e.note);
+    emit(state.copyWith(notice: 'Asked for ${e.request.doc} again', bumpNotice: true));
   }
 
   Future<void> _onCancel(DocumentRequestCancelled e, Emitter<DocumentsState> emit) async {

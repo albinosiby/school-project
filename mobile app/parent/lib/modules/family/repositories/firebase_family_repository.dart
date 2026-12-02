@@ -29,7 +29,9 @@ class FirebaseFamilyRepository implements IFamilyRepository {
             admissionNo: '${d['grn'] ?? ''}',
             classTeacher: '${cls?['classTeacher'] ?? ''}',
           );
-          return cid.isEmpty ? Stream.value(child(null)) : _session.col('classes').doc(cid).snapshots().map((cls) => child(cls.data()));
+          return cid.isEmpty
+              ? Stream.value(child(null))
+              : _session.col('classes').doc(cid).snapshots().map((cls) => child(cls.data()));
         }),
     ]);
     return children.map((kids) {

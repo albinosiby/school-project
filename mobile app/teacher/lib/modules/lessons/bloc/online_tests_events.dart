@@ -50,3 +50,13 @@ class OnlineTestSaved extends OnlineTestsEvent {
   @override
   List<Object?> get props => [test, publish];
 }
+
+/// The teacher's [marks] for the short answer [questionId] of [result] (a test's results screen).
+class OnlineTestAnswerMarked extends OnlineTestsEvent {
+  const OnlineTestAnswerMarked(this.result, this.questionId, this.marks);
+  final TestResult result;
+  final String questionId;
+  final int marks;
+  @override
+  List<Object?> get props => [result, questionId, marks];
+}

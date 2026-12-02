@@ -22,23 +22,13 @@ class FamilyBloc extends Bloc<FamilyEvent, FamilyState> {
         // a failed refresh keeps the family on screen; only an empty start shows the error
         onError: (e, _) => state.family != null
             ? state
-            : FamilyState(
-                status: LoadStatus.error,
-                error: errorMessage(e),
-                selectedId: state.selectedId,
-              ),
+            : FamilyState(status: LoadStatus.error, error: errorMessage(e), selectedId: state.selectedId),
       ),
       transformer: restartable(),
     );
     on<SelectChild>((event, emit) {
       if (state.children.any((c) => c.id == event.childId)) {
-        emit(
-          FamilyState(
-            status: state.status,
-            family: state.family,
-            selectedId: event.childId,
-          ),
-        );
+        emit(FamilyState(status: state.status, family: state.family, selectedId: event.childId));
       }
     });
     on<ClearFamily>((event, emit) => emit(const FamilyState()));

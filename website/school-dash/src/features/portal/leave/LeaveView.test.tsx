@@ -29,7 +29,7 @@ describe("Leave requests", () => {
     expect(cells[2]).toContain("Withdrawn one");
     expect(cells[2]).toContain("Cancelled");
     expect(screen.queryByText("Other teacher")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Leave requests/ })).toHaveTextContent("(1)");
+    expect(screen.getByRole("tab", { name: /Leave requests/ })).toHaveTextContent(/^Leave requests1$/);
   });
 
   it("Apply for leave writes the app-shaped staff_leaves doc and the approvals mirror", async () => {

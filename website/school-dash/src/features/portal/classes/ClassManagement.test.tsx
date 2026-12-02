@@ -15,7 +15,7 @@ describe("Class management", () => {
   it("shows class performance, attendance by every subject of the timetable, and who needs support", () => {
     signInTeacher(); seed(base());
     renderUI(<ClassManagement classId="cls_10B" />);
-    expect(screen.getByRole("tab", { name: /Leaves/ })).toHaveTextContent("(1)");
+    expect(screen.getByRole("tab", { name: /Leaves/ })).toHaveTextContent("Leaves1");
     // 5 of 6 period-marks present or late; marks 80, 50, 30, 90 → 62.5
     expect(screen.getByText("Class performance").parentElement).toHaveTextContent("Attendance83.3%Marks average62.5%Need support1");
     const bySubject = screen.getByRole("list", { name: "Attendance by subject" });
@@ -63,7 +63,7 @@ describe("Class management", () => {
       ...leave("lv_1", "stu_1", "cls_10B", { name: "Aarav Mehta" }), status: "Approved", decisionNote: "Approved, bring a note", decidedBy: "stf_1", decidedAt: expect.any(String), updatedAt: expect.any(String), updatedBy: ADMIN_UID,
     });
     expect(await screen.findByText("Leave approved for Aarav Mehta")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Decided/ })).toHaveTextContent("(2)");
+    expect(screen.getByRole("tab", { name: /Decided/ })).toHaveTextContent("Decided2");
   });
 
   it("rejects a request without a note and shows decided ones under their tab", async () => {

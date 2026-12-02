@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../../utils/services/link_launcher.dart';
 import '../../school/bloc/school_bloc.dart';
 import '../../school/bloc/school_states.dart';
 import '../../school/models/school_models.dart';
@@ -146,7 +147,7 @@ class _DocumentsViewState extends State<_DocumentsView> {
             ),
           ),
           if (ds.requests.isNotEmpty) ...[
-            const SectionHeader('Pending requests', caps: true),
+            const SectionHeader('Open requests', caps: true),
             for (final r in ds.requests) _RequestCard(r),
           ],
           if (ds.status == DocumentsStatus.loaded && shown.isEmpty)
@@ -187,38 +188,124 @@ class _DocumentsViewState extends State<_DocumentsView> {
   }
 }
 
+/// One open request: pending, asked again, or uploaded by the guardian (files to open, then received / ask again).
 class _RequestCard extends StatelessWidget {
   const _RequestCard(this.r);
   final DocumentRequest r;
+
+  Future<void> _askAgain(BuildContext context) async {
+    final bloc = context.read<DocumentsBloc>();
+    final note = await showAppSheet<String>(context, title: 'Ask Again', subtitle: r.doc, builder: (_) => const _AskAgainForm());
+    if (note != null && note.trim().isNotEmpty) bloc.add(DocumentRequestAskedAgain(r, note));
+  }
+
+  Future<void> _open(BuildContext context, RequestFile f) async {
+    final u = Uri.tryParse(f.url);
+    if ((u == null || !await launchExternal(u)) && context.mounted) showNotice(context, 'Could not open ${f.name}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final bloc = context.read<DocumentsBloc>();
     final due = DateTime.tryParse(r.due);
+    final uploaded = r.uploaded;
+    final again = r.status == 'reupload';
+    final sub = uploaded
+        ? 'Uploaded by the guardian${DateTime.tryParse(r.submittedAt) == null ? '' : ' • ${DateFormat('dd MMM').format(DateTime.parse(r.submittedAt).toLocal())}'}'
+        : '${again ? 'Asked again • ' : ''}Due ${due == null ? r.due : DateFormat('dd MMM yyyy').format(due)} • ${r.priority}';
     return AppCard(
       margin: EdgeInsets.only(bottom: 8.h),
       radius: R.lg,
-      color: C.warningSoft,
-      border: C.warning.withValues(alpha: .4),
+      color: uploaded ? C.primarySoft : C.warningSoft,
+      border: (uploaded ? C.primary : C.warning).withValues(alpha: .4),
       padding: EdgeInsets.fromLTRB(12.w, 8.h, 4.w, 8.h),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.hourglass_top_rounded, color: C.warningDark, size: 22.r),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(r.doc, style: T.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('Due ${due == null ? r.due : DateFormat('dd MMM yyyy').format(due)} • ${r.priority}', style: T.small),
-              ],
-            ),
+          Row(
+            children: [
+              Icon(uploaded ? Icons.file_present_rounded : Icons.hourglass_top_rounded, color: uploaded ? C.primary : C.warningDark, size: 22.r),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.doc, style: T.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(sub, style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              if (uploaded) IconAction(Icons.replay_rounded, 'Ask again', () => _askAgain(context), color: C.warningDark),
+              IconAction(Icons.check_circle_outline_rounded, 'Mark received', () => bloc.add(DocumentRequestReceived(r)), color: C.successDark),
+              IconAction(Icons.close_rounded, 'Cancel request', () => bloc.add(DocumentRequestCancelled(r.id)), color: C.danger),
+            ],
           ),
-          IconAction(Icons.check_circle_outline_rounded, 'Mark received', () => bloc.add(DocumentRequestReceived(r)), color: C.successDark),
-          IconAction(Icons.close_rounded, 'Cancel request', () => bloc.add(DocumentRequestCancelled(r.id)), color: C.danger),
+          if (again && r.reuploadNote.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(left: 32.w, top: 2.h, right: 8.w),
+              child: Text('You asked: ${r.reuploadNote}', style: T.small.copyWith(color: C.warningDark), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+          if (r.files.isNotEmpty) ...[
+            for (final f in r.files)
+              InkWell(
+                onTap: () => _open(context, f),
+                child: Padding(
+                  padding: EdgeInsets.only(left: 32.w, top: 4.h, bottom: 4.h, right: 8.w),
+                  child: Row(
+                    children: [
+                      Icon(f.isPdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined, size: 16.r, color: C.primary),
+                      SizedBox(width: 6.w),
+                      Expanded(
+                        child: Text(f.name, style: T.smallStrong.copyWith(color: C.primary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (r.submissionNote.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(left: 32.w, right: 8.w),
+                child: Text('"${r.submissionNote}"', style: T.small, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
+          ],
         ],
       ),
     );
   }
+}
+
+/// Ask Again sheet: what needs to change (shown to the guardians). Pops with the note.
+class _AskAgainForm extends StatefulWidget {
+  const _AskAgainForm();
+  @override
+  State<_AskAgainForm> createState() => _AskAgainFormState();
+}
+
+class _AskAgainFormState extends State<_AskAgainForm> {
+  final _note = TextEditingController();
+  String? _err;
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final n = _note.text.trim();
+    if (n.isEmpty || n.length > 300) return setState(() => _err = n.isEmpty ? 'Say what needs to change' : 'At most 300 characters');
+    Navigator.pop(context, n);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AppTextField(label: 'WHAT NEEDS TO CHANGE *', controller: _note, maxLines: 3, maxLength: 300, hint: 'e.g. The photo is blurry; please scan both sides'),
+      if (_err != null) Text(_err!, style: T.small.copyWith(color: C.danger)),
+      SizedBox(height: 12.h),
+      AppButton('Ask Again', icon: Icons.replay_rounded, onPressed: _send),
+    ],
+  );
 }
 
 class _DocCard extends StatelessWidget {
@@ -354,8 +441,8 @@ class _RequestFormState extends State<_RequestForm> {
         SizedBox(height: 14.h),
         AppTextField(label: 'NOTE TO PARENT / STUDENT (Optional)', controller: _note, maxLines: 3, hint: 'Add a short instruction...'),
         AppToggleRow(
-          title: 'Notify via WhatsApp & SMS',
-          subtitle: 'Direct upload link sent to registered guardians',
+          title: 'Notify the guardians',
+          subtitle: 'The request is in the parent app either way; this also sends a notification',
           value: _notify,
           onChanged: (v) => setState(() => _notify = v),
         ),

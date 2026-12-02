@@ -95,6 +95,12 @@ Future<void> _chip(WidgetTester t, String label) async {
   await t.pumpAndSettle();
 }
 
+/// Opens a tab of the student profile (Overview / Attendance / Academics / Details).
+Future<void> _profileTab(WidgetTester t, String label) async {
+  await _top(t);
+  await _tap(t, find.descendant(of: find.byKey(const Key('profile-tabs')), matching: find.text(label)));
+}
+
 void _mockClipboard(WidgetTester t) {
   t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
@@ -374,10 +380,11 @@ void main() {
   testWidgets('More: every hub link opens its screen, sign out', (t) async {
     await setUpTestApp(signedIn: true);
     await pumpApp(t, location: RoutePaths.more);
-    expect(find.text('Aarav Sharma'), findsWidgets);
+    expect(find.textContaining('Aarav Sharma'), findsWidgets);
     for (final l in [
       ...moreStudentLinks,
       ...moreClassLinks,
+      ...moreCommunicationLinks,
       ...moreAccountLinks,
     ]) {
       final f = find.byKey(Key('more-${l.route}'));
@@ -387,10 +394,10 @@ void main() {
       await _pop(t);
       expect(_loc(t), RoutePaths.more);
     }
-    // child card -> student profile
+    // profile card -> My Profile
     await _top(t);
-    await _tap(t, find.text('VIEWING'));
-    expect(_loc(t), RoutePaths.studentProfile);
+    await _tap(t, find.byKey(const Key('more-profile-card')));
+    expect(_loc(t), RoutePaths.profile);
     await _pop(t);
     // sign out (cancel first, then confirm)
     final out = find.byKey(const Key('more-sign-out'));
@@ -416,9 +423,6 @@ void main() {
     // header actions
     await _tap(t, find.byTooltip('My profile'), scroll: false);
     expect(_loc(t), RoutePaths.profile);
-    await _pop(t);
-    await _tap(t, find.byTooltip('Notifications'), scroll: false);
-    expect(_loc(t), RoutePaths.notifications);
     await _pop(t);
 
     // attendance card -> Academics attendance; CGPA -> marks
@@ -446,7 +450,8 @@ void main() {
     expect(_loc(t), RoutePaths.certificates);
     await _pop(t);
 
-    // teachers link, medical calls, transport, guardians, documents
+    // Details tab: teachers link, medical calls, guardians, documents
+    await _profileTab(t, 'Details');
     await _show(t, find.text('View all teachers'));
     await _tap(t, find.text('View all teachers'));
     expect(_loc(t), RoutePaths.teachers);
@@ -456,6 +461,8 @@ void main() {
     expect(find.textContaining('Calling Dr. Meera Kapoor'), findsOneWidget);
     await _tap(t, find.byTooltip('Call Sunita Sharma').first);
     expect(find.textContaining('Calling Sunita Sharma'), findsOneWidget);
+    // Overview tab: transport
+    await _profileTab(t, 'Overview');
     await _show(t, find.text('LIVE GPS'));
     await _tap(t, find.text('LIVE GPS'));
     expect(_loc(t), RoutePaths.trackLive);
@@ -463,10 +470,7 @@ void main() {
     await _show(t, find.byTooltip('Call Mahesh Singh'));
     await _tap(t, find.byTooltip('Call Mahesh Singh'));
     expect(find.textContaining('Calling Mahesh Singh'), findsOneWidget);
-    await _show(t, find.text('Update'));
-    await _tap(t, find.text('Update'));
-    expect(_loc(t), RoutePaths.editProfile);
-    await _pop(t);
+    await _profileTab(t, 'Details');
     await _show(t, find.text('Birth_Certificate.pdf'));
     await _tap(t, find.text('Birth_Certificate.pdf'));
     expect(find.textContaining('Opened Birth_Certificate.pdf'), findsOneWidget);
@@ -758,6 +762,7 @@ void main() {
         -300,
         scrollable: _vScroll(),
       );
+      await _tap(t, find.byKey(const Key('child-pill')), scroll: false);
       await _tap(
         t,
         find.byKey(const ValueKey('child-chip-stu_ananya')),

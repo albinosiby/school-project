@@ -35,6 +35,22 @@ class LocalOnlineTestRepository implements IOnlineTestRepository {
   @override
   Future<void> notify(String text) async => _db.add('ts_notices', {'text': text, 'at': DateTime.now().toIso8601String()});
 
+  static const _r = 'ts_test_results';
+
   @override
-  Stream<void> watch() => _db.watch({_c});
+  Future<List<TestResult>> results(String testId) async {
+    final rows = [for (final r in _db.list(_r)) if (r['testId'] == testId) TestResult.fromJson(r)];
+    int byRoll(TestResult a, TestResult b) => (a.roll ?? 1 << 30).compareTo(b.roll ?? 1 << 30);
+    return rows..sort((a, b) => byRoll(a, b) != 0 ? byRoll(a, b) : a.name.compareTo(b.name));
+  }
+
+  @override
+  Future<void> markAnswer(OnlineTest test, TestResult result, String questionId, int marks) async {
+    final manual = {...result.manual, questionId: marks};
+    final g = gradeAnswers(test.questions, result.answers, manual);
+    _db.update(_r, result.id, {'manual': manual, 'marks': g.marks, 'score': g.score, 'total': g.total, 'pending': g.pending, 'percent': g.percent});
+  }
+
+  @override
+  Stream<void> watch() => _db.watch({_c, _r});
 }

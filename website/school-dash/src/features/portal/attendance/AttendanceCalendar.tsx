@@ -42,9 +42,9 @@ export function AttendanceCalendar({ from, to, today, workingDays, missing, allo
   const canApply = range || school(sel.from);
 
   return <div className="space-y-4">
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-container-low p-1.5">
       <Button variant="ghost" size="sm" aria-label="Previous month" disabled={!canBack} onClick={() => shift(-1)}><ChevronLeft size={18} /></Button>
-      <p className="text-base font-semibold" aria-live="polite">{MONTHS_LONG[month.m - 1]} {month.y}</p>
+      <p className="text-base font-bold tracking-tight" aria-live="polite">{MONTHS_LONG[month.m - 1]} {month.y}</p>
       <Button variant="ghost" size="sm" aria-label="Next month" disabled={!canNext} onClick={() => shift(1)}><ChevronRight size={18} /></Button>
     </div>
     <div role="grid" aria-label={`${MONTHS_LONG[month.m - 1]} ${month.y}`} className="grid grid-cols-7 gap-y-1 text-center">
@@ -72,12 +72,12 @@ export function AttendanceCalendar({ from, to, today, workingDays, missing, allo
       })}
     </div>
 
-    {missedInMonth.length > 0 && <div className="space-y-2">
+    {missedInMonth.length > 0 && <div className="space-y-2 rounded-lg bg-error-container/40 p-3">
       <p className="text-sm font-semibold text-error">{missedInMonth.length} {missedInMonth.length === 1 ? "day" : "days"} to mark in {MONTHS_LONG[month.m - 1]}</p>
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]" role="list" aria-label="Days to mark this month">
         {missedInMonth.map((d) => <button key={d} type="button" role="listitem" onClick={() => setSel({ from: d })}
-          className={cn("inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-error/35 px-3 py-1 text-xs font-medium transition-colors hover:bg-error-container/40",
-            sel.from === d && !sel.to ? "bg-error-container/60 text-on-error-container" : "bg-surface-container-lowest")}>
+          className={cn("inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-error/25 transition-colors hover:bg-error-container",
+            sel.from === d && !sel.to ? "bg-error-container text-on-error-container" : "bg-surface-container-lowest")}>
           <AlertCircle size={13} className="text-error" />{fmtDay(d)}
         </button>)}
       </div>
@@ -88,8 +88,8 @@ export function AttendanceCalendar({ from, to, today, workingDays, missing, allo
       <Button variant="ghost" size="sm" className="text-secondary" onClick={() => { setSel({ from: today > end ? end : today }); setMonth({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) }); }}>Today</Button>
     </div>
 
-    <div className="flex items-center gap-3 rounded-lg bg-surface-container-low px-3 py-2.5 text-sm">
-      {range ? <CalendarRange size={18} className="shrink-0 text-secondary" /> : <CalendarDays size={18} className="shrink-0 text-secondary" />}
+    <div className="flex items-center gap-3 rounded-lg bg-info-container/50 px-3 py-2.5 text-sm ring-1 ring-secondary/10">
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[30%] bg-surface-container-lowest text-secondary">{range ? <CalendarRange size={16} /> : <CalendarDays size={16} />}</span>
       <span className="min-w-0 flex-1 truncate font-semibold" data-testid="calendar-selection">{range ? `${fmtDay(sel.from)} – ${fmtDay(sel.to!)}` : fmtDay(sel.from)}</span>
       {range && <span className="shrink-0 text-xs text-on-surface-variant">{schoolDays} school {schoolDays === 1 ? "day" : "days"}</span>}
     </div>

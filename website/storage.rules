@@ -138,6 +138,63 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp)|application/pdf');
       allow delete: if guardian();
     }
+    // Behaviour evidence (cl_behaviour attachment, classShare.js): the teacher uploads into their own folder per log;
+    // the school's staff read it, a student's guardians only while the log is shared with them (par_behaviour/{logId}).
+    match /schools/{sid}/behaviour/{staffId}/{logId}/{file} {
+      function shared() { return firestore.get(/databases/(default)/documents/schools/$(sid)/par_behaviour/$(logId)).data; }
+      function staffReader() {
+        return request.auth != null && me().schoolId == sid && me().role in ['teacher', 'staff'] && me().get('staffId', '') != '';
+      }
+      function guardian() {
+        return request.auth != null && me().schoolId == sid && me().role == 'parent' && parentSession(me())
+          && firestore.exists(/databases/(default)/documents/schools/$(sid)/par_behaviour/$(logId))
+          && shared().get('teacherId', '') == staffId && shared().get('studentId', '') in me().get('studentIds', []);
+      }
+      function owner() { return request.auth != null && me().schoolId == sid && me().role == 'teacher' && me().get('staffId', '') == staffId; }
+      allow read: if staffReader() || isAdmin(sid) || guardian();
+      allow create: if owner() && file.matches('[0-9]+_[A-Za-z0-9._-]{1,80}')
+        && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg)|application/pdf');
+      allow delete: if owner();
+    }
+    // Documents a teacher asked a student's guardians for (cl_doc_requests -> par_doc_requests, classShare.js): the
+    // guardians upload photos / PDFs until the school has received it; the requesting teacher, the class teacher, the
+    // guardians and the office read them. The Firestore doc par_doc_submissions lists the files.
+    match /schools/{sid}/doc-requests/{requestId}/{file} {
+      function docRequest() { return firestore.get(/databases/(default)/documents/schools/$(sid)/par_doc_requests/$(requestId)).data; }
+      function guardian() {
+        return request.auth != null && me().schoolId == sid && me().role == 'parent' && parentSession(me())
+          && docRequest().get('studentId', '') in me().get('studentIds', []);
+      }
+      function requestTeacher() {
+        return request.auth != null && me().schoolId == sid && me().role == 'teacher' && me().get('staffId', '') != ''
+          && (docRequest().get('teacherId', '') == me().staffId
+            || firestore.get(/databases/(default)/documents/schools/$(sid)/classes/$(docRequest().get('classId', 'none'))).data.get('classTeacherId', '') == me().staffId);
+      }
+      allow read: if guardian() || requestTeacher() || isAdmin(sid);
+      allow create: if guardian() && docRequest().get('status', 'pending') != 'received' && file.matches('[0-9]+_[A-Za-z0-9._-]{1,80}')
+        && request.resource.size > 0 && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp)|application/pdf');
+      allow delete: if guardian() && docRequest().get('status', 'pending') != 'received';
+    }
+    // Leave slips (a doctor's certificate / prescription or a supporting letter) attached to a student_leaves request:
+    // the student's guardians upload photos / PDFs into the child's folder under the child's class; the class teacher
+    // and the office read them. The Firestore request carries {name, url, path, type, size} (firestore.rules leaveSlipOk).
+    match /schools/{sid}/leave-slips/{classId}/{studentId}/{file} {
+      function guardian() {
+        return request.auth != null && me().schoolId == sid && me().role == 'parent' && parentSession(me())
+          && studentId in me().get('studentIds', []) && classId in me().get('classIds', []);
+      }
+      function classTeacher() {
+        return request.auth != null && me().schoolId == sid && me().role == 'teacher' && me().get('staffId', '') != ''
+          && firestore.get(/databases/(default)/documents/schools/$(sid)/classes/$(classId)).data.get('classTeacherId', '') == me().staffId;
+      }
+      allow read: if guardian() || classTeacher() || isAdmin(sid);
+      allow create: if guardian() && file.matches('[0-9]+_[A-Za-z0-9._-]{1,80}')
+        && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp)|application/pdf');
+      allow delete: if guardian();
+    }
     match /{all=**} {
       allow read, write: if false;
     }

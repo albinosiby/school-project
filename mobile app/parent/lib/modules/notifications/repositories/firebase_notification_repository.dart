@@ -2,13 +2,15 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../utils/services/firebase/parent_session.dart';
 import '../../../utils/services/local_storage_service.dart';
+import '../../notices/repositories/firebase_notice_repository.dart';
 import '../../notices/repositories/notice_repository_interface.dart';
 import '../models/notification_models.dart';
 import 'notification_repository_interface.dart';
 
 /// The guardian's notification centre from `par_notifications` (rows the Cloud Functions write with every push,
-/// data contract §13.4). The parent may only set `read`; "delete" hides a row on this device. Notice rows
-/// (`ntc_{noticeId}_{uid}`) carry the notice id, and acknowledging them writes through the notice repository.
+/// data contract §13.4). The parent may only set `read`; "delete" hides a row on this device. Notice rows carry
+/// `noticeId` (appMessaging.js): reading one is the notice's read receipt, acknowledging writes through the notice
+/// repository.
 class FirebaseNotificationRepository implements INotificationRepository {
   FirebaseNotificationRepository(this._session, this._notices, this._storage);
   final ParentSession _session;
@@ -16,6 +18,7 @@ class FirebaseNotificationRepository implements INotificationRepository {
   final LocalStorageService _storage;
   final _hiddenChanged = StreamController<void>.broadcast();
   final Set<String> _acked = {};
+  final Map<String, String> _noticeOf = {};
 
   String get _hiddenKey => 'notif_hidden:${_session.uid}';
   Set<String> get _hidden => {
@@ -31,13 +34,14 @@ class FirebaseNotificationRepository implements INotificationRepository {
       final q = last;
       if (q == null || out.isClosed) return;
       final hidden = _hidden;
-      out.add(
-        [
-          for (final d in q.docs)
-            if (!hidden.contains(d.id))
-              fromDoc(d.id, d.data(), _session.uid, _acked),
-        ]..sort((a, b) => b.time.compareTo(a.time)),
-      );
+      final list = [
+        for (final d in q.docs)
+          if (!hidden.contains(d.id)) fromDoc(d.id, d.data(), _session.uid, _acked),
+      ]..sort((a, b) => b.time.compareTo(a.time));
+      for (final n in list) {
+        if (n.noticeId != null) _noticeOf[n.id] = n.noticeId!;
+      }
+      out.add(list);
     }
 
     out = StreamController<List<AppNotification>>(
@@ -93,30 +97,14 @@ class FirebaseNotificationRepository implements INotificationRepository {
 
   @override
   Future<void> acknowledge(String id) async {
-    final noticeId = noticeIdOf(id, _session.uid);
+    final noticeId = _noticeOf[id] ?? noticeIdOf(id, _session.uid);
     if (noticeId != null) await _notices.acknowledge(noticeId);
     _acked.add(id);
     await markRead(id);
   }
 
-  /// `ntc_{noticeId}_{uid}` -> noticeId.
-  static String? noticeIdOf(String id, String uid) =>
-      id.startsWith('ntc_') && id.endsWith('_$uid')
-      ? id.substring(4, id.length - uid.length - 1)
-      : null;
-
-  static NotificationCategory categoryOf(Json d) {
-    final title = '${d['title'] ?? ''}'.toLowerCase();
-    return switch ('${d['type'] ?? ''}') {
-      'fees' => NotificationCategory.fees,
-      'notice' when title.startsWith('urgent') =>
-        NotificationCategory.emergency,
-      'notice' || 'message' => NotificationCategory.notice,
-      'attendance' when title.contains('absence') =>
-        NotificationCategory.emergency,
-      _ => NotificationCategory.academic,
-    };
-  }
+  /// `ntc_{noticeId}_{uid}` -> noticeId (rows written before notices carried `noticeId`).
+  static String? noticeIdOf(String id, String uid) => FirebaseNoticeRepository.noticeIdOfRow(id, const {}, uid);
 
   static AppNotification fromDoc(
     String id,
@@ -124,15 +112,17 @@ class FirebaseNotificationRepository implements INotificationRepository {
     String uid,
     Set<String> acked,
   ) {
-    final noticeId = noticeIdOf(id, uid);
-    final urgent = '${d['title'] ?? ''}'.toLowerCase().startsWith('urgent');
+    final noticeId = FirebaseNoticeRepository.noticeIdOfRow(id, d, uid);
+    final title = '${d['title'] ?? ''}';
+    final urgent = title.toLowerCase().startsWith('urgent');
     final route = '${d['route'] ?? ''}';
+    final body = '${d['body'] ?? ''}';
     return AppNotification(
       id: id,
-      category: categoryOf(d),
-      title: '${d['title'] ?? ''}',
-      body: '${d['body'] ?? ''}',
-      summary: '${d['body'] ?? ''}',
+      type: '${d['type'] ?? ''}',
+      title: title,
+      body: body,
+      summary: body.isEmpty ? null : body,
       time: parseTime(d['at']) ?? parseTime(d['createdAt']) ?? DateTime.now(),
       actionLabel: route.isEmpty ? null : 'Open',
       actionRoute: route.isEmpty ? null : route,

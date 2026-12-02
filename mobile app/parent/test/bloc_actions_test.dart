@@ -4,8 +4,6 @@ import 'package:parent_app/di/demo_data.dart';
 import 'package:parent_app/di/injection.dart';
 import 'package:parent_app/modules/attendance/models/attendance_models.dart';
 import 'package:parent_app/modules/attendance/repositories/attendance_repository_interface.dart';
-import 'package:parent_app/modules/auth/bloc/registration_bloc.dart' as reg;
-import 'package:parent_app/modules/auth/repositories/firebase_registration_repository.dart';
 import 'package:parent_app/modules/family/bloc/family_bloc.dart';
 import 'package:parent_app/modules/family/models/family_models.dart';
 import 'package:parent_app/modules/family/repositories/family_repository_interface.dart';
@@ -42,7 +40,7 @@ import 'package:parent_app/utils/exceptions/app_exception.dart';
 import 'helpers/pump_app.dart';
 
 /// Module (BLoC-level) tests for the BLoCs that load a single stream (family, profile, settings, notifications,
-/// chat, new message) and the write BLoCs (leave, PTM, certificates, fees, registration): loading -> loaded,
+/// chat, new message) and the write BLoCs (leave, PTM, certificates, fees): loading -> loaded,
 /// cache-first then fresh, error only without cache, every write with its arguments, success / failure states and
 /// the exact error text. Repositories are hand-written fakes.
 
@@ -185,7 +183,7 @@ class _Leave implements ILeaveRepository {
     required DateTime to,
     required String reason,
     LeaveType type = LeaveType.other,
-    String? attachment,
+    LeaveSlipFile? attachment,
   }) async {
     if (fails != null) throw fails!;
     applied.add({'childId': childId, 'from': from, 'to': to, 'reason': reason, 'type': type, 'attachment': attachment});
@@ -753,9 +751,10 @@ void main() {
   });
 
   group('LeaveApplyBloc', () {
+    const invite = LeaveSlipFile(name: 'invite.pdf', mime: 'application/pdf', size: 2048);
     LeaveApplyEvent ev({String reason = 'Family function in Jaipur', DateTime? from, DateTime? to, int? daysLeft, LeaveType type = LeaveType.familyEvent}) {
       final f = from ?? _monday();
-      return LeaveApplyEvent(childId: 'stu_1', from: f, to: to ?? f, reason: reason, type: type, attachment: 'invite.pdf', daysLeft: daysLeft);
+      return LeaveApplyEvent(childId: 'stu_1', from: f, to: to ?? f, reason: reason, type: type, attachment: invite, daysLeft: daysLeft);
     }
 
     test('validation: reason, date order, weekend-only, balance (exact messages and fields)', () async {
@@ -795,9 +794,25 @@ void main() {
         'to': mon.add(const Duration(days: 1)),
         'reason': 'Family function in Jaipur',
         'type': LeaveType.familyEvent,
-        'attachment': 'invite.pdf',
+        'attachment': invite,
       });
       await sub.cancel();
+      await bloc.close();
+    });
+
+    test('a slip that is too large or not a photo / PDF is refused on the attachment field, before sending', () async {
+      final repo = _Leave();
+      final bloc = LeaveApplyBloc(repo);
+      final f = _monday();
+      for (final (file, msg) in [
+        (const LeaveSlipFile(name: 'scan.pdf', mime: 'application/pdf', size: 10 * 1024 * 1024 + 1), 'scan.pdf is larger than 10 MB.'),
+        (const LeaveSlipFile(name: 'note.docx', mime: 'application/msword', size: 100), 'Attach a photo (JPG, PNG, HEIC) or a PDF.'),
+      ]) {
+        bloc.add(LeaveApplyEvent(childId: 'stu_1', from: f, to: f, reason: 'Fever', type: LeaveType.medical, attachment: file));
+        await _tick();
+        expect(bloc.state.errorFor(LeaveField.attachment), msg);
+      }
+      expect(repo.applied, isEmpty);
       await bloc.close();
     });
 
@@ -995,22 +1010,6 @@ void main() {
       expect(bloc.state.status, PaymentStatus.failure);
       expect(bloc.state.error, 'Could not save the receipt.');
       expect(bloc.state.downloadCount, 0);
-      await bloc.close();
-    });
-  });
-
-  group('RegistrationBloc on the Firebase backend', () {
-    test('lookup and submit point the guardian to the school office', () async {
-      final bloc = reg.RegistrationBloc(FirebaseRegistrationRepository())
-        ..add(reg.StudentLookupRequested('GIS-2021-0142', DateTime(2010, 8, 14)));
-      await _tick();
-      expect(bloc.state.lookup, reg.LookupStatus.failed);
-      expect(bloc.state.lookupError, startsWith('Parent logins are created by the school.'));
-      expect(bloc.state.students, isEmpty);
-      bloc.add(const reg.RegistrationSubmitted(guardianName: 'Mrs. Priya Sharma', relation: 'Mother', phone: '9876543210'));
-      await _tick();
-      expect(bloc.state.submit, reg.SubmitStatus.failed);
-      expect(bloc.state.submitError, 'Verify at least one student first.');
       await bloc.close();
     });
   });

@@ -7,17 +7,176 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:845227645501:android:6a7be14f6073d9a9c0a854",
-        "android_client_info": { "package_name": "tech.tatos.parent_app" }
+        "mobilesdk_app_id": "1:845227645501:android:be764cf3510d1f76c0a854",
+        "android_client_info": {
+          "package_name": "tatos.tech.parent_app"
+        }
       },
       "oauth_client": [
-        { "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com", "client_type": 3 }
+        {
+          "client_id": "845227645501-71ocbkkt90lu4mu2tfc03tsbev2dvtmg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "tatos.tech.parent_app",
+            "certificate_hash": "ba5711122d20e52dcb3940ad86d482b7c1ae932d"
+          }
+        },
+        {
+          "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+          "client_type": 3
+        }
       ],
-      "api_key": [ { "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk" } ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk"
+        }
+      ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
-            { "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com", "client_type": 3 }
+            {
+              "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "845227645501-3qb6hrojq185n8o8p0oclla9sd6u13gd.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "tech.tatos.parentApp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:845227645501:android:edce2b29d3e9917ec0a854",
+        "android_client_info": {
+          "package_name": "tatos.tech.school.driver_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "845227645501-hsn6ptuqg3hl5so4spssmguqnpgqrca5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "tatos.tech.school.driver_app",
+            "certificate_hash": "ba5711122d20e52dcb3940ad86d482b7c1ae932d"
+          }
+        },
+        {
+          "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "845227645501-3qb6hrojq185n8o8p0oclla9sd6u13gd.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "tech.tatos.parentApp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:845227645501:android:5d5931311f2f6229c0a854",
+        "android_client_info": {
+          "package_name": "tatos.tech.teacher_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "845227645501-tknbkeg0j2ihf9d8o0k567b03p75b8tp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "tatos.tech.teacher_app",
+            "certificate_hash": "ba5711122d20e52dcb3940ad86d482b7c1ae932d"
+          }
+        },
+        {
+          "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "845227645501-3qb6hrojq185n8o8p0oclla9sd6u13gd.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "tech.tatos.parentApp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:845227645501:android:6a7be14f6073d9a9c0a854",
+        "android_client_info": {
+          "package_name": "tech.tatos.parent_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "845227645501-mfevp3fkk4n59rdekps22p3g69dc317v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "tech.tatos.parent_app",
+            "certificate_hash": "ba5711122d20e52dcb3940ad86d482b7c1ae932d"
+          }
+        },
+        {
+          "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "845227645501-3qb6hrojq185n8o8p0oclla9sd6u13gd.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "tech.tatos.parentApp"
+              }
+            }
           ]
         }
       }

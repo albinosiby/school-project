@@ -11,6 +11,7 @@ import 'modules/home_di.dart';
 import 'modules/messages_di.dart';
 import 'modules/profile_di.dart';
 import 'modules/student_di.dart';
+import 'modules/tests_di.dart';
 
 final GetIt getIt = GetIt.instance;
 
@@ -40,5 +41,6 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher}) async {
   registerMessagesModule(getIt);
   registerProfileModule(getIt);
   registerStudentModule(getIt);
+  registerTestsModule(getIt);
   if (AppConfig.isFirebase) registerFirebaseRepositories(getIt);
 }

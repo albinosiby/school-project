@@ -4,6 +4,7 @@ import '../../../modules/lessons/screens/lesson_plan_edit_screen.dart';
 import '../../../modules/lessons/screens/lesson_plans_screen.dart';
 import '../../../modules/lessons/screens/online_tests_screen.dart';
 import '../../../modules/lessons/screens/test_edit_screen.dart';
+import '../../../modules/lessons/screens/test_results_screen.dart';
 import '../routes.dart';
 
 /// Full-screen (pushed) routes of the lessons module. Paths come from RoutePaths.
@@ -15,4 +16,5 @@ final List<RouteBase> lessonsRoutes = [
   GoRoute(path: RoutePaths.tests, builder: (_, _) => const OnlineTestsScreen()),
   GoRoute(path: RoutePaths.testNew, builder: (_, _) => const TestEditScreen(id: 'new')),
   GoRoute(path: RoutePaths.testEditPath, builder: (_, st) => TestEditScreen(id: st.pathParameters['id']!)),
+  GoRoute(path: RoutePaths.testResultsPath, builder: (_, st) => TestResultsScreen(id: st.pathParameters['id']!)),
 ];

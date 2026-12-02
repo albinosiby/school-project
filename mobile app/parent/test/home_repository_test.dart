@@ -186,7 +186,7 @@ void main() {
         to: mon.add(const Duration(days: 1)),
         reason: 'Viral fever',
         type: LeaveType.medical,
-        attachment: 'doctor_slip.pdf',
+        attachment: const LeaveSlipFile(name: 'doctor_slip.pdf', mime: 'application/pdf', size: 2048),
       );
       final after = await stream.firstWhere(
         (o) => o.left(LeavePool.medical) == 3,

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:parent_app/modules/auth/screens/login_screen.dart';
 import 'package:parent_app/config/routes/routes.dart';
 import 'package:parent_app/design_system/design_system.dart';
 import 'package:parent_app/di/demo_data.dart';
 import 'package:parent_app/di/injection.dart';
 import 'package:parent_app/modules/academics/screens/academics_screen.dart';
-import 'package:parent_app/modules/auth/screens/welcome_screen.dart';
 import 'package:parent_app/modules/behaviour/screens/behaviour_screen.dart';
 import 'package:parent_app/modules/fees/screens/fees_screen.dart';
 import 'package:parent_app/modules/home/screens/home_screen.dart';
@@ -18,10 +18,8 @@ import 'package:parent_app/modules/live_classes/screens/live_classes_screen.dart
 import 'package:parent_app/modules/messages/screens/messages_screen.dart';
 import 'package:parent_app/modules/more/screens/more_screen.dart';
 import 'package:parent_app/modules/notifications/screens/notifications_screen.dart';
-import 'package:parent_app/modules/profile/screens/profile_screen.dart';
 import 'package:parent_app/modules/ptm/screens/ptm_screen.dart';
 import 'package:parent_app/modules/settings/screens/privacy_policy_screen.dart';
-import 'package:parent_app/modules/settings/screens/settings_screen.dart';
 import 'package:parent_app/modules/student/screens/certificates_screen.dart';
 import 'package:parent_app/modules/student/screens/student_profile_screen.dart';
 import 'package:parent_app/modules/teachers/screens/teachers_screen.dart';
@@ -31,9 +29,7 @@ import 'package:parent_app/modules/transport/screens/track_live_screen.dart';
 import 'helpers/pump_app.dart';
 
 Future<void> tab(WidgetTester t, String label) async {
-  await t.tap(
-    find.descendant(of: find.byType(AppDock), matching: find.text(label)),
-  );
+  await t.tap(find.descendant(of: find.byType(AppDock), matching: find.text(label)));
   await t.pumpAndSettle();
 }
 
@@ -45,18 +41,26 @@ Future<void> go(WidgetTester t, String location) async {
 
 class _EmptyHomework implements IHomeworkRepository {
   @override
-  Stream<List<Homework>> watchHomework(String childId) =>
-      Stream.value(const []);
+  Stream<List<Homework>> watchHomework(String childId) => Stream.value(const []);
   @override
-  Future<void> submit({required String childId, required String homeworkId, required List<PickedHandin> files, String note = ''}) async {}
+  Future<void> submit({
+    required String childId,
+    required String homeworkId,
+    required List<PickedHandin> files,
+    String note = '',
+  }) async {}
 }
 
 class _FailingHomework implements IHomeworkRepository {
   @override
-  Stream<List<Homework>> watchHomework(String childId) =>
-      Stream.error(Exception('offline'));
+  Stream<List<Homework>> watchHomework(String childId) => Stream.error(Exception('offline'));
   @override
-  Future<void> submit({required String childId, required String homeworkId, required List<PickedHandin> files, String note = ''}) async {}
+  Future<void> submit({
+    required String childId,
+    required String homeworkId,
+    required List<PickedHandin> files,
+    String note = '',
+  }) async {}
 }
 
 class _SlowTimetable implements ITimetableRepository {
@@ -96,34 +100,28 @@ void main() {
     await setUpTestApp(signedIn: true);
     await pumpApp(t, location: RoutePaths.more);
     for (final (label, screen) in [
+      // in the order the hub lists them (the list only scrolls down)
       ('Student Profile', StudentProfileScreen),
       ('Certificates', CertificatesScreen),
-      ('Meetings', PtmScreen),
-      ('Teachers', TeachersScreen),
       ('Behaviour', BehaviourScreen),
+      ('Teachers', TeachersScreen),
       ('Track Live', TrackLiveScreen),
+      ('Live Classes', LiveClassesScreen),
       ('Apply Leave', LeaveApplyScreen),
       ('Leave History', LeaveScreen),
-      ('Live Classes', LiveClassesScreen),
+      ('Meetings', PtmScreen),
       ('Notifications', NotificationsScreen),
-      ('My Profile', ProfileScreen),
-      ('Settings', SettingsScreen),
       ('Privacy Policy', PrivacyPolicyScreen),
     ]) {
-      final entry = find.descendant(
-        of: find.byType(MoreScreen),
-        matching: find.text(label),
-      );
+      final entry = find.descendant(of: find.byType(MoreScreen), matching: find.text(label));
       await t.scrollUntilVisible(
         entry,
         200,
-        scrollable: find
-            .descendant(
-              of: find.byType(MoreScreen),
-              matching: find.byType(Scrollable),
-            )
-            .first,
+        scrollable: find.descendant(of: find.byType(MoreScreen), matching: find.byType(Scrollable)).first,
       );
+      // clear of the floating dock
+      await Scrollable.ensureVisible(t.element(entry), alignment: .5);
+      await t.pumpAndSettle();
       await t.tap(entry);
       await t.pumpAndSettle();
       expect(find.byType(screen), findsOneWidget, reason: label);
@@ -143,7 +141,6 @@ void main() {
       RoutePaths.liveClasses,
       RoutePaths.newMessage,
       RoutePaths.profile,
-      RoutePaths.editProfile,
       RoutePaths.settings,
       RoutePaths.privacyPolicy,
       RoutePaths.notifications,
@@ -159,10 +156,11 @@ void main() {
     }
   });
 
-  testWidgets('signed-out users start on Welcome', (t) async {
+  testWidgets('signed-out users start on sign-in with the school search', (t) async {
     await setUpTestApp();
     await pumpApp(t);
-    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byKey(const Key('school-search')), findsOneWidget);
   });
 
   group('loading / empty / error states', () {
@@ -179,16 +177,11 @@ void main() {
       getIt.unregister<IHomeworkRepository>();
       getIt.registerSingleton<IHomeworkRepository>(_FailingHomework());
       await pumpApp(t, location: RoutePaths.academicsSection('homework'));
-      expect(
-        find.text('Something went wrong. Please try again.'),
-        findsOneWidget,
-      );
+      expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
     });
 
-    testWidgets('loading placeholder is shown while data is on its way', (
-      t,
-    ) async {
+    testWidgets('loading placeholder is shown while data is on its way', (t) async {
       await setUpTestApp(signedIn: true);
       getIt.unregister<ITimetableRepository>();
       getIt.registerSingleton<ITimetableRepository>(_SlowTimetable());

@@ -8,10 +8,8 @@ import '../routes.dart';
 final List<RouteBase> messagesRoutes = [
   GoRoute(
     path: RoutePaths.newMessage,
-    builder: (_, s) => NewMessageScreen(
-      contactId: s.uri.queryParameters['to'],
-      draftId: s.uri.queryParameters['draft'],
-    ),
+    builder: (_, s) =>
+        NewMessageScreen(contactId: s.uri.queryParameters['to'], draftId: s.uri.queryParameters['draft']),
   ),
   GoRoute(
     path: RoutePaths.chat,

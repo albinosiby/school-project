@@ -31,7 +31,6 @@ final _routes = <String>[
   RoutePaths.leaveApply,
   RoutePaths.liveClasses,
   RoutePaths.profile,
-  RoutePaths.editProfile,
   RoutePaths.settings,
   RoutePaths.privacyPolicy,
   RoutePaths.notifications,
@@ -44,9 +43,7 @@ final _routes = <String>[
 ];
 
 final _publicRoutes = <String>[
-  RoutePaths.welcome,
   RoutePaths.login,
-  RoutePaths.register,
 ];
 
 final _tappable = find.byWidgetPredicate(

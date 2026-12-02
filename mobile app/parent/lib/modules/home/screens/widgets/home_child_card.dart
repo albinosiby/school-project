@@ -1,238 +1,156 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../../constants/app_constants.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../config/routes/routes.dart';
 import '../../../../design_system/design_system.dart';
-import '../../../family/bloc/family_bloc.dart';
+import '../../../../utils/helpers/date_helper.dart';
+import '../../../attendance/models/attendance_models.dart';
 import '../../../family/models/family_models.dart';
+import '../../models/home_models.dart';
 
-/// Child selector & school identity card (Figma Home): photo badge with class, name with a dropdown,
-/// roll / board, "N Children" switcher and the school bar with the RFID chip.
+/// Today's status and attendance label of the selected child, with its tone.
+(String, Tone) todayStatus(HomeSummary s) {
+  final r = s.attendanceToday;
+  if (!s.isSchoolDay) return ('No School Today', Tone.neutral);
+  if (r == null) return ('Not Marked Yet', Tone.neutral);
+  return switch (r.status) {
+    AttendanceStatus.present => ('Present Today', Tone.success),
+    AttendanceStatus.late => ('Late Today', Tone.warning),
+    AttendanceStatus.halfDay => ('Half Day', Tone.purple),
+    AttendanceStatus.absent => ('Absent Today', Tone.danger),
+    AttendanceStatus.leave => ('On Leave', Tone.brand),
+    AttendanceStatus.holiday => ('Holiday', Tone.neutral),
+  };
+}
+
+/// Child hero / status card (the parent's counterpart of the teacher's "My attendance" card): who is shown,
+/// today's attendance with the RFID gate entry, and the term attendance against the school minimum.
 class HomeChildCard extends StatelessWidget {
-  const HomeChildCard({super.key, required this.child});
+  const HomeChildCard({super.key, required this.child, required this.summary});
   final Child child;
-
-  Future<void> _switch(BuildContext context) {
-    final family = context.read<FamilyBloc>();
-    return showAppSheet<void>(
-      context,
-      title: 'Switch child',
-      subtitle: 'Every tab follows the selected child',
-      useRootNavigator: true,
-      builder: (ctx) => Column(
-        children: [
-          for (final c in family.state.children)
-            ListTile(
-              key: ValueKey('switch-${c.id}'),
-              contentPadding: EdgeInsets.zero,
-              minTileHeight: 56.h,
-              leading: Avatar(
-                c.name,
-                size: 40,
-                tone: c.id == child.id ? Tone.brand : Tone.neutral,
-              ),
-              title: Text(c.name, style: T.bodyStrong),
-              subtitle: Text(
-                'Grade ${c.className} • Roll #${c.rollNo}',
-                style: T.small,
-              ),
-              trailing: c.id == child.id
-                  ? Icon(
-                      Icons.check_circle_rounded,
-                      color: C.primary,
-                      size: 22.r,
-                    )
-                  : null,
-              onTap: () {
-                family.add(SelectChild(c.id));
-                Navigator.of(ctx).pop();
-              },
-            ),
-        ],
-      ),
-    );
-  }
+  final HomeSummary summary;
 
   @override
   Widget build(BuildContext context) {
-    final count = context.select<FamilyBloc, int>(
-      (b) => b.state.children.length,
-    );
-    return AppElevatedCard(
-      padding: EdgeInsets.all(14.w),
+    final (label, tone) = todayStatus(summary);
+    final gate = summary.gateEntry;
+    final avg = summary.termAttendance;
+    final min = summary.minimumAttendance;
+    final ok = avg >= min;
+    final minLabel = min.toStringAsFixed(min == min.roundToDouble() ? 0 : 1);
+    void attendance() => context.go(RoutePaths.academicsSection('attendance'));
+    return AppCard(
+      radius: R.xl,
+      padding: EdgeInsets.all(14.r),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  label: '${child.name}, switch child',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    key: const Key('home-child-trigger'),
-                    borderRadius: BorderRadius.circular(R.md),
-                    onTap: () => _switch(context),
-                    child: Row(
+          Semantics(
+            button: true,
+            label: '${child.name}, class ${child.className}, roll ${child.rollNo}. Open student profile',
+            excludeSemantics: true,
+            child: InkWell(
+              key: const Key('home-child-trigger'),
+              borderRadius: BorderRadius.circular(R.md),
+              onTap: () => context.push(RoutePaths.studentProfile),
+              child: Row(
+                children: [
+                  Avatar(child.name, size: 46),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          width: 54.r,
-                          height: 54.r,
-                          child: Stack(
-                            children: [
-                              Avatar(child.name, size: 48),
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 6.w,
-                                    vertical: 1.h,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: C.primary,
-                                    borderRadius: BorderRadius.circular(R.pill),
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    child.className.replaceAll('-', ''),
-                                    style: T.smallStrong.copyWith(
-                                      color: Colors.white,
-                                      fontSize: 10.sp,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(width: 10.w),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      child.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: T.h2.copyWith(color: C.ink),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 20.r,
-                                    color: C.primary,
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                'Roll #${child.rollNo} • CBSE Campus',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: T.small,
-                              ),
-                            ],
-                          ),
-                        ),
+                        Text(child.name, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text('Class ${child.className} • Roll #${child.rollNo}', style: T.small, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: C.muted, size: 22.r),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(height: 12.h),
+          Divider(height: 1, color: C.border),
+          SizedBox(height: 12.h),
+          InkWell(
+            onTap: attendance,
+            borderRadius: BorderRadius.circular(R.md),
+            child: Row(
+              children: [
+                IconTile(Icons.how_to_reg_outlined, size: 38, tone: tone),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("TODAY'S ATTENDANCE", style: T.capsMuted),
+                      Text(label, style: T.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
                   ),
                 ),
-              ),
+                Icon(Icons.chevron_right_rounded, color: C.muted, size: 22.r),
+              ],
+            ),
+          ),
+          SizedBox(height: 12.h),
+          Row(
+            children: [
+              Expanded(child: _Box('GATE ENTRY', gate == null ? '--:--' : fmtMinute(gate.at.hour * 60 + gate.at.minute))),
               SizedBox(width: 8.w),
-              Semantics(
-                button: true,
-                label: '$count children linked, switch child',
-                excludeSemantics: true,
-                child: InkWell(
-                  key: const Key('home-children-pill'),
-                  borderRadius: BorderRadius.circular(R.pill),
-                  onTap: () => _switch(context),
-                  child: Container(
-                    constraints: BoxConstraints(minHeight: 36.h),
-                    padding: EdgeInsets.symmetric(horizontal: 12.w),
-                    decoration: BoxDecoration(
-                      color: C.indigoSoft.withValues(alpha: .6),
-                      borderRadius: BorderRadius.circular(R.pill),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.people_alt_rounded,
-                          size: 15.r,
-                          color: C.primary,
-                        ),
-                        SizedBox(width: 6.w),
-                        Text(
-                          '$count ${count == 1 ? 'Child' : 'Children'}',
-                          style: T.smallStrong.copyWith(color: C.primary),
-                        ),
-                      ],
-                    ),
-                  ),
+              Expanded(child: _Box('GATE', gate == null ? (summary.isSchoolDay ? 'Not yet' : 'Holiday') : gate.gate)),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _Box(
+                  'TERM',
+                  '${avg.toStringAsFixed(1)}%',
+                  valueKey: const Key('home-term-average'),
+                  color: ok ? C.primary : C.danger,
                 ),
               ),
             ],
           ),
           SizedBox(height: 12.h),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
-            decoration: BoxDecoration(
-              color: C.surface,
-              borderRadius: BorderRadius.circular(R.md),
-              border: Border.all(color: C.cardBorder),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.apartment_rounded, size: 15.r, color: C.primary),
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Text(
-                    AppConstants.schoolName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.small.copyWith(color: C.slate),
-                  ),
-                ),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                  decoration: BoxDecoration(
-                    color: C.emeraldSoft,
-                    borderRadius: BorderRadius.circular(R.sm),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6.r,
-                        height: 6.r,
-                        decoration: const BoxDecoration(
-                          color: C.success,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      SizedBox(width: 5.w),
-                      Text(
-                        'Secured RFID',
-                        style: T.smallStrong.copyWith(
-                          color: C.emerald,
-                          fontSize: 11.sp,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          AppProgress(avg / 100, height: 6, tone: ok ? Tone.brand : Tone.danger),
+          SizedBox(height: 6.h),
+          Text(
+            gate != null
+                ? 'Gate entry verified via RFID Badge • ${ok ? 'meets the $minLabel% minimum' : 'below the $minLabel% minimum'}'
+                : (ok ? 'Term attendance meets the $minLabel% minimum' : 'Term attendance is below the $minLabel% minimum'),
+            style: T.small.copyWith(color: ok ? C.slate : C.danger),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
     );
   }
+}
+
+class _Box extends StatelessWidget {
+  const _Box(this.label, this.value, {this.color, this.valueKey});
+  final String label, value;
+  final Color? color;
+  final Key? valueKey;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+    decoration: BoxDecoration(
+      color: C.surface,
+      borderRadius: BorderRadius.circular(R.md),
+      border: Border.all(color: C.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: T.capsMuted.copyWith(fontSize: 9.5.sp), maxLines: 1, overflow: TextOverflow.ellipsis),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, key: valueKey, style: T.bodyStrong.copyWith(color: color ?? C.ink)),
+        ),
+      ],
+    ),
+  );
 }

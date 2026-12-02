@@ -10,9 +10,9 @@ import 'package:parent_app/modules/fees/repositories/mock_fee_repository.dart';
 import 'package:parent_app/modules/fees/screens/widgets/bank_transfer_flow.dart';
 import 'package:parent_app/modules/leave/models/leave_models.dart';
 import 'package:parent_app/modules/leave/repositories/leave_repository_interface.dart';
+import 'package:parent_app/modules/leave/screens/widgets/leave_slip_picker.dart';
 import 'package:parent_app/modules/messages/models/message_models.dart';
 import 'package:parent_app/modules/messages/repositories/message_repository_interface.dart';
-import 'package:parent_app/modules/profile/screens/edit_profile_screen.dart';
 import 'package:parent_app/utils/helpers/date_helper.dart';
 import 'package:parent_app/utils/services/cache_service.dart';
 import 'helpers/pump_app.dart';
@@ -215,6 +215,36 @@ void main() {
       expect(sent.type, LeaveType.medical);
       expect(sent.reason.trim(), 'Viral fever, doctor advised rest');
     });
+
+    testWidgets('slip: a picked PDF is attached and sent with the request; a file over 10 MB is refused', (t) async {
+      addTearDown(() => leaveSlipPickerOverride = null);
+      var next = const LeaveSlipFile(name: 'huge.pdf', mime: 'application/pdf', size: 11 * 1024 * 1024);
+      final sources = <LeaveSlipSource>[];
+      leaveSlipPickerOverride = (source) async {
+        sources.add(source);
+        return next;
+      };
+      await pumpApp(t, location: RoutePaths.leaveApply);
+      final box = find.text("Attach Doctor's Prescription / Slip");
+      await _reveal(t, box);
+      await _tap(t, box);
+      await _tap(t, find.text('Browse files'));
+      expect(sources, [LeaveSlipSource.pdf]);
+      expect(find.text('huge.pdf is larger than 10 MB.'), findsOneWidget);
+      expect(find.text('huge.pdf'), findsNothing);
+
+      next = const LeaveSlipFile(name: 'doctor_slip.pdf', mime: 'application/pdf', size: 240 * 1024);
+      await _tap(t, box);
+      await _tap(t, find.text('Browse files'));
+      expect(find.text('doctor_slip.pdf'), findsOneWidget);
+      expect(find.textContaining('Uploaded when you submit'), findsOneWidget);
+
+      await _type(t, reason, 'Viral fever, doctor advised rest');
+      await _tap(t, submit);
+      final sent = (await t.runAsync(() => getIt<ILeaveRepository>().watchLeaves(_childId).first))!.first;
+      expect(sent.attachment, 'doctor_slip.pdf');
+      expect(sent.attachmentType, 'application/pdf');
+    });
   });
 
   // ---------------------------------------------------------------------------------- new message
@@ -230,7 +260,7 @@ void main() {
       expect(find.text('Add a subject'), findsOneWidget);
       expect(find.text('Write your message'), findsOneWidget);
 
-      await _tap(t, find.byKey(ValueKey('faculty-ct_${_childId}_class')));
+      await _tap(t, find.byKey(ValueKey('contact-ct_${_childId}_class')));
       await _type(t, subject, '   ');
       await _type(t, body, '        ');
       await _tap(t, send);
@@ -495,80 +525,6 @@ void main() {
       await _type(t, purpose, 'Visas'); // exactly 5
       await _tap(t, submit);
       expect(find.textContaining('Bonafide Certificate requested'), findsOneWidget);
-    });
-  });
-
-  // ---------------------------------------------------------------------------------- edit profile
-  group('Edit profile', () {
-    final name = _in(const ValueKey('edit-name'));
-    final phone = _in(const ValueKey('edit-phone'));
-    final email = _in(const ValueKey('edit-email'));
-    final address = _in(const ValueKey('edit-address'));
-    final eName = _in(const ValueKey('edit-emergency-name'));
-    final ePhone = _in(const ValueKey('edit-emergency-phone'));
-    final save = find.text('Save profile changes');
-
-    testWidgets('required fields, lengths, letters, mobile formats, email, emergency number', (t) async {
-      await pumpApp(t, location: RoutePaths.editProfile);
-
-      for (final f in [name, phone, email, address, eName, ePhone]) {
-        await _type(t, f, '  ');
-      }
-      await _tap(t, save);
-      expect(find.text('Please fix the highlighted fields'), findsOneWidget);
-      await t.ensureVisible(name);
-      expect(find.text('Full name is required'), findsNWidgets(2)); // guardian + emergency contact
-      expect(find.text('Mobile number is required'), findsNWidgets(2));
-      expect(find.text('Email is required'), findsOneWidget);
-      expect(find.text('Address is required'), findsOneWidget);
-
-      await _type(t, name, 'Al');
-      await _type(t, eName, 'R2-D2');
-      await _type(t, phone, '98765 4321'); // 9 digits
-      await _type(t, email, 'rajesh@example');
-      await _type(t, address, 'Sector 14'); // 9 characters
-      await _type(t, ePhone, '5876543210'); // not a mobile prefix
-      await _tap(t, save);
-      expect(find.text('Enter your full name'), findsOneWidget);
-      expect(find.text('Use letters only'), findsOneWidget);
-      expect(find.text('Enter a valid 10-digit mobile number'), findsNWidgets(2));
-      expect(find.text('Enter a valid email address'), findsOneWidget);
-      expect(find.text('Enter your full address'), findsOneWidget);
-
-      await _type(t, name, 'Ali'); // 3: the minimum
-      await _type(t, eName, "Mrs. Priya D'Souza-Sharma");
-      await _type(t, phone, '+91 98765 432101'); // 11 digits
-      await _type(t, address, 'Sector 14A'); // 10: the minimum
-      await _type(t, email, 'rajesh.sharma@example.com');
-      await _type(t, ePhone, '0 98765 43210'); // same number as the guardian, written differently
-      await _tap(t, save);
-      expect(find.text('Enter your full name'), findsNothing);
-      expect(find.text('Use letters only'), findsNothing);
-      expect(find.text('Enter your full address'), findsNothing);
-      expect(find.text('Enter a valid email address'), findsNothing);
-      expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
-
-      await _type(t, phone, '098765-43210');
-      await _tap(t, save);
-      expect(find.text('Enter a valid 10-digit mobile number'), findsNothing);
-      expect(find.text('Use a different number from your own'), findsOneWidget);
-
-      await _type(t, ePhone, '6000000000'); // lowest valid mobile number
-      await _tap(t, save);
-      expect(find.text('Profile updated'), findsOneWidget);
-      final g = getIt<FamilyBloc>().state.guardian!;
-      expect(g.name, 'Ali');
-      expect(g.phone, '+91 98765 43210'); // normalised
-      expect(g.email, 'rajesh.sharma@example.com');
-    });
-
-    test('mobile normaliser', () {
-      expect(normalizeIndianMobile('9876543210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('+91 98765-43210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('(0)9876543210'), '+91 98765 43210');
-      expect(normalizeIndianMobile('5876543210'), isNull);
-      expect(normalizeIndianMobile('987654321'), isNull);
-      expect(normalizeIndianMobile('+1 9876543210'), isNull);
     });
   });
 }

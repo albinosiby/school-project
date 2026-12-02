@@ -388,6 +388,17 @@ Projection shapes (written only by functions):
   parentUid: auth.uid, name}` plus the teacher app's display fields `roll, days, daysLabel ("2 Days"), dateText ("Oct 28 – Oct 29"),
   type ("Personal Leave"|"Medical Leave"), cat ("leave"|"medical"), by ("Mr. X (Father)"), appliedOn`; edit or withdraw (delete) only while Pending. The class teacher decides (teacher app, §4) →
   `status` Approved/Rejected + `decisionNote`.
+  - Slip / supporting document (optional): the parent app uploads a photo or PDF (≤ 10 MB) to Storage
+    `schools/{sid}/leave-slips/{classId}/{studentId}/{millis}_{name}` (guardians write; the guardians, the class teacher and the
+    admin read) and stores `attachment: {name, url (download URL), path, type ("image/jpeg|png|heic|heif|webp"|"application/pdf"), size}`
+    plus `attachmentName` (older readers). Rules (`leaveSlipOk`) check the map keys, the path (own child and class), type and size.
+    Older requests carry only `attachmentName` (no file).
+  - Approved → excused attendance (function `onStudentLeaveExcusal`, functions/leaveExcuse.js): when any request (medical or not)
+    becomes Approved, the student's `A` marks in the class's `ops_attendance` registers on its dates (from..to, ≤ 93 days) become `E`;
+    `onAttendanceForParents` then refreshes `par_attendance`. Back to Pending / Rejected, or deleted → exactly those marks return to
+    `A` (unless changed since). Changed dates / class move the excusal. The server-only record `leave_excusals/{leaveId}` =
+    `{leaveId, studentId, classId, from, to, state: "applied"|"reverted", changes: [{id, date, period, studentId, prev}], updatedAt}`
+    (no client writes; admin reads); the request gets `excusedMarks` (count) and `excusedAt` (parents may not write either).
 - Messages: `msg_threads/thr_{studentId}_{staffId}` = `{studentId, classId, studentName, parentUids, guardian, teacherId, teacher,
   role, lastMessage, lastAt, lastFrom:"parent"|"teacher", unreadParent, unreadTeacher}` and `msg_messages/{id}` = `{threadId,
   studentId, teacherId, parentUids, from:"parent"|"teacher", uid, name, text, at}`. Either side creates the thread and adds
@@ -446,15 +457,20 @@ book one from the parent app (More > Parent-Teacher Meeting).
   login of the school may read slots (no student data on them); the app asks for `startMs >= now` and keeps its child's teachers.
 - `ptm_bookings/{slotId}` (the slot id is the doc id, so a slot holds one booking): `{slotId, teacherId, teacher, studentId,
   classId, studentName, parentUid, parentName, mode, agenda, start, startMs, mins, room, link, status, bookedAt}` with
-  `status` "Scheduled" | "Cancelled" | "Attended" | "Missed"; later `cancelledBy` ("parent"|"school"), `cancelReason`,
+  `status` "Scheduled" | "Cancelled" | "Attended" | "Missed"; later `cancelledBy` ("parent"|"teacher"|"school"), `cancelReason`,
   `cancelledAt`, `minutes` (notes shared with the parent), `joinedAt`.
   - Parent create (or re-book a slot whose booking is "Cancelled"): own child, own uid, the child's class, a future slot,
     `teacherId / start / startMs / mins / room / link` equal to the slot's, `mode` in `slot.modes`, `status:"Scheduled"`.
   - Parent update: cancel (`status` "Cancelled", `cancelledBy:"parent"`, `cancelledAt`) while Scheduled, or `joinedAt`.
     Reschedule = cancel the old booking and book the new slot in one batch.
   - Admin: everything (mark Attended / Missed, add `minutes`, set the Meet `link`, cancel with `cancelledBy:"school"`).
+  - Teacher (staff portal /me/meetings): publish own slots (`teacherSlotOk`: id `pts_{own staffId}_{stamp}`, the slot shape above
+    plus `id, updatedAt, updatedBy, _o`, `booked: false`, future `startMs`, 5–120 `mins`, modes ⊆ In-Person/Virtual); withdraw an own
+    slot unless its booking is Scheduled; cancel a Scheduled booking on an own slot: only `status:"Cancelled"`, `cancelledBy:"teacher"`,
+    `cancelReason` (1–500 chars), `cancelledAt`, `updatedAt`, `updatedBy`. A cancellation frees the slot (bookable again).
   - Function `onPtmBookingWritten`: sets `ptm_slots.booked`; pushes the teacher on a new booking or a parent cancellation
-    (route `/notifications`), the child's guardians on a school cancellation and when minutes are shared (route `/more/ptm`).
+    (route `/notifications`), the child's guardians on a teacher cancellation ("Meeting cancelled by {teacher}", time, reason,
+    "Book another time in the app"), a school cancellation and when minutes are shared (route `/more/ptm`).
     `onPtmSlotDeleted` cancels a Scheduled booking of a withdrawn slot (`cancelReason` "The slot was withdrawn").
 - **Certificates.** `certificates/{id}`: `{studentId, classId, studentName, grn, type ("bonafide"|"character"|"transfer"|
   "feeReceipt"|"other"), title, category ("bonafide"|"academic"|"sports"), purpose, status ("Requested"|"Issued"|"Rejected"),
@@ -508,6 +524,19 @@ Where the backend had to pick a detail the sections above leave open:
 - **Audit**: `set_audit` rows written by functions carry `kind: "parent"`, `source: "functions"`; `actor` is the user named by the
   student's `updatedBy` (else "System"), or the parent for consents. A consent doc with `withdrawn: true` (or deleted) logs "Consent withdrawn".
 - **Accounts**: `onStudentWritten` updates only `users` docs with `role == "parent"` in the same school; it never creates them.
+
+### 13.10 Online tests (2026-11-30, functions/onlineTests.js)
+- `ts_tests/{testId}` stays teacher-private (it holds the answer key `questions[].correct`). New fields: `classId` (`cls_10B`, written by the teacher app and portal; older tests fall back to the `cls` label) and `startedAt` (ISO, set by "Start"; the server stamps it if a live test lacks it). `results` `{submitted, avg (% of marks), high, low (marks)}` is now computed from the real answer sheets (by the client on "End", kept current by the server while marking).
+- `par_tests/{studentId}_{testId}` (server-written, parent-read): every test with status upcoming / live / completed is copied for each active student of the class, WITHOUT `correct`: `{testId, studentId, classId, title, subject, type, code, status, date, time, duration, cutoff, grace, nq, totalMarks, questions[{id, section, type, prompt, marks, options}], questionIds, startedAt, opensAtMs, endsAtMs (opensAt + duration), closesAtMs (endsAt + 1 min, + 5 min with grace), resultsPublished, submission?{submittedAt}, result?{score, total, percent, pending, marks{qid}}, updatedAt}`. `result` appears only once the test is completed. Drafts / deleted tests remove the copies; deleting a test also removes its results and answer sheets.
+- `par_test_submissions/{studentId}_{testId}` (parent-written, create only): `{studentId, testId, uid, answers{questionId: optionIndex | text}, startedAt, submittedAt}`. Rules (`parentTestOk`): own child, doc id matches, `uid` = the signed-in parent, the copy is `live` and `request.time < closesAtMs`, answer keys only from `questionIds`; no update or delete (one submission).
+- `ts_test_results/{testId}_{studentId}` (server-written, `teacherId` = the test's teacher, so the teacher reads it like any `ts_` collection): `{testId, studentId, classId, name, roll, answers, manual{qid: marks}, marks{qid}, score, total, pending, percent, startedAt, submittedAt, gradedAt}`. Multiple choice and true / false are marked against the key; short answers stay `pending` until the teacher writes `manual.{qid}` (the server recomputes and clamps).
+- Parent pushes (`type: "test"`, route `/more/tests/{testId}`, when `notify` is set): published (`tsn_`), live (`tsl_`), result on End (`tsr_`), and a child's marking finished after the results were out (`tsm_`).
+
+### 13.12 Behaviour logs and document requests shared with parents (2026-11-30, functions/classShare.js)
+- `cl_behaviour/{logId}` stays teacher-private. `notify: true` ("Notify parent" in the teacher app and portal) shares it: the server copies it to `par_behaviour/{logId}` (server-written, parent-read by `studentId`): `{logId, studentId, classId, teacherId, teacher, kind (praise | flag | note), badge, context, note, merits (praise only), nominated, at, evidence?{name, url, path, type}, updatedAt}`, and pushes the guardians once per log (`type: "behaviour"`, id `bhv_{logId}_{uid}`, route `/home/behaviour`), then stamps the log with `deliveredTo` / `deliveredAt`. `notify: false`, `deleted` or deleting the log removes the copy. Only logs of an active student of a class the teacher teaches (class teacher or `teaching_access`) are shared.
+- Behaviour evidence: Storage `schools/{sid}/behaviour/{staffId}/{logId}/{ms}_{name}` (PNG / JPG / PDF, 10 MB): written by that teacher, read by the school's teachers / staff / admin, and by the student's guardians only while `par_behaviour/{logId}` exists (same teacher). Only evidence at that path reaches the parents' copy (older `class-resources/{uid}/bhv_*` uploads stay teacher-side).
+- `cl_doc_requests/{requestId}` stays teacher-private; new fields `submission{files[{name, url, path, type, size}], note, submittedAt, uid}` and `submittedAt` (server-written), `reuploadNote`, `askedAgainAt`, `receivedAt`; `status` pending | submitted | reupload | received. Every request is copied to `par_doc_requests/{requestId}` (server-written, parent-read by `studentId`): `{requestId, studentId, classId, teacherId, teacher, doc, due, priority, note, status, reuploadNote, submission?{files, note, submittedAt}, receivedAt, createdAt, updatedAt}`. Pushes (`type: "documents"`, route `/more/documents`): new request (`doc_requested_*`, unless `notify: false`), asked again (`doc_reupload_{id}_{askedAgainAt ms}_*`), received (`doc_received_*`). Cancelling (deleting) a request removes the copy and `par_doc_submissions/{requestId}`.
+- Upload: the guardian puts photos / PDFs in Storage `schools/{sid}/doc-requests/{requestId}/{ms}_{name}` (15 MB; read by the guardians, the requesting teacher, the class teacher and the office; no uploads once received), then writes `par_doc_submissions/{requestId}` `{studentId, requestId, uid, files (1-5), note (≤ 300), submittedAt, updatedAt}` (rules `parentDocUploadOk`: own child, id = request id, the copy exists for that child and is not received; create / update only). `onDocSubmission` keeps files of that folder only, copies them to the request (`status: "submitted"`) and notifies the teacher (route `/students/{studentId}/documents`).
 
 ## 14. Transport: buses, drivers, bus staff, student bus attendance (2026-10-31)
 

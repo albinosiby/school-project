@@ -253,7 +253,7 @@ class _NewLogFormState extends State<_NewLogForm> {
           if (_custom) Padding(padding: EdgeInsets.only(top: 10.h), child: AppTextField(label: 'Custom merits', controller: _customMerit, keyboard: TextInputType.number)),
         ],
         SizedBox(height: 12.h),
-        AppToggleRow(title: 'Instant Parent Notification', subtitle: 'SMS & Portal alert to ${student.guardian}', value: _notify, onChanged: (v) => setState(() => _notify = v), margin: EdgeInsets.only(bottom: 8.h)),
+        AppToggleRow(title: 'Notify Parent', subtitle: 'Shows it in the parent app and notifies ${student.guardian.isEmpty ? 'the guardians' : student.guardian}', value: _notify, onChanged: (v) => setState(() => _notify = v), margin: EdgeInsets.only(bottom: 8.h)),
         AppToggleRow(
           title: 'Add to Official Student Dossier', subtitle: "Will appear in ${student.name.split(' ').first}'s official Term 2 Progress Card",
           value: _dossier, onChanged: (v) => setState(() => _dossier = v), margin: EdgeInsets.only(bottom: 8.h),

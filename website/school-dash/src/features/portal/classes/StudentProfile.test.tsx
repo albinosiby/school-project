@@ -27,6 +27,10 @@ describe("Student profile", () => {
     expect(screen.getByRole("list", { name: "Attendance by subject" })).toHaveTextContent("Mathematics0/1");
     expect(screen.getByRole("region", { name: "Academics" })).toHaveTextContent("Half Yearlyclass 30%30%");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Attendance", "Academics", "Details"]);
+    expect(within(screen.getByRole("navigation", { name: "Student tools" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Behaviour", "/me/behaviour?classId=cls_10B&studentId=stu_1"], ["Documents", "/me/documents?classId=cls_10B&studentId=stu_1"],
+      ["Medical slips", "/me/medical-slips?classId=cls_10B&studentId=stu_1"],
+    ]);
   });
 
   it("draws one dot per period each day and opens a day's periods with subject, teacher and mark", async () => {

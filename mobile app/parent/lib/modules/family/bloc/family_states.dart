@@ -3,12 +3,7 @@ import '../../../core/bloc/child_data_bloc.dart' show LoadStatus;
 import '../models/family_models.dart';
 
 class FamilyState extends Equatable {
-  const FamilyState({
-    this.status = LoadStatus.loading,
-    this.family,
-    this.selectedId,
-    this.error,
-  });
+  const FamilyState({this.status = LoadStatus.loading, this.family, this.selectedId, this.error});
   final LoadStatus status;
   final Family? family;
   final String? selectedId;
@@ -20,10 +15,7 @@ class FamilyState extends Equatable {
   /// The child whose data every screen shows.
   Child? get selected {
     if (children.isEmpty) return null;
-    return children.firstWhere(
-      (c) => c.id == selectedId,
-      orElse: () => children.first,
-    );
+    return children.firstWhere((c) => c.id == selectedId, orElse: () => children.first);
   }
 
   @override
