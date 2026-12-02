@@ -7,9 +7,9 @@ APP="$(cd "$(dirname "$0")/.." && pwd)"; WEB="$APP/../../website"
 ADB="${ADB:-adb}"
 # stop every app of the suite first: an app killed while holding Firestore listeners makes the emulator refuse
 # writes (CANCELLED) for a few seconds
-for p in com.tatos.school.driver_app tech.tatos.parent_app com.greenfield.teacher_app; do "$ADB" -s "$DEV" shell am force-stop "$p" || true; done
+for p in tatos.tech.school.driver_app tatos.tech.parent_app tatos.tech.teacher_app; do "$ADB" -s "$DEV" shell am force-stop "$p" || true; done
 sleep 8
-"$ADB" -s "$DEV" shell pm clear tech.tatos.parent_app >/dev/null 2>&1 || true
+"$ADB" -s "$DEV" shell pm clear tatos.tech.parent_app >/dev/null 2>&1 || true
 "$ADB" -s "$DEV" reverse tcp:8080 tcp:8080 >/dev/null; "$ADB" -s "$DEV" reverse tcp:9099 tcp:9099 >/dev/null
 "$ADB" -s "$DEV" shell input keyevent KEYCODE_WAKEUP
 PW=$(node -e "console.log(require('$WEB/tools/e2e/.accounts.json').parent.password)")
