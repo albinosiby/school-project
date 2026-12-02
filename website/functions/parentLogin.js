@@ -57,7 +57,7 @@ function requireStudent(student) {
 
 function projection(students) {
   const values = (field) => [...new Set(students.map((row) => row.get(field)).filter((value) => value != null && value !== "").map(String))].sort();
-  return { studentIds: students.map((row) => row.id).sort(), classIds: values("classId"), grns: values("grn") };
+  return { studentIds: students.map((row) => row.id).sort(), classIds: values("classId"), grns: values("grn"), busIds: values("busId") };
 }
 
 async function siblingsFor(tx, student, uid) {

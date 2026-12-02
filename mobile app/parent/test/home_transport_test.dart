@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parent_app/core/bloc/child_data_bloc.dart';
 import 'package:parent_app/di/demo_data.dart';
@@ -52,59 +51,71 @@ void main() {
       final end = _trip(55);
       expect(end.phase, TripPhase.completed);
       expect(end.nextStop, isNull);
-      expect(end.speedKmh, 0);
-      expect(end.mapPosition, (x: end.terminus.mapX, y: end.terminus.mapY));
     });
   });
 
   group('MockTransportRepository', () {
     setUp(() async {
       await setUpTestApp(signedIn: true);
-      TrackLiveBloc.pollInterval = null;
+      MockTransportRepository.liveTick = null;
     });
-    tearDown(() => TrackLiveBloc.pollInterval = const Duration(seconds: 4));
+    tearDown(
+      () => MockTransportRepository.liveTick = const Duration(seconds: 5),
+    );
 
     test('cache-first: second watch shows the cached trip first', () async {
       final cache = CacheService();
       final repo = MockTransportRepository(cache);
       final first = await repo.watchTrip(DemoData.aarav.id).first;
       expect(cache.read<BusTrip>('transport:${DemoData.aarav.id}'), first);
-      repo.advance(2);
       final again = await repo.watchTrip(DemoData.aarav.id).first;
       expect(again, first); // cached value comes first
+      expect(first.busId, TransportDemoData.busId);
+      expect(first.days.map((d) => d.status), [
+        TripStatus.completed,
+        TripStatus.active,
+      ]);
     });
 
-    test('the live feed advances the bus and updates the ETA', () async {
-      final repo = MockTransportRepository(CacheService());
-      final seen = <BusTrip>[];
-      final sub = repo.watchTrip(DemoData.aarav.id).listen(seen.add);
-      await _settle();
-      final eta = seen.last.minutesToDrop;
-      repo.advance(4);
-      await _settle();
-      expect(seen.last.minutesToDrop, eta! - 4);
-      repo.advance(100); // clamps at the terminus
-      await _settle();
-      expect(seen.last.phase, TripPhase.completed);
-      // cacheFirst's async* loop never completes a cancel after a refresh, so don't await it.
-      unawaited(sub.cancel());
+    test('the demo bus is live and moves along its points', () async {
+      final now = DateTime(2026, 12, 2, 15, 30);
+      final repo = MockTransportRepository(CacheService(), clock: () => now);
+      final first = (await repo.watchLive(TransportDemoData.busId).first)!;
+      expect(first.isLive(now), isTrue);
+      expect(first.lat, TransportDemoData.livePath.first.lat);
+      expect(first.heading, inInclusiveRange(0, 360));
+      repo.advanceLive();
+      final next = (await repo.watchLive(TransportDemoData.busId).first)!;
+      expect(next.lat, TransportDemoData.livePath[1].lat);
+      expect(await repo.watchLive('bus_99').first, isNull);
     });
 
-    test('TrackLiveBloc polls the GPS while open and stops on close', () async {
-      TrackLiveBloc.pollInterval = const Duration(milliseconds: 5);
-      final repo = getIt<ITransportRepository>() as MockTransportRepository;
-      final start = repo.elapsedMinutes;
-      final bloc = getIt<TrackLiveBloc>()
-        ..add(LoadChildData(DemoData.aarav.id));
-      final moved = await bloc.stream.firstWhere(
-        (s) => (s.data?.elapsedMinutes ?? start) > start,
-      );
-      expect(moved.data!.minutesToDrop, lessThanOrEqualTo(12));
+    test(
+      'liveTick moves the bus while watched and stops with the last watcher',
+      () async {
+        MockTransportRepository.liveTick = const Duration(milliseconds: 5);
+        final repo = MockTransportRepository(CacheService());
+        final seen = <BusLocation?>[];
+        final sub = repo.watchLive(TransportDemoData.busId).listen(seen.add);
+        while (seen.length < 3) {
+          await _settle();
+        }
+        expect(seen[1]!.lat, isNot(seen[0]!.lat));
+        await sub.cancel();
+        final at = repo.livePoint;
+        await _settle();
+        await _settle();
+        expect(repo.livePoint, at); // the timer stopped with the stream
+      },
+    );
+
+    test('BusLiveBloc shows the demo bus', () async {
+      final bloc = getIt<BusLiveBloc>()
+        ..add(const WatchBusLive(TransportDemoData.busId));
+      final s = await bloc.stream.firstWhere((s) => s.location != null);
+      expect(s.loading, isFalse);
+      expect(s.location!.active, isTrue);
       await bloc.close();
-      final after = repo.elapsedMinutes;
-      await _settle();
-      await _settle();
-      expect(repo.elapsedMinutes, after); // polling stopped with the BLoC
     });
 
     test('TrackLiveBloc toggles alerts through the repository', () async {

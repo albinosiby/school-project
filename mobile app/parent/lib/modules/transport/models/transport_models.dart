@@ -23,8 +23,6 @@ class BusStop extends Equatable {
     required this.name,
     required this.offsetMinutes,
     required this.km,
-    required this.mapX,
-    required this.mapY,
     this.isChildDrop = false,
   });
   final String id, name;
@@ -32,23 +30,12 @@ class BusStop extends Equatable {
   /// Demo simulation only; school-backed stops have no timetable.
   final int offsetMinutes;
 
-  /// Route distance from the campus.
+  /// Route distance from the campus (demo timetable only).
   final double km;
-
-  /// Position on the simulated map (0..1 of its width / height).
-  final double mapX, mapY;
   final bool isChildDrop;
 
   @override
-  List<Object?> get props => [
-    id,
-    name,
-    offsetMinutes,
-    km,
-    mapX,
-    mapY,
-    isChildDrop,
-  ];
+  List<Object?> get props => [id, name, offsetMinutes, km, isChildDrop];
 }
 
 class BusContact extends Equatable {
@@ -86,8 +73,92 @@ enum TripStatus { scheduled, active, completed }
 /// The child's mark on the trip (`tr_attendance.marks`, §14.4).
 enum BusMark { boarded, absent, dropped }
 
-/// The trip of the child's bus. Position is derived from [elapsedMinutes] (minutes since departure):
-/// simulated GPS in the demo. The school backend ([statusOnly]) uses recorded trip status and marks only.
+/// One of today's two trips of the child's bus (`par_transport.today.pickup` / `.drop`, contract 14.9).
+class BusTripDay extends Equatable {
+  const BusTripDay({
+    required this.kind,
+    this.status,
+    this.startedAt,
+    this.endedAt,
+    this.mark,
+    this.markAt,
+  });
+  final TripKind kind;
+
+  /// Null when the crew have not opened the app today (no trip doc yet).
+  final TripStatus? status;
+  final DateTime? startedAt, endedAt;
+  final BusMark? mark;
+  final DateTime? markAt;
+
+  @override
+  List<Object?> get props => [kind, status, startedAt, endedAt, mark, markAt];
+}
+
+/// Live GPS of a bus (`tr_live/{busId}`, contract 14.10), shared by the bus crew's phone while a trip is active.
+class BusLocation extends Equatable {
+  const BusLocation({
+    required this.busId,
+    required this.active,
+    this.lat,
+    this.lng,
+    this.heading,
+    this.speed,
+    this.accuracy,
+    this.at,
+    this.tripKind,
+  });
+
+  /// Older than this, the position is not shown as live (the phone lost signal or the app was closed).
+  static const staleAfter = Duration(minutes: 2);
+
+  final String busId;
+
+  /// False once the trip has ended.
+  final bool active;
+  final double? lat, lng;
+
+  /// Degrees clockwise from north; null when unknown.
+  final double? heading;
+
+  /// Metres per second; null when unknown.
+  final double? speed;
+
+  /// Horizontal accuracy in metres.
+  final double? accuracy;
+
+  /// When the phone took the fix.
+  final DateTime? at;
+  final TripKind? tripKind;
+
+  bool get hasPosition => lat != null && lng != null;
+
+  /// Shown on the map as the bus's live position: an active trip with a fix of the last [staleAfter].
+  bool isLive(DateTime now) =>
+      active && hasPosition && at != null && now.difference(at!) <= staleAfter;
+
+  /// Active, but no fix for longer than [staleAfter].
+  bool isStale(DateTime now) => active && !isLive(now);
+
+  int? get speedKmh =>
+      speed == null || speed! < 0 ? null : (speed! * 3.6).round();
+
+  @override
+  List<Object?> get props => [
+    busId,
+    active,
+    lat,
+    lng,
+    heading,
+    speed,
+    accuracy,
+    at,
+    tripKind,
+  ];
+}
+
+/// The trip of the child's bus. The demo carries a fixed timetable ([elapsedMinutes] since departure) for the ETA copy;
+/// the school backend ([statusOnly]) uses recorded trip status and marks only. Live GPS is separate ([BusLocation]).
 class BusTrip extends Equatable {
   const BusTrip({
     required this.childId,
@@ -108,6 +179,8 @@ class BusTrip extends Equatable {
     this.mark,
     this.markAt,
     this.statusOnly = false,
+    this.busId = '',
+    this.days = const [],
   });
 
   /// The child has no school bus (no `par_transport` doc): Track Live and Home show an empty state.
@@ -128,7 +201,9 @@ class BusTrip extends Equatable {
       status = TripStatus.scheduled,
       mark = null,
       markAt = null,
-      statusOnly = true;
+      statusOnly = true,
+      busId = '',
+      days = const [];
 
   final String childId, busNo, route, vehicleNo, safety;
 
@@ -147,8 +222,14 @@ class BusTrip extends Equatable {
   final BusMark? mark;
   final DateTime? markAt;
 
-  /// School feed without GPS or a timetable: show only recorded trip status and marks.
+  /// School feed without a timetable: show only recorded trip status and marks (no ETA).
   final bool statusOnly;
+
+  /// `tr_buses` id: the key of the live location (`tr_live/{busId}`).
+  final String busId;
+
+  /// Today's pickup and drop trips (in that order), for the trip status card.
+  final List<BusTripDay> days;
 
   /// False for [BusTrip.notOnBus].
   bool get onBus => stops.isNotEmpty;
@@ -208,17 +289,6 @@ class BusTrip extends Equatable {
     return ((elapsedMinutes - a) / (b - a)).clamp(0, 1).toDouble();
   }
 
-  /// Simulated map position of the bus (0..1).
-  ({double x, double y}) get mapPosition {
-    final i = _segment;
-    if (i >= stops.length - 1) return (x: terminus.mapX, y: terminus.mapY);
-    final t = _segmentT, a = stops[i], b = stops[i + 1];
-    return (
-      x: a.mapX + (b.mapX - a.mapX) * t,
-      y: a.mapY + (b.mapY - a.mapY) * t,
-    );
-  }
-
   double get kmTravelled {
     final i = _segment;
     if (i >= stops.length - 1) return terminus.km;
@@ -269,16 +339,6 @@ class BusTrip extends Equatable {
         : TripPhase.inTransit;
   }
 
-  /// Simulated GPS speed (0 once the trip is over or before it starts).
-  int get speedKmh =>
-      statusOnly || phase == TripPhase.completed || phase == TripPhase.scheduled
-      ? 0
-      : 24 + ((elapsedMinutes * 7).round() % 15);
-
-  String get traffic => speedKmh < 28
-      ? 'Heavy Traffic'
-      : (speedKmh < 34 ? 'Mild Traffic' : 'Clear Roads');
-
   BusTrip copyWith({double? elapsedMinutes, Map<BusAlert, bool>? alerts}) =>
       BusTrip(
         childId: childId,
@@ -299,6 +359,8 @@ class BusTrip extends Equatable {
         mark: mark,
         markAt: markAt,
         statusOnly: statusOnly,
+        busId: busId,
+        days: days,
       );
 
   @override
@@ -321,6 +383,8 @@ class BusTrip extends Equatable {
     mark,
     markAt,
     statusOnly,
+    busId,
+    days,
   ];
 }
 

@@ -409,9 +409,7 @@ void main() {
     expect(_loc(t), RoutePaths.academicsSection('attendance'));
     GoRouter.of(t.element(find.byType(Scaffold).first)).go(RoutePaths.studentProfile);
     await t.pumpAndSettle();
-    await _tap(t, find.text('Merit Points & Honors'));
-    expect(_loc(t), RoutePaths.behaviour);
-    await _pop(t);
+    expect(find.text('Merit Points & Honors'), findsNothing);
     await _tap(t, find.widgetWithText(ActionChip, 'Timetable'));
     expect(_loc(t), RoutePaths.academicsSection('timetable'));
     GoRouter.of(t.element(find.byType(Scaffold).first)).go(RoutePaths.studentProfile);
@@ -425,15 +423,14 @@ void main() {
     expect(_loc(t), RoutePaths.certificates);
     await _pop(t);
 
-    // Details tab: teachers link, medical calls, guardians, documents
+    // Details tab: medical calls, guardians (no teachers link or documents any more)
     await _profileTab(t, 'Details');
-    await _show(t, find.text('View all teachers'));
-    await _tap(t, find.text('View all teachers'));
-    expect(_loc(t), RoutePaths.teachers);
-    await _pop(t);
-    await _show(t, find.byTooltip('Call Dr. Meera Kapoor'));
-    await _tap(t, find.byTooltip('Call Dr. Meera Kapoor'));
-    expect(find.textContaining('Calling Dr. Meera Kapoor'), findsOneWidget);
+    expect(find.text('View all teachers'), findsNothing);
+    // no family doctor any more; the school's documents are listed instead
+    expect(find.text('FAMILY DOCTOR'), findsNothing);
+    await _show(t, find.byKey(const ValueKey('profile-doc-birth')));
+    await _tap(t, find.byKey(const ValueKey('profile-doc-birth')));
+    expect(find.textContaining('opens from the school records'), findsOneWidget);
     await _tap(t, find.byTooltip('Call Sunita Sharma').first);
     expect(find.textContaining('Calling Sunita Sharma'), findsOneWidget);
     // Overview tab: transport
@@ -445,13 +442,6 @@ void main() {
     await _show(t, find.byTooltip('Call Mahesh Singh'));
     await _tap(t, find.byTooltip('Call Mahesh Singh'));
     expect(find.textContaining('Calling Mahesh Singh'), findsOneWidget);
-    await _profileTab(t, 'Details');
-    await _show(t, find.text('Birth_Certificate.pdf'));
-    await _tap(t, find.text('Birth_Certificate.pdf'));
-    expect(find.textContaining('Opened Birth_Certificate.pdf'), findsOneWidget);
-    await _tap(t, find.text('Certificates').last);
-    expect(_loc(t), RoutePaths.certificates);
-    await _pop(t);
 
     // dossier
     await _tap(t, find.text('Download Full Student Dossier (PDF)'), scroll: false);

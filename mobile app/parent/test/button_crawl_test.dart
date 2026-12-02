@@ -26,7 +26,6 @@ final _routes = <String>[
   RoutePaths.newMessage,
   RoutePaths.more,
   RoutePaths.trackLive,
-  RoutePaths.behaviour,
   RoutePaths.leave,
   RoutePaths.leaveApply,
   RoutePaths.liveClasses,

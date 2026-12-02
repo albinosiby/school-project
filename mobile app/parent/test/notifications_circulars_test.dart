@@ -47,12 +47,13 @@ void main() {
         '/more/ptm': '/more/ptm', // PTM booking changes
         '/fees': '/fees', // invoices, payments, reminders
         '/more/certificates': '/more/certificates',
-        '/home/behaviour': '/home/behaviour', // classShare.js behaviour shares
         '/more/documents': '/more/documents', // classShare.js document requests
         '/home/track': '/home/track', // transport.js
         '/more/tests/t_1': '/more/tests/t_1', // onlineTests.js
       };
       cases.forEach((route, location) => expect(mapNotificationRoute(route), location, reason: route));
+      // the behaviour page was removed: its pushes open the notification itself
+      expect(mapNotificationRoute('/home/behaviour'), isNull);
     });
 
     test('teacher-app style paths are translated; /notifications and unknown paths have no screen', () {

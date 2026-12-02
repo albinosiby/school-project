@@ -4,7 +4,7 @@ import '../../../../utils/helpers/date_helper.dart';
 import '../../models/transport_models.dart';
 
 /// Copy shared by Track Live and the Home bus card. The demo feed ([BusTrip.statusOnly] false) keeps the Figma
-/// wording; the school backend has no GPS, so its trip is described from recorded trip status and the child's mark.
+/// wording; the school backend has no timetable, so its trip is described from recorded trip status and the child's mark.
 extension BusTripLabels on BusTrip {
   String get _routeSuffix => route.isEmpty ? '' : ' • Route $route';
 
@@ -129,38 +129,54 @@ extension BusTripLabels on BusTrip {
     };
   }
 
-  /// Map chip (top left).
-  String get mapStatus {
-    if (!statusOnly)
-      return phase == TripPhase.completed
-          ? 'Trip ended'
-          : 'Live • $speedKmh km/h';
-    return switch (phase) {
-      TripPhase.scheduled => 'Not started',
-      TripPhase.completed => 'Trip ended',
-      _ => 'Trip in progress',
-    };
-  }
-
-  /// Bottom map chip.
-  String get originLine => statusOnly
-      ? (departedAt == null
-            ? origin.name
-            : '${origin.name} • Departed ${fmtClock(departedAt!)}')
-      : phase == TripPhase.scheduled
-      ? '${origin.name} • Starts ${fmtClock(departedAt!)}'
-      : '${origin.name} • Departed ${fmtClock(departedAt!)}';
-
-  /// ETA bubble on the map.
-  String get etaBubble => statusOnly
-      ? 'Your stop: ${dropStop.name}'
-      : '${kind == TripKind.pickup ? 'Pickup' : 'Drop'} ETA ${fmtClock(dropEta!)}';
-
   /// Timeline header of the child's stop.
   String get childStopCaps =>
       kind == TripKind.pickup ? "YOUR CHILD'S PICKUP" : "YOUR CHILD'S DROP";
 }
 
-/// School trip status comes from crew records; no position or arrival time is inferred.
+/// School trip status comes from crew records; no arrival time is inferred.
 const tripStatusCaption =
-    'Trip status and boarding updates are recorded by the bus crew. Live location is unavailable.';
+    'Trip status and boarding updates are recorded by the bus crew.';
+
+/// Map state when there is no live position (no trip running, or no fix for [BusLocation.staleAfter]).
+const liveWaitingTitle = 'Live location appears when the bus trip starts';
+
+/// Copy for one of today's trips (trip status card).
+extension BusTripDayLabels on BusTripDay {
+  /// "Morning pickup" / "Afternoon drop".
+  String get title =>
+      kind == TripKind.pickup ? 'Morning pickup' : 'Afternoon drop';
+
+  /// Status pill: (label, tone).
+  (String, Tone) get statusPill => switch (status) {
+    TripStatus.active => ('On the way', Tone.brand),
+    TripStatus.completed => ('Completed', Tone.success),
+    TripStatus.scheduled => ('Scheduled', Tone.neutral),
+    null => ('Not started', Tone.neutral),
+  };
+
+  /// "Started 07:05 • Ended 07:52 • Boarded 07:02".
+  String get detail {
+    final mk = switch (mark) {
+      BusMark.boarded => 'Boarded',
+      BusMark.dropped => kind == TripKind.pickup ? 'Reached school' : 'Got off',
+      BusMark.absent => 'Not at the stop',
+      null => null,
+    };
+    return [
+      if (startedAt != null) 'Started ${fmtClock(startedAt!)}',
+      if (endedAt != null) 'Ended ${fmtClock(endedAt!)}',
+      if (mk != null) markAt == null ? mk : '$mk ${fmtClock(markAt!)}',
+    ].join(' • ');
+  }
+}
+
+/// "just now", "45 s ago", "3 min ago", "2 h ago".
+String agoLabel(DateTime at, DateTime now) {
+  final d = now.difference(at);
+  if (d.inSeconds < 10) return 'just now';
+  if (d.inSeconds < 60) return '${d.inSeconds} s ago';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  return '${d.inDays} d ago';
+}

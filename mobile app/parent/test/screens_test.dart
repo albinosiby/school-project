@@ -133,7 +133,6 @@ void main() {
     await pumpApp(t);
     for (final path in [
       RoutePaths.trackLive,
-      RoutePaths.behaviour,
       RoutePaths.leave,
       RoutePaths.leaveApply,
       RoutePaths.liveClasses,

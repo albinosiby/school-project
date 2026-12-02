@@ -13,11 +13,12 @@ import { TripsPanel } from "./TripsPanel";
 import { AttendancePanel } from "./AttendancePanel";
 import { CrewAttendancePanel } from "./CrewAttendancePanel";
 import { LeavesPanel } from "./LeavesPanel";
+import { LiveTrackingPanel } from "./LiveTrackingPanel";
 import { isActiveStudent } from "./logic";
 import { busDetailsHref } from "./busRecords";
 import type { Bus, Crew, CrewLeave, Trip } from "./types";
 
-const TABS = ["buses", "drivers", "staff", "trips", "attendance", "crew-attendance", "leaves"] as const;
+const TABS = ["buses", "live", "drivers", "staff", "trips", "attendance", "crew-attendance", "leaves"] as const;
 type Tab = (typeof TABS)[number];
 
 export function TransportView() {
@@ -26,7 +27,7 @@ export function TransportView() {
   const students = useCollection<Student>("students").rows.filter(isActiveStudent);
   const trips = useCollection<Trip>("tr_trips").rows;
   const leaves = useCollection<CrewLeave>("tr_crew_leaves").rows;
-  // deep-linkable: /transport?tab=buses&bus=bus_01 | ?tab=attendance&date=…&bus=…&kind=pickup
+  // deep-linkable: /transport?tab=buses&bus=bus_01 | ?tab=live&bus=bus_01 | ?tab=attendance&date=…&bus=…&kind=pickup
   const params = useSearchParams(); const router = useRouter(); const path = usePathname();
   const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "buses";
   const legacyBusId = tab === "buses" ? params.get("bus") : null;
@@ -54,9 +55,10 @@ export function TransportView() {
         <Stat label="Trips today" value={tripsToday.length} sub={tripsToday.some((t) => t.status === "active") ? `${tripsToday.filter((t) => t.status === "active").length} on the road` : undefined} subTone="info" icon={<Route size={16} />} />
       </div>
       <Tabs className="mb-4" value={tab} onChange={setTab} items={[
-        { id: "buses", label: "Buses", count: buses.length }, { id: "drivers", label: "Drivers", count: drivers.length }, { id: "staff", label: "Bus staff", count: attendants.length },
+        { id: "buses", label: "Buses", count: buses.length }, { id: "live", label: "Live tracking" }, { id: "drivers", label: "Drivers", count: drivers.length }, { id: "staff", label: "Bus staff", count: attendants.length },
         { id: "trips", label: "Trips" }, { id: "attendance", label: "Attendance" }, { id: "crew-attendance", label: "Crew attendance" }, { id: "leaves", label: "Leaves", count: pendingLeaves }]} />
       {tab === "buses" && <BusesPanel />}
+      {tab === "live" && <LiveTrackingPanel key={params.get("bus") ?? ""} initialBusId={params.get("bus") ?? undefined} />}
       {tab === "drivers" && <CrewPanel role="driver" />}
       {tab === "staff" && <CrewPanel role="attendant" />}
       {tab === "trips" && <TripsPanel onOpenTrip={(t) => go({ tab: "attendance", date: t.date, bus: t.busId, kind: t.kind })} />}

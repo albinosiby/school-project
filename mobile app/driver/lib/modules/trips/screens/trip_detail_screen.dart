@@ -7,6 +7,7 @@ import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
 import '../../attendance/screens/widgets/attendance_list.dart';
 import '../../crew/bloc/crew_bloc.dart';
+import '../../live_location/screens/widgets/live_share_card.dart';
 import '../../shared/widgets/crew_widgets.dart';
 import '../../students/bloc/roster_bloc.dart';
 import '../../students/models/student_models.dart';
@@ -150,6 +151,8 @@ class _Header extends StatelessWidget {
   final TripActionState action;
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    // today's active trip shares the phone's location with parents (contract 14.10)
+    if (trip.isActive && trip.date == TripDetailScreen._today()) LiveShareCard(trip: trip),
     AppSurfaceCard(
       hero: true, color: C.panel, borderColor: C.panelBorder,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

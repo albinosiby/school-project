@@ -73,8 +73,6 @@ class NotificationDemoData {
         time: plusDays(-1, from: t).add(const Duration(hours: 11, minutes: 20)),
         from: DemoData.aarav.classTeacher,
         childLabel: aarav,
-        actionLabel: 'View behaviour',
-        actionRoute: RoutePaths.behaviour,
         read: true,
       ),
       AppNotification(

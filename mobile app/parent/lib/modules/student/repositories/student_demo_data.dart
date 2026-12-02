@@ -133,30 +133,9 @@ class StudentDemoData {
         phone: '+91 98110 44210',
       ),
       documents: [
-        StudentDocument(
-          id: 'doc_${childId}_birth',
-          name: 'Birth_Certificate.pdf',
-          size: '420 KB',
-          verified: true,
-        ),
-        StudentDocument(
-          id: 'doc_${childId}_aadhaar',
-          name: 'Aadhaar_XXXX_4821.pdf',
-          size: '310 KB',
-          verified: true,
-        ),
-        StudentDocument(
-          id: 'doc_${childId}_medical',
-          name: 'Medical_Fitness_${academicYearOf(n)}.pdf',
-          size: '265 KB',
-          verified: true,
-        ),
-        StudentDocument(
-          id: 'doc_${childId}_photo',
-          name: 'Passport_Photo.jpg',
-          size: '96 KB',
-          verified: !aarav,
-        ),
+        const StudentDocument(id: 'photo', label: 'Student photograph', fileName: 'Passport_Photo.jpg', verified: true),
+        const StudentDocument(id: 'birth', label: 'Birth certificate', fileName: 'Birth_Certificate.pdf', verified: true),
+        StudentDocument(id: 'medical', label: 'Medical certificate', fileName: 'Medical_Fitness.pdf', verified: !aarav),
       ],
     );
   }

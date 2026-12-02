@@ -15,6 +15,7 @@ import 'di/injection.dart';
 import 'firebase_options.dart';
 import 'modules/auth/bloc/auth_bloc.dart';
 import 'modules/crew/bloc/crew_bloc.dart';
+import 'modules/live_location/bloc/live_share_bloc.dart';
 
 Future<void> main() async => runApp(await bootstrap());
 
@@ -58,10 +59,20 @@ class DriverApp extends StatefulWidget {
 }
 
 class _DriverAppState extends State<DriverApp> {
+  // the app is closing: stop sharing the bus location (best effort; readers also treat a fix older than 2 min as stale)
+  late final _lifecycle = AppLifecycleListener(onDetach: () => getIt<LiveShareBloc>().add(const LiveShareStop()));
+
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     if (getIt<AuthBloc>().state.isAuthenticated) getIt<CrewBloc>().add(const LoadData());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   @override

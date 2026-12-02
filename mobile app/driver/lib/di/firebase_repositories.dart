@@ -9,6 +9,8 @@ import '../modules/crew_attendance/repositories/crew_attendance_repository_inter
 import '../modules/crew_attendance/repositories/firebase_crew_attendance_repository.dart';
 import '../modules/leave/repositories/firebase_leave_repository.dart';
 import '../modules/leave/repositories/leave_repository_interface.dart';
+import '../modules/live_location/repositories/firebase_live_location_repository.dart';
+import '../modules/live_location/repositories/live_location_repository_interface.dart';
 import '../modules/notices/repositories/firebase_notice_repository.dart';
 import '../modules/notices/repositories/notice_repository_interface.dart';
 import '../modules/students/repositories/firebase_student_repository.dart';
@@ -29,4 +31,5 @@ void registerFirebaseRepositories(GetIt getIt, {CrewSession? session}) {
   getIt.registerLazySingleton<ICrewAttendanceRepository>(() => FirebaseCrewAttendanceRepository(s));
   getIt.registerLazySingleton<ILeaveRepository>(() => FirebaseLeaveRepository(s));
   getIt.registerLazySingleton<INoticeRepository>(() => FirebaseNoticeRepository(s));
+  getIt.registerLazySingleton<ILiveLocationRepository>(() => FirebaseLiveLocationRepository(s));
 }

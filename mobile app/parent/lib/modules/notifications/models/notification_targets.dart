@@ -35,7 +35,6 @@ String? mapNotificationRoute(String route) {
       return s != null && _sections.contains(s) ? RoutePaths.academicsSection(s) : RoutePaths.academics;
     // pushed screens with fixed paths
     case RoutePaths.trackLive ||
-        RoutePaths.behaviour ||
         RoutePaths.documents ||
         RoutePaths.leave ||
         RoutePaths.leaveApply ||

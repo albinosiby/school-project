@@ -11,6 +11,8 @@ const { assessMark } = require("./examAssessment");
 const { handinFrom, homeworkOpen, mergedSubmission } = require("./homeworkHandins");
 const { slotBooked, newlyCancelled, cancellationNotice } = require("./ptmBookings");
 const { requestNotices } = require("./ptmRequests");
+const { parentDocuments } = require("./admissionDocsForParents");
+const { parentLinks, linksEqual, linkFieldsChanged } = require("./parentLinks");
 const { FieldPath, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const { logger } = require("firebase-functions/v2");
@@ -127,7 +129,7 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
   Object.assign(shared, { notifyParents, guardiansOf, istToday, safe, classRoster });
 
   // ---------------------------------------------------------------------------
-  // 13.1 accounts: users/{uid}.studentIds / classIds / grns follow students.guardianUids
+  // 13.1 accounts: users/{uid}.studentIds / classIds / grns / busIds (14.10) follow students.guardianUids
   // ---------------------------------------------------------------------------
 
   async function syncParentUser(sid, uid) {
@@ -136,13 +138,8 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
       const u = await tx.get(ref);
       if (!u.exists || u.get("schoolId") !== sid || u.get("role") !== "parent") return;
       const snap = await tx.get(S(sid).collection("students").where("guardianUids", "array-contains", uid));
-      const kids = snap.docs.filter((d) => d.get("deleted") !== true);
-      const next = {
-        studentIds: uniq(kids.map((d) => d.id)).sort(),
-        classIds: uniq(kids.map((d) => d.get("classId"))).sort(),
-        grns: uniq(kids.map((d) => (d.get("grn") == null ? null : String(d.get("grn"))))).sort(),
-      };
-      if (["studentIds", "classIds", "grns"].every((k) => JSON.stringify(u.get(k) ?? []) === JSON.stringify(next[k]))) return;
+      const next = parentLinks(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+      if (linksEqual(u.data(), next)) return;
       tx.update(ref, { ...next, updatedAt: nowIso(), updatedBy: "functions" });
     });
   }
@@ -153,8 +150,7 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     const sid = e.params.sid, id = e.params.id;
     const before = e.data?.before?.data(), after = e.data?.after?.data();
     const bU = linkedUids(before), aU = linkedUids(after);
-    const relevant = !before || !after || !sameSet(bU, aU) || before.classId !== after.classId || before.grn !== after.grn
-      || (before.deleted === true) !== (after.deleted === true) || !sameSet(before.guardianUids, after.guardianUids);
+    const relevant = !sameSet(bU, aU) || linkFieldsChanged(before, after) || !sameSet(before?.guardianUids, after?.guardianUids);
     if (!relevant) return;
     for (const uid of uniq([...uniq(before?.guardianUids), ...uniq(after?.guardianUids)])) {
       if (!uid.includes("/")) await syncParentUser(sid, uid);
@@ -791,6 +787,17 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     }
   }));
 
+  /** admission documents the office uploaded, without the caste certificate (13.13): par_documents/{studentId} */
+  const onAdmissionDocsForParents = onDocumentWritten("schools/{sid}/adm_documents/{studentId}", safe("onAdmissionDocsForParents", async (e) => {
+    const { sid, studentId } = e.params;
+    const ref = S(sid).collection("par_documents").doc(studentId);
+    const copy = parentDocuments(studentId, e.data?.after?.data());
+    if (!copy) { await ref.delete(); return; }
+    const old = (await ref.get()).data();
+    if (JSON.stringify(old?.docs ?? null) === JSON.stringify(copy.docs)) return;
+    await ref.set({ ...copy, updatedAt: nowIso() });
+  }));
+
   /** a withdrawn slot cancels its Scheduled booking */
   const onPtmSlotDeleted = onDocumentDeleted("schools/{sid}/ptm_slots/{slotId}", safe("onPtmSlotDeleted", async (e) => {
     const ref = S(e.params.sid).collection("ptm_bookings").doc(e.params.slotId);
@@ -898,6 +905,6 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     onStudentWritten, onClassTeacherNameSync, onStaffRenamed, onAttendanceForParents, onTeacherNoticeForParents, onHomeworkForParents, onHomeworkHandin, onResourceShared, onPaperForParents,
     onMarkForParents, onNoticeForParents, onCalendarForParents, onNoticeAck, onStudentLeaveRequested, onStudentLeaveDecided,
     onMessageCreated, onLiveClassForParents, onClassMeetingForParents, onFeeInvoiceCreated, onFeePaymentCreated, onConsentWritten, onPtmBookingWritten,
-    onPtmRequestWritten, onPtmSlotDeleted, onCertificateWritten, onFeeClaimWritten, onFeeReminderCreated, feeDueReminders,
+    onPtmRequestWritten, onPtmSlotDeleted, onAdmissionDocsForParents, onCertificateWritten, onFeeClaimWritten, onFeeReminderCreated, feeDueReminders,
   };
 };

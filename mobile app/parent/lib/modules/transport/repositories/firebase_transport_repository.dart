@@ -9,10 +9,11 @@ import 'transport_repository_interface.dart';
 /// The child's school bus from `par_transport/{studentId}` (data contract §14.9), a projection the Cloud Functions keep
 /// from `students`, `tr_buses`, `tr_crew`, `tr_trips` and `tr_attendance`. Parents never read `tr_*`.
 ///
-/// There is no GPS feed or stop timetable: only recorded trip status and child marks are shown
-/// ([BusTrip.statusOnly]). Polling refreshes elapsed trip time without estimating route progress. A child without a doc is not on a
-/// school bus ([BusTrip.notOnBus]). The "notify me" toggles have no backend field, so they are kept on this device.
-/// Reads are cache-first through Firestore's offline cache (cached snapshot first, then the server one).
+/// There is no stop timetable: only recorded trip status and child marks are shown ([BusTrip.statusOnly]). The bus's live
+/// GPS comes from `tr_live/{busId}` ([watchLive], contract 14.10), which the crew's phone writes while a trip is active.
+/// A child without a doc is not on a school bus ([BusTrip.notOnBus]). The "notify me" toggles have no backend field, so
+/// they are kept on this device. Reads are cache-first through Firestore's offline cache (cached snapshot first, then the
+/// server one).
 class FirebaseTransportRepository implements ITransportRepository {
   FirebaseTransportRepository(
     this._session,
@@ -83,9 +84,17 @@ class FirebaseTransportRepository implements ITransportRepository {
     return out.stream;
   }
 
-  /// Refresh elapsed time; route progress is never inferred from the clock.
   @override
-  Future<void> pollPosition(String childId) async => _ticks.add(childId);
+  Stream<BusLocation?> watchLive(String busId) {
+    if (busId.isEmpty) return Stream.value(null);
+    return _session.whenReady(
+      () => _session
+          .col('tr_live')
+          .doc(busId)
+          .snapshots()
+          .map((s) => locationOf(busId, s.data())),
+    );
+  }
 
   @override
   Future<void> setAlert(String childId, BusAlert alert, bool enabled) async {
@@ -109,6 +118,33 @@ class FirebaseTransportRepository implements ITransportRepository {
     'completed' => TripStatus.completed,
     _ => null,
   };
+
+  static double? _num(Object? v) => v is num ? v.toDouble() : null;
+
+  /// `tr_live/{busId}` -> [BusLocation]; null when there is no doc.
+  static BusLocation? locationOf(String busId, Json? d) {
+    if (d == null) return null;
+    final ms = d['atMs'];
+    final at = ms is num
+        ? DateTime.fromMillisecondsSinceEpoch(ms.toInt(), isUtc: true)
+        : parseTime(d['at']);
+    final kind = '${d['kind'] ?? ''}';
+    return BusLocation(
+      busId: busId,
+      active: d['active'] == true,
+      lat: _num(d['lat']),
+      lng: _num(d['lng']),
+      heading: _num(d['heading']),
+      speed: _num(d['speed']),
+      accuracy: _num(d['accuracy']),
+      at: at,
+      tripKind: kind == 'pickup'
+          ? TripKind.pickup
+          : kind == 'drop'
+          ? TripKind.drop
+          : null,
+    );
+  }
 
   static BusMark? markOf(Object? v) => switch ('${v ?? ''}') {
     'boarded' => BusMark.boarded,
@@ -180,25 +216,25 @@ class FirebaseTransportRepository implements ITransportRepository {
     if (childIdx < 0 && stopName.isNotEmpty)
       childIdx = raw.indexWhere((s) => '${s['name'] ?? ''}' == stopName);
 
-    final stops = <BusStop>[];
-    for (var i = 0; i < raw.length; i++) {
-      final f = raw.length == 1 ? .5 : i / (raw.length - 1);
-      stops.add(
+    final stops = <BusStop>[
+      for (var i = 0; i < raw.length; i++)
         BusStop(
           id: '${raw[i]['id'] ?? 'stop_$i'}',
           name: '${raw[i]['name'] ?? ''}',
           offsetMinutes:
-              0, // Demo-only simulation field; school stops have no schedule.
+              0, // demo timetable only; school stops have no schedule
           km: 0,
-          // schematic map: the stops laid out corner to corner in route order
-          mapX: .12 + .76 * f,
-          mapY: (.2 + .6 * f + (i.isOdd ? .07 : -.07))
-              .clamp(.08, .92)
-              .toDouble(),
           isChildDrop: i == childIdx,
         ),
-      );
-    }
+    ];
+    BusTripDay day(TripKind k, Json t) => BusTripDay(
+      kind: k,
+      status: statusOf(t['status']),
+      startedAt: parseTime(t['startedAt']),
+      endedAt: parseTime(t['endedAt']),
+      mark: markOf(t['mark']),
+      markAt: parseTime(t['markAt']),
+    );
 
     final departedAt = parseTime(cur['startedAt']);
     final endedAt = parseTime(cur['endedAt']);
@@ -243,6 +279,8 @@ class FirebaseTransportRepository implements ITransportRepository {
       mark: mark,
       markAt: markAt,
       statusOnly: true,
+      busId: '${d['busId'] ?? ''}'.trim(),
+      days: [day(TripKind.pickup, pickup), day(TripKind.drop, drop)],
     );
   }
 }

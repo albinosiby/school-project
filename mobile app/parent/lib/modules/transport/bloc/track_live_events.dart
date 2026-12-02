@@ -1,3 +1,4 @@
+import 'package:equatable/equatable.dart';
 import '../../../core/bloc/child_data_bloc.dart';
 import '../models/transport_models.dart';
 
@@ -13,7 +14,16 @@ class ToggleBusAlert extends ChildDataEvent {
   List<Object?> get props => [alert, enabled];
 }
 
-/// Timer tick: fetch the bus's latest GPS position.
-class PollBusPosition extends ChildDataEvent {
-  const PollBusPosition();
+sealed class BusLiveEvent extends Equatable {
+  const BusLiveEvent();
+  @override
+  List<Object?> get props => [];
+}
+
+/// Follow the live location of [busId] (switching child or bus restarts the stream).
+class WatchBusLive extends BusLiveEvent {
+  const WatchBusLive(this.busId);
+  final String busId;
+  @override
+  List<Object?> get props => [busId];
 }

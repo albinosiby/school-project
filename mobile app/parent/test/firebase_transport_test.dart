@@ -158,7 +158,14 @@ void main() {
         );
         expect(t.headline, ('On board', null));
         expect(t.progressToDrop, 0);
-      expect(t.mapPosition, (x: t.origin.mapX, y: t.origin.mapY));
+        expect(t.busId, 'bus_01');
+        expect(t.safety, '42-seater AC');
+        expect(t.days.map((d) => (d.kind, d.status, d.mark)), [
+          (TripKind.pickup, TripStatus.active, BusMark.boarded),
+          (TripKind.drop, TripStatus.scheduled, null),
+        ]);
+        expect(t.days.first.startedAt, ist(6, 45).toLocal());
+        expect(t.days.first.markAt, ist(6, 59).toLocal());
       },
     );
 
@@ -193,7 +200,7 @@ void main() {
       expect(t.nextStop, isNull);
       expect(t.departedAt, isNull);
       expect(t.headline, ('Not started', null));
-      expect(t.mapStatus, 'Not started');
+      expect(t.days.first.statusPill.$1, 'Scheduled');
     });
 
     test('drop trip uses stop names without offsets or a scheduled ETA', () {
@@ -264,7 +271,7 @@ void main() {
       expect(t.markAt, ist(15, 56).toLocal());
       expect(t.childPill.$1, 'Dropped off');
       expect(t.headline.$1, 'Dropped off');
-      expect(t.mapStatus, 'Trip ended');
+      expect(t.days.first.statusPill.$1, 'Completed');
     });
 
     test('absent mark: not on the bus, no boarding time', () {
@@ -415,33 +422,66 @@ void main() {
     );
 
     test(
-      'a poll refreshes elapsed time without estimating route progress',
+      'watchLive: null before the crew share, then follows tr_live/{busId}',
       () async {
-        await db
-            .doc('schools/$sid/par_transport/$child')
-            .set(
-              busDoc(
-                pickup: {'status': 'active', 'startedAt': isoUtc(ist(6, 45))},
-              ),
-            );
         final r = repo();
-        final seen = <BusTrip>[];
-        final sub = r.watchTrip(child).listen(seen.add);
+        final seen = <BusLocation?>[];
+        final sub = r.watchLive('bus_01').listen(seen.add);
         await pumpEventQueue();
-        expect(seen.last.elapsedMinutes, 5);
-        now = ist(6, 53);
-        await r.pollPosition(child);
+        expect(seen.last, isNull);
+        final at = ist(6, 50);
+        await db.doc('schools/$sid/tr_live/bus_01').set({
+          'busId': 'bus_01',
+          'bus': 'Bus 14',
+          'tripId': '2026-11-03_bus_01_pickup',
+          'kind': 'pickup',
+          'active': true,
+          'lat': 28.5677,
+          'lng': 77,
+          'heading': 90.5,
+          'speed': 10,
+          'accuracy': 6.5,
+          'at': isoUtc(at),
+          'atMs': at.millisecondsSinceEpoch,
+          'crewId': 'crw_001',
+        });
         await pumpEventQueue();
-        expect(seen.last.elapsedMinutes, 8);
-        final count = seen.length;
-        await r.pollPosition(
-          'stu_other',
-        ); // another child's poll does not touch this stream
+        final l = seen.last!;
+        expect(l.busId, 'bus_01');
+        expect(
+          (l.lat, l.lng, l.heading, l.accuracy),
+          (28.5677, 77.0, 90.5, 6.5),
+        );
+        expect(l.speedKmh, 36);
+        expect(l.tripKind, TripKind.pickup);
+        expect(l.at, at);
+        expect(l.isLive(ist(6, 51)), isTrue);
+        expect(l.isLive(ist(6, 53)), isFalse); // older than 2 minutes: stale
+        expect(l.isStale(ist(6, 53)), isTrue);
+        await db.doc('schools/$sid/tr_live/bus_01').update({'active': false});
         await pumpEventQueue();
-        expect(seen.length, count);
+        expect(seen.last!.active, isFalse);
+        expect(seen.last!.isLive(ist(6, 50)), isFalse);
+        expect(seen.last!.isStale(ist(6, 50)), isFalse);
         await sub.cancel();
+        expect(await r.watchLive('').first, isNull);
       },
     );
+
+    test('locationOf: missing or odd fields', () {
+      expect(FirebaseTransportRepository.locationOf('b', null), isNull);
+      final l = FirebaseTransportRepository.locationOf('b', {
+        'active': true,
+        'lat': '28.5',
+        'at': '2026-11-03T01:00:00.000Z',
+        'speed': -1,
+      })!;
+      expect(l.hasPosition, isFalse);
+      expect(l.isLive(DateTime.utc(2026, 11, 3, 1)), isFalse);
+      expect(l.at!.isAtSameMomentAs(DateTime.utc(2026, 11, 3, 1)), isTrue);
+      expect(l.speedKmh, isNull);
+      expect(l.tripKind, isNull);
+    });
 
     test(
       'alert toggles are kept per child on the device and pushed through the stream',
@@ -472,12 +512,8 @@ void main() {
     });
 
     test(
-      'TrackLiveBloc on Firestore: loading -> loaded, toggles alerts, polls',
+      'TrackLiveBloc on Firestore: loading -> loaded, toggles alerts',
       () async {
-        TrackLiveBloc.pollInterval = null;
-        addTearDown(
-          () => TrackLiveBloc.pollInterval = const Duration(seconds: 4),
-        );
         await db
             .doc('schools/$sid/par_transport/$child')
             .set(
@@ -494,13 +530,65 @@ void main() {
         expect(loaded.data!.busNo, '14');
         bloc.add(const ToggleBusAlert(BusAlert.delay, true));
         await bloc.stream.firstWhere((s) => s.data!.alertOn(BusAlert.delay));
-        now = ist(6, 55);
-        bloc.add(const PollBusPosition());
-        final moved = await bloc.stream.firstWhere(
-          (s) => s.data!.elapsedMinutes == 10,
+        expect(bloc.state.data!.minutesToDrop, isNull);
+        expect(bloc.state.data!.phase, TripPhase.inTransit);
+        await bloc.close();
+      },
+    );
+
+    test(
+      'BusLiveBloc follows the bus and keeps the last fix on an error',
+      () async {
+        final bloc = BusLiveBloc(repo());
+        expect(bloc.state.loading, isTrue);
+        bloc.add(const WatchBusLive('bus_01'));
+        final none = await bloc.stream.firstWhere((s) => !s.loading);
+        expect(none.location, isNull);
+        expect(none.error, isNull);
+        final at = ist(6, 50);
+        final next = bloc.stream.firstWhere((s) => s.location != null);
+        await db.doc('schools/$sid/tr_live/bus_01').set({
+          'busId': 'bus_01',
+          'active': true,
+          'lat': 28.5,
+          'lng': 77.2,
+          'at': isoUtc(at),
+          'atMs': at.millisecondsSinceEpoch,
+        });
+        final got = await next;
+        expect(got.location!.lat, 28.5);
+        expect(got.busId, 'bus_01');
+        // switching bus restarts the stream
+        bloc.add(const WatchBusLive('bus_02'));
+        final other = await bloc.stream.firstWhere(
+          (s) => s.busId == 'bus_02' && !s.loading,
         );
-        expect(moved.data!.minutesToDrop, isNull);
-        expect(moved.data!.phase, TripPhase.inTransit);
+        expect(other.location, isNull);
+        await bloc.close();
+      },
+    );
+
+    test(
+      'BusLiveBloc: an error without a fix shows, with a fix keeps it',
+      () async {
+        final fake = _FailingLive();
+        final bloc = BusLiveBloc(fake)..add(const WatchBusLive('bus_01'));
+        final err = await bloc.stream.firstWhere((s) => s.error != null);
+        expect(err.location, isNull);
+        fake.first = BusLocation(
+          busId: 'bus_01',
+          active: true,
+          lat: 1,
+          lng: 2,
+          at: DateTime.now(),
+        );
+        bloc.add(const WatchBusLive('bus_01'));
+        final kept = await bloc.stream.firstWhere(
+          (s) => !s.loading && s.location != null,
+        );
+        await pumpEventQueue();
+        expect(bloc.state.location, kept.location);
+        expect(bloc.state.error, isNull);
         await bloc.close();
       },
     );
@@ -508,10 +596,6 @@ void main() {
     test(
       'TrackLiveBloc: a child without a bus loads as the empty trip',
       () async {
-        TrackLiveBloc.pollInterval = null;
-        addTearDown(
-          () => TrackLiveBloc.pollInterval = const Duration(seconds: 4),
-        );
         final bloc = TrackLiveBloc(repo())..add(const LoadChildData(child));
         final s = await bloc.stream.firstWhere(
           (s) => s.status != LoadStatus.loading,
@@ -613,56 +697,108 @@ void main() {
       DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)),
     );
 
+    testWidgets('crew-update caption, crew calls open the dialer with tel:', (
+      t,
+    ) async {
+      final launcher = await setUpTestApp(signedIn: true);
+      await useFirestoreTransport(t, doc: busDoc(date: todayIst()));
+      await pumpApp(t, location: RoutePaths.trackLive);
+      await t.pump(const Duration(milliseconds: 50));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('track-status-caption')), findsOneWidget);
+      expect(find.text(tripStatusCaption), findsOneWidget);
+      expect(find.text('Bus #14'), findsOneWidget);
+      // no tr_live doc yet: the map says when the location will appear
+      expect(find.text('Not live'), findsOneWidget);
+      expect(find.text(liveWaitingTitle), findsOneWidget);
+      expect(find.text('No location shared yet'), findsOneWidget);
+      expect(find.textContaining(' ETA'), findsNothing);
+      expect(find.textContaining('06:58'), findsNothing);
+      expect(find.textContaining('03:55'), findsNothing);
+      expect(find.textContaining('km/h'), findsNothing);
+      expect(find.text('Greater Kailash'), findsWidgets);
+      expect(find.text('Morning pickup'), findsOneWidget);
+      expect(find.text('Afternoon drop'), findsOneWidget);
+
+      final callDriver = find.byTooltip('Call Mr. Rajesh Kumar');
+      await reveal(t, callDriver);
+      expect(find.text('Driver • +91 98100 44092'), findsOneWidget);
+      expect(find.text('Helper • +91 98100 27731'), findsOneWidget);
+      await t.tap(callDriver);
+      await t.pumpAndSettle();
+      expect(find.text('Driver • +91 98100 44092'), findsWidgets);
+      await t.tap(find.text('Call now'));
+      await t.pumpAndSettle();
+      expect(launcher.opened, ['tel:+919810044092']);
+      expect(find.textContaining('Calling Mr. Rajesh Kumar'), findsOneWidget);
+
+      await t.tap(find.byTooltip('Call Ms. Sunita Devi'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Call now'));
+      await t.pumpAndSettle();
+      expect(launcher.opened.last, 'tel:+919810027731');
+    });
+
     testWidgets(
-      'crew-update caption, crew calls open the dialer with tel:',
+      'a live tr_live fix shows the bus on the map; an old one is not live',
       (t) async {
-        TrackLiveBloc.pollInterval = null;
-        addTearDown(
-          () => TrackLiveBloc.pollInterval = const Duration(seconds: 4),
+        await setUpTestApp(signedIn: true);
+        await useFirestoreTransport(
+          t,
+          doc: busDoc(
+            date: todayIst(),
+            pickup: {
+              'status': 'active',
+              'startedAt': DateTime.now().toUtc().toIso8601String(),
+            },
+          ),
         );
-        final launcher = await setUpTestApp(signedIn: true);
-        await useFirestoreTransport(t, doc: busDoc(date: todayIst()));
+        Future<void> putLive(DateTime at, {bool active = true}) => t.runAsync(
+          () => db.doc('schools/$sid/tr_live/bus_01').set({
+            'busId': 'bus_01',
+            'active': active,
+            'lat': 28.5677,
+            'lng': 77.2433,
+            'speed': 5,
+            'at': at.toUtc().toIso8601String(),
+            'atMs': at.millisecondsSinceEpoch,
+          }),
+        );
+        await putLive(DateTime.now());
         await pumpApp(t, location: RoutePaths.trackLive);
         await t.pump(const Duration(milliseconds: 50));
         await t.pumpAndSettle();
-        expect(find.byKey(const Key('track-status-caption')), findsOneWidget);
-        expect(find.text(tripStatusCaption), findsOneWidget);
-        expect(find.text('Bus #14'), findsOneWidget);
-        expect(find.text('Crew updates'), findsOneWidget);
-        expect(find.textContaining('ETA'), findsNothing);
-        expect(find.textContaining('06:58'), findsNothing);
-        expect(find.textContaining('03:55'), findsNothing);
+        expect(find.text('Live • Bus #14'), findsOneWidget);
+        expect(find.byKey(const Key('live-map-waiting')), findsNothing);
         expect(
-          find.textContaining('km/h'),
-          findsNothing,
-        ); // no simulated GPS speed
-        expect(find.text('3 Key Stops'), findsOneWidget);
+          find.textContaining('Last updated just now • 18 km/h'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('live-map-recentre')), findsOneWidget);
+        expect(find.text('On the way'), findsOneWidget);
 
-        final callDriver = find.byTooltip('Call Mr. Rajesh Kumar');
-        await reveal(t, callDriver);
-        await t.tap(callDriver);
+        await putLive(DateTime.now().subtract(const Duration(minutes: 5)));
+        await t.pump(const Duration(milliseconds: 50));
         await t.pumpAndSettle();
-        expect(find.text('Driver • +91 98100 44092'), findsOneWidget);
-        await t.tap(find.text('Call now'));
-        await t.pumpAndSettle();
-        expect(launcher.opened, ['tel:+919810044092']);
-        expect(find.textContaining('Calling Mr. Rajesh Kumar'), findsOneWidget);
+        expect(find.text('Not live'), findsOneWidget);
+        expect(find.text(liveWaitingTitle), findsOneWidget);
+        expect(
+          find.textContaining('No signal from the bus since 5 min ago'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Signal lost'), findsOneWidget);
 
-        await t.tap(find.byTooltip('Call Ms. Sunita Devi'));
+        await putLive(DateTime.now(), active: false);
+        await t.pump(const Duration(milliseconds: 50));
         await t.pumpAndSettle();
-        await t.tap(find.text('Call now'));
-        await t.pumpAndSettle();
-        expect(launcher.opened.last, 'tel:+919810027731');
+        expect(find.text(liveWaitingTitle), findsOneWidget);
+        expect(find.textContaining('The last trip ended'), findsOneWidget);
       },
     );
 
     testWidgets('the dialer failing shows the number to call instead', (
       t,
     ) async {
-      TrackLiveBloc.pollInterval = null;
-      addTearDown(
-        () => TrackLiveBloc.pollInterval = const Duration(seconds: 4),
-      );
       final launcher = await setUpTestApp(
         signedIn: true,
         launcherSucceeds: false,
@@ -687,10 +823,6 @@ void main() {
     testWidgets(
       'a child who is not on a school bus sees an empty state, and Home shows no bus card',
       (t) async {
-        TrackLiveBloc.pollInterval = null;
-        addTearDown(
-          () => TrackLiveBloc.pollInterval = const Duration(seconds: 4),
-        );
         await setUpTestApp(signedIn: true);
         await useFirestoreTransport(t);
         await pumpApp(t, location: RoutePaths.trackLive);
@@ -707,4 +839,20 @@ void main() {
       },
     );
   });
+}
+
+/// A live feed that fails until [first] is set.
+class _FailingLive implements ITransportRepository {
+  BusLocation? first;
+  @override
+  Stream<BusLocation?> watchLive(String busId) async* {
+    final f = first;
+    if (f != null) {
+      yield f;
+    }
+    throw StateError('offline');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

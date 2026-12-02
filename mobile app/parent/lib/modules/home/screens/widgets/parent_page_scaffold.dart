@@ -6,7 +6,7 @@ import '../../../../design_system/design_system.dart';
 import '../../../family/bloc/family_bloc.dart';
 import '../../../notifications/screens/widgets/notification_bell.dart';
 
-/// Scaffold of the pushed parent screens (Track Live, Behaviour, Leave, Live classes, Tests, ...), like the
+/// Scaffold of the pushed parent screens (Track Live, Leave, Live classes, Tests, ...), like the
 /// teacher app's detail pages: white header with a back arrow, title and optional caption and actions,
 /// the bell (unread dot) and guardian avatar on the right (like the teacher's home-module pages), a light page
 /// and an optional sticky bottom bar.

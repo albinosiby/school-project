@@ -8,8 +8,6 @@ import '../modules/consent/repositories/consent_repository_interface.dart';
 import '../modules/consent/repositories/firebase_consent_repository.dart';
 import '../modules/tests/repositories/firebase_test_repository.dart';
 import '../modules/tests/repositories/test_repository_interface.dart';
-import '../modules/behaviour/repositories/behaviour_repository_interface.dart';
-import '../modules/behaviour/repositories/firebase_behaviour_repository.dart';
 import '../modules/documents/repositories/document_request_repository_interface.dart';
 import '../modules/documents/repositories/firebase_document_request_repository.dart';
 import '../modules/notifications/repositories/firebase_notification_repository.dart';
@@ -85,7 +83,6 @@ void registerFirebaseRepositories(GetIt getIt) {
   replace<IConsentRepository>(FirebaseConsentRepository(session));
   replace<ITestRepository>(FirebaseTestRepository(session));
   // shared behaviour logs and document requests (par_behaviour / par_doc_requests, classShare.js)
-  replace<IBehaviourRepository>(FirebaseBehaviourRepository(session));
   replace<IDocumentRequestRepository>(FirebaseDocumentRequestRepository(session));
   // settings stay on the device (LocalSettingsRepository)
 }

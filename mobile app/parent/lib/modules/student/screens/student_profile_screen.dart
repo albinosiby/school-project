@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../config/routes/routes.dart';
+import '../../../core/bloc/child_data_bloc.dart' show errorMessage;
 import '../../../core/widgets/child_data_view.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
@@ -21,6 +22,7 @@ import '../../marks/screens/marks_list.dart' show gradeTone;
 import '../../teachers/screens/widgets/contact_actions.dart';
 import '../bloc/student_profile_bloc.dart';
 import '../models/student_models.dart';
+import '../repositories/student_repository_interface.dart';
 import 'widgets/child_section.dart';
 
 /// Student profile in the teacher app's layout: a header card (photo, class, house, attendance, quick actions),
@@ -207,19 +209,6 @@ class _ProfileBodyState extends State<_ProfileBody> {
               label: '${p.evaluation} CGPA',
               progress: (p.cgpa ?? 0) / 10,
               onTap: () => _academics(context, 'marks'),
-            ),
-          ),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: _StandingTile(
-              icon: Icons.star_outline_rounded,
-              tag: p.meritTag,
-              value: '${p.meritPoints}',
-              unit: 'pts',
-              label: 'Merit Points & Honors',
-              footer: 'House Honors',
-              tone: Tone.success,
-              onTap: () => context.push(RoutePaths.behaviour),
             ),
           ),
         ],
@@ -539,76 +528,12 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(height: 12.h),
-          Row(
-            children: [
-              _Quick(
-                Icons.groups_outlined,
-                'Teachers',
-                () => context.push(RoutePaths.teachers),
-              ),
-              _Quick(
-                Icons.event_busy_outlined,
-                'Leave',
-                () => context.push(RoutePaths.leaveApply),
-              ),
-              _Quick(
-                Icons.emoji_events_outlined,
-                'Conduct',
-                () => context.push(RoutePaths.behaviour),
-              ),
-              _Quick(
-                Icons.folder_open_outlined,
-                'Documents',
-                () => context.push(RoutePaths.documents),
-              ),
-            ],
-          ),
         ],
       ),
     );
   }
 }
 
-class _Quick extends StatelessWidget {
-  const _Quick(this.icon, this.label, this.onTap);
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: 3.w),
-      child: Material(
-        color: C.panel,
-        borderRadius: BorderRadius.circular(R.md),
-        child: InkWell(
-          key: Key('profile-quick-$label'),
-          borderRadius: BorderRadius.circular(R.md),
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 9.h),
-            child: Column(
-              children: [
-                Icon(icon, size: 19.r, color: C.primary),
-                SizedBox(height: 3.h),
-                Text(
-                  label,
-                  style: T.smallStrong.copyWith(fontSize: 11.sp),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// An exam: name, date and the mark or "Results awaited"; opens the report card.
 class _ExamRow extends StatelessWidget {
   const _ExamRow(this.e);
   final ExamResult e;
@@ -714,14 +639,10 @@ class _StandingTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.progress,
-    this.footer,
-    this.tone = Tone.brand,
   });
   final IconData icon;
   final String tag, value, unit, label;
   final double? progress;
-  final String? footer;
-  final Tone tone;
   final VoidCallback onTap;
 
   @override
@@ -734,9 +655,9 @@ class _StandingTile extends StatelessWidget {
       children: [
         Row(
           children: [
-            IconTile(icon, size: 36, tone: tone),
+            IconTile(icon, size: 36),
             const Spacer(),
-            Flexible(child: Pill(tag, tone: tone)),
+            Flexible(child: Pill(tag)),
           ],
         ),
         SizedBox(height: 12.h),
@@ -757,19 +678,6 @@ class _StandingTile extends StatelessWidget {
         const Spacer(),
         SizedBox(height: 8.h),
         if (progress != null) AppProgress(progress!.clamp(0, 1).toDouble()),
-        if (footer != null)
-          Row(
-            children: [
-              Icon(Icons.verified_user_outlined, size: 14.r, color: C.teal),
-              SizedBox(width: 4.w),
-              Flexible(
-                child: Text(
-                  footer!,
-                  style: T.smallStrong.copyWith(color: C.teal),
-                ),
-              ),
-            ],
-          ),
       ],
     ),
   );
@@ -957,14 +865,6 @@ class _PersonalSection extends StatelessWidget {
         ),
         (Icons.co_present_outlined, 'CLASS TEACHER', p.child.classTeacher),
       ]),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => context.push(RoutePaths.teachers),
-          icon: Icon(Icons.groups_outlined, size: 18.r),
-          label: const Text('View all teachers'),
-        ),
-      ),
     ],
   );
 }
@@ -1025,30 +925,6 @@ class _MedicalSection extends StatelessWidget {
                 tooltip: 'Call ${e.name}',
                 onPressed: () => simulateCall(context, e.name, e.phone),
                 icon: Icon(Icons.call_rounded, color: C.danger, size: 22.r),
-              ),
-            ],
-          ),
-        ),
-        AppSurfaceCard(
-          padding: EdgeInsets.all(12.w),
-          child: Row(
-            children: [
-              IconTile(Icons.local_hospital_outlined, size: 40),
-              SizedBox(width: 10.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('FAMILY DOCTOR', style: T.capsMuted),
-                    Text(m.doctor, style: T.bodyStrong),
-                    Text(m.doctorPhone, style: T.small),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Call ${m.doctor}',
-                onPressed: () => simulateCall(context, m.doctor, m.doctorPhone),
-                icon: Icon(Icons.call_rounded, color: C.primary, size: 22.r),
               ),
             ],
           ),
@@ -1319,39 +1195,48 @@ class _GuardianRow extends StatelessWidget {
   );
 }
 
+/// Documents the school office uploaded for the child (admission documents; never the caste certificate).
 class _DocumentsSection extends StatelessWidget {
   const _DocumentsSection({required this.p});
   final StudentProfile p;
 
+  Future<void> _open(BuildContext context, StudentDocument d) async {
+    try {
+      await getIt<IStudentRepository>().openDocument(childId: p.child.id, document: d);
+    } catch (e) {
+      if (context.mounted) AppDialogs.showSnackBar(context, message: errorMessage(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
+    key: const Key('profile-documents'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SectionHeader(
-        'Documents',
-        icon: Icons.folder_open_outlined,
-        action: 'Certificates',
-        onAction: () => context.push(RoutePaths.certificates),
-      ),
-      for (final d in p.documents)
+      SectionHeader('Documents', icon: Icons.folder_open_outlined),
+      if (p.documents.isEmpty)
         Padding(
-          padding: EdgeInsets.only(bottom: 8.h),
-          child: AppFileChip(
-            name: d.name,
-            size: d.size,
-            sub: d.verified ? 'Verified' : 'Pending verification',
-            tone: d.verified ? Tone.brand : Tone.warning,
-            onTap: () => AppDialogs.showSnackBar(
-              context,
-              message: 'Opened ${d.name} (simulated)',
-            ),
-            trailing: Icon(
-              d.verified ? Icons.verified_rounded : Icons.hourglass_top_rounded,
-              size: 18.r,
-              color: d.verified ? C.success : C.warning,
+          padding: EdgeInsets.only(bottom: 12.h),
+          child: Text('No documents from the school yet.', style: T.small),
+        )
+      else
+        for (final d in p.documents)
+          Padding(
+            padding: EdgeInsets.only(bottom: 8.h),
+            child: AppFileChip(
+              key: ValueKey('profile-doc-${d.id}'),
+              name: d.label,
+              size: d.fileName,
+              sub: d.verified ? 'Verified by the school' : 'Waiting for verification',
+              tone: d.verified ? Tone.brand : Tone.warning,
+              onTap: () => _open(context, d),
+              trailing: Icon(
+                d.verified ? Icons.verified_rounded : Icons.hourglass_top_rounded,
+                size: 18.r,
+                color: d.verified ? C.success : C.warning,
+              ),
             ),
           ),
-        ),
     ],
   );
 }

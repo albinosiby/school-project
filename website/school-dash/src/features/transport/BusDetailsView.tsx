@@ -15,6 +15,7 @@ import { studentsWithTransportFees, type StudentTransportFee } from "./transport
 import { BusMaintenanceEditor, BusMaintenanceHistory } from "./BusMaintenance";
 import { BusComplianceEditor, BusComplianceHistory } from "./BusCompliance";
 import { BusForm } from "./BusForm";
+import { BusLiveLocation } from "./BusLiveLocation";
 import { VehicleForm } from "./VehicleForm";
 import { saveBusEdit } from "./busRecords";
 import { isActiveStudent, isIsoDate } from "./logic";
@@ -131,6 +132,8 @@ export function BusDetailsView({ busId }: { busId: string }) {
         <Button onClick={() => setEditing("operations")}><Pencil size={16} aria-hidden="true" />Edit bus</Button>
       </div>
     </Card>
+
+    <BusLiveLocation key={scope} bus={bus} />
 
     <div className="mb-5 grid min-w-0 items-start gap-4 xl:grid-cols-2">
       <CrewCard title="Assigned driver" member={driver} id={bus.driverId} name={bus.driver} />

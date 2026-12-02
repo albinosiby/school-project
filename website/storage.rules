@@ -51,7 +51,13 @@ service firebase.storage {
         return request.auth != null && me().schoolId == sid && me().role == 'admin' && adminSession(me())
           && (!firestore.exists(school) || firestore.get(school).data.status != 'suspended');
       }
-      allow get, delete: if authorized();
+      // the student's guardians may open the documents shown in the parent app (never the caste certificate; contract 13.13)
+      function guardian() {
+        return request.auth != null && me().schoolId == sid && me().role == 'parent' && parentSession(me())
+          && studentId in me().get('studentIds', []) && type != 'caste';
+      }
+      allow get: if authorized() || guardian();
+      allow delete: if authorized();
       allow create: if authorized() && studentId.matches('[a-zA-Z0-9_-]{1,128}')
         && file.matches('[a-f0-9-]{36}')
         && type.matches('photo|birth|transfer|marksheet|parentId|caste|disability|medical')

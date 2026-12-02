@@ -17,9 +17,8 @@ class RoutePaths {
   static const messages = '/messages';
   static const more = '/more';
 
-  // Home module — 1.1 Track Live, 1.2 Behaviour, 1.2 Apply Leave
+  // Home module — 1.1 Track Live, 1.2 Apply Leave
   static const trackLive = '/home/track';
-  static const behaviour = '/home/behaviour';
   static const documents = '/more/documents'; // document requests from teachers (classShare.js notifications)
   static const leave = '/more/leave';
   static const leaveApply = '/more/leave/apply';

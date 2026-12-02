@@ -42,6 +42,11 @@ class MockStudentRepository implements IStudentRepository {
     refreshOn: _changes.stream,
   );
 
+  /// The demo backend has no files: say so instead of opening anything.
+  @override
+  Future<void> openDocument({required String childId, required StudentDocument document}) async =>
+      throw AppException(message: '${document.label} opens from the school records in the live app.');
+
   @override
   Future<Certificate> recordDownload({
     required String childId,

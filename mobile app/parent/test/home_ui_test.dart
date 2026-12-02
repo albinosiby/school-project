@@ -5,7 +5,13 @@ import 'package:parent_app/config/routes/routes.dart';
 import 'package:parent_app/design_system/design_system.dart';
 import 'package:parent_app/modules/leave/models/leave_models.dart';
 import 'package:parent_app/modules/leave/screens/widgets/leave_slip_picker.dart';
-import 'package:parent_app/modules/transport/bloc/track_live_bloc.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:parent_app/di/injection.dart';
+import 'package:parent_app/modules/transport/repositories/mock_transport_repository.dart';
+import 'package:parent_app/modules/transport/screens/widgets/live_bus_map.dart';
+import 'package:parent_app/modules/transport/repositories/transport_demo_data.dart';
+import 'package:parent_app/modules/transport/repositories/transport_repository_interface.dart';
 import 'helpers/pump_app.dart';
 
 final _weekday = DateTime.now().weekday <= DateTime.friday;
@@ -66,9 +72,9 @@ Future<void> _snack(WidgetTester t, String text) async {
 void main() {
   setUp(() async {
     await setUpTestApp(signedIn: true);
-    TrackLiveBloc.pollInterval = null; // no GPS polling unless a test asks
+    MockTransportRepository.liveTick = null; // the demo bus stays put unless a test asks
   });
-  tearDown(() => TrackLiveBloc.pollInterval = const Duration(seconds: 4));
+  tearDown(() => MockTransportRepository.liveTick = const Duration(seconds: 5));
 
   group('Home', () {
     testWidgets('greeting, child status card, bus card', (t) async {
@@ -143,11 +149,7 @@ void main() {
         find.text('Teacher\nChat'),
         (l) => l == RoutePaths.messages,
       );
-      await _tapGoes(
-        t,
-        find.text('Behaviour'),
-        (l) => l == RoutePaths.behaviour,
-      );
+      expect(find.text('Behaviour'), findsNothing);
     });
 
     testWidgets('below the fold: attention, schedule and circular', (t) async {
@@ -189,27 +191,36 @@ void main() {
   });
 
   group('Track Live', () {
-    testWidgets('ETA, milestones, map controls, calls and alerts', (t) async {
+    testWidgets('OSM map, live bus, trip status, bus details, crew calls and alerts', (t) async {
       await pumpApp(t, location: RoutePaths.trackLive);
       expect(find.widgetWithText(DetailHeader, 'Track Live'), findsOneWidget);
-      expect(find.textContaining('12 mins'), findsWidgets);
-      expect(find.text('Onboard Safe'), findsOneWidget);
-      expect(find.textContaining('Drop ETA'), findsOneWidget);
-      await t.tap(find.byTooltip('Re-centre on bus'));
-      await t.pump();
-      await _snack(t, 'Centred on Bus #14');
-      await t.tap(find.byTooltip('Show satellite map'));
-      await t.pump();
-      await _snack(t, 'Satellite view');
-      expect(find.byTooltip('Show street map'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      final tiles = t.widget<TileLayer>(find.byType(TileLayer));
+      expect(tiles.urlTemplate, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      expect(LiveBusMap.userAgentPackageName, 'tatos.tech.parent_app');
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+      // the demo bus is live: marker at its first point, no waiting card
+      expect(find.text('Live • Bus #14'), findsOneWidget);
+      expect(find.byKey(const Key('live-map-waiting')), findsNothing);
+      final marker = t.widget<MarkerLayer>(find.byType(MarkerLayer)).markers.single;
+      expect(marker.point.latitude, TransportDemoData.livePath.first.lat);
+      expect(find.textContaining('Last updated just now'), findsOneWidget);
 
-      await _reveal(t, find.text('Route Milestones'));
-      expect(find.text('6 Key Stops'), findsOneWidget);
-      expect(find.text('Next stop'), findsOneWidget);
-      expect(find.text("YOUR CHILD'S DROP"), findsOneWidget);
+      await _reveal(t, find.byKey(const Key('track-trip-status')));
+      expect(find.text('Morning pickup'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Afternoon drop'), findsOneWidget);
+      expect(find.text('On the way'), findsOneWidget);
+
+      await _reveal(t, find.byKey(const Key('track-bus-details')));
+      for (final v in ['Bus #14', 'DL-01-AB-4092', '42-seater AC', 'Route 4B', "Your child's stop"]) {
+        expect(find.descendant(of: find.byKey(const Key('track-bus-details')), matching: find.text(v)), findsOneWidget);
+      }
 
       final callDriver = find.byTooltip('Call Mr. Rajesh Kumar');
       await _reveal(t, callDriver);
+      expect(find.text('Driver • +91 98100 44092'), findsOneWidget);
+      expect(find.text('Helper • +91 98100 27731'), findsOneWidget);
       await t.tap(callDriver);
       await t.pumpAndSettle();
       await t.tap(find.text('Call now'));
@@ -220,6 +231,8 @@ void main() {
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(find.textContaining('Calling Ms. Sunita'), findsNothing);
+
+      await _reveal(t, find.text("YOUR CHILD'S DROP"));
 
       final delay = find.byKey(const ValueKey('bus-alert-delay'));
       await _reveal(t, delay);
@@ -233,16 +246,18 @@ void main() {
       await _snack(t, 'Delay alerts on');
     });
 
-    testWidgets('the live feed moves the bus and updates the ETA', (t) async {
-      TrackLiveBloc.pollInterval = const Duration(seconds: 4);
+    testWidgets('the live feed moves the bus marker', (t) async {
+      MockTransportRepository.liveTick = const Duration(seconds: 5);
       await pumpApp(t, location: RoutePaths.trackLive);
-      expect(find.text('12 mins'), findsNothing); // rich text
-      expect(find.textContaining('12 mins'), findsWidgets);
-      for (var i = 0; i < 4; i++) {
-        await t.pump(const Duration(seconds: 4));
-      }
+      final repo = getIt<ITransportRepository>() as MockTransportRepository;
+      LatLng markerAt(WidgetTester t) => t.widget<MarkerLayer>(find.byType(MarkerLayer)).markers.single.point;
+      final start = repo.livePoint;
+      final before = markerAt(t);
+      await t.pump(const Duration(seconds: 5));
       await t.pump();
-      expect(find.textContaining('10 mins'), findsWidgets);
+      expect(repo.livePoint, start + 1);
+      expect(markerAt(t), isNot(before));
+      expect(markerAt(t).latitude, TransportDemoData.livePath[start + 1].lat);
       // Leave the screen so the feed stops with its last watcher.
       await _go(t, RoutePaths.more);
     });
@@ -256,62 +271,6 @@ void main() {
       await t.tap(find.byTooltip('Back'));
       await t.pumpAndSettle();
       expect(_loc(t), RoutePaths.home);
-    });
-  });
-
-  group('Behaviour', () {
-    testWidgets('pulse, filters, acknowledge, details and actions', (t) async {
-      await pumpApp(t, location: RoutePaths.behaviour);
-      expect(find.text('OVERALL CONDUCT PULSE'), findsOneWidget);
-      expect(find.text('Flags • Review'), findsOneWidget); // one open flag
-      expect(find.text('Merits • Rank #3'), findsOneWidget);
-
-      await _press(t, find.text('Guidance & Notes (2)'));
-      expect(find.text('Late Homework Submission'), findsOneWidget);
-      expect(find.text('Academic Leadership'), findsNothing);
-      await _press(t, find.text('Commendations (2)'));
-      expect(find.text('Civic Responsibility'), findsOneWidget);
-      expect(find.text('Late Homework Submission'), findsNothing);
-      await _press(t, find.text('Praise & Stars (6)'));
-      expect(find.text('Academic Leadership'), findsOneWidget);
-      await _press(t, find.text('All Entries (8)'));
-
-      // Details sheet.
-      await _press(t, find.text('Academic Leadership'));
-      expect(find.text('LOGGED BY'), findsOneWidget);
-      await t.tap(find.widgetWithText(AppButton, 'Close'));
-      await t.pumpAndSettle();
-
-      // Acknowledge the open guidance note with a reply.
-      final ack = find.byKey(const ValueKey('ack-cd_stu_aarav_3'));
-      await _reveal(t, ack);
-      await t.tap(ack);
-      await t.pumpAndSettle();
-      await t.enterText(find.byType(TextFormField).last, 'We will plan better');
-      await t.tap(find.widgetWithText(AppButton, 'Acknowledge'));
-      await t.pumpAndSettle();
-      expect(
-        find.textContaining('Acknowledged. Mr. Imran Khan'),
-        findsOneWidget,
-      );
-      expect(ack, findsNothing);
-      await t.pump(const Duration(seconds: 3));
-      await t.pumpAndSettle();
-      await t.scrollUntilVisible(
-        find.text('Flags • Clean'),
-        -250,
-        scrollable: _vertical.first,
-      );
-      expect(find.text('Flags • Clean'), findsOneWidget);
-
-      final transcript = find.text('Transcript (PDF)');
-      await _reveal(t, transcript);
-      await t.tap(transcript);
-      await t.pump();
-      await _snack(t, 'Conduct transcript');
-      await t.tap(find.text('Message Teacher'));
-      await t.pumpAndSettle();
-      expect(_loc(t), startsWith('/messages/thread/th_stu_aarav_ct'));
     });
   });
 

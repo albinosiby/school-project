@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parent_app/config/routes/routes.dart';
 import 'package:parent_app/di/demo_data.dart';
-import 'package:parent_app/modules/behaviour/models/behaviour_models.dart';
-import 'package:parent_app/modules/behaviour/repositories/firebase_behaviour_repository.dart';
 import 'package:parent_app/modules/documents/models/document_request_models.dart';
 import 'package:parent_app/modules/documents/repositories/document_request_repository_interface.dart';
 import 'package:parent_app/modules/documents/repositories/firebase_document_request_repository.dart';
@@ -16,7 +14,7 @@ import 'package:parent_app/utils/exceptions/app_exception.dart';
 import 'package:parent_app/utils/services/firebase/parent_session.dart';
 import 'helpers/pump_app.dart';
 
-/// Behaviour logs and document requests teachers share with parents (server: website/functions/classShare.js).
+/// Document requests teachers share with parents (server: website/functions/classShare.js).
 void main() {
   group('Firestore', () {
     late FakeFirebaseFirestore db;
@@ -29,36 +27,6 @@ void main() {
       session = ParentSession(db: db, auth: MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: uid)));
       await db.doc('users/$uid').set({'schoolId': sid, 'role': 'parent', 'studentIds': [child], 'classIds': ['cls_10B']});
       await session.load();
-    });
-
-    test('behaviour: the shared logs of the child, newest first, as praise and guidance entries', () async {
-      await put('par_behaviour', 'bh1', {
-        'logId': 'bh1', 'studentId': child, 'kind': 'praise', 'badge': 'Peer Tutoring', 'context': 'Algebra', 'note': 'Coached two classmates',
-        'merits': 10, 'teacher': 'Mrs. Rao', 'teacherId': 'stf_1', 'nominated': true, 'at': '2026-11-20T05:00:00.000Z',
-        'evidence': {'name': 'cert.pdf', 'url': 'https://f/cert.pdf', 'path': 'schools/$sid/behaviour/stf_1/bh1/1_cert.pdf', 'type': 'application/pdf'},
-      });
-      await put('par_behaviour', 'bh2', {
-        'logId': 'bh2', 'studentId': child, 'kind': 'flag', 'badge': 'Late Arrival', 'context': 'General', 'note': 'Late three times', 'merits': 5,
-        'teacher': 'Mr. Khan', 'at': '2026-11-25T05:00:00.000Z', 'evidence': null,
-      });
-      await put('par_behaviour', 'bh3', {'logId': 'bh3', 'studentId': 'stu_999', 'kind': 'praise', 'badge': 'Other child', 'at': '2026-11-26T05:00:00.000Z'});
-      final r = await FirebaseBehaviourRepository(session).watchReport(child).first;
-      expect(r.entries.map((e) => e.id), ['bh2', 'bh1']);
-      final flag = r.entries.first, praise = r.entries.last;
-      expect(flag.kind, ConductKind.guidance);
-      expect(flag.merits, 0, reason: 'merits only for praise');
-      expect(flag.tags, isEmpty, reason: '"General" context is not a tag');
-      expect(flag.needsAck, isFalse);
-      expect(praise.title, 'Peer Tutoring');
-      expect(praise.badge, 'Praise');
-      expect(praise.merits, 10);
-      expect(praise.tags, ['Algebra']);
-      expect(praise.commendation, isTrue);
-      expect(praise.evidenceName, 'cert.pdf');
-      expect(praise.evidenceUrl, 'https://f/cert.pdf');
-      expect(r.praiseStars, 1);
-      expect(r.meritsLogged, 10);
-      expect(r.rank, 0);
     });
 
     test('documents: the child\'s requests with their state and the upload', () async {

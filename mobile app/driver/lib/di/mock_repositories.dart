@@ -10,6 +10,8 @@ import '../modules/crew_attendance/models/crew_attendance_models.dart';
 import '../modules/crew_attendance/repositories/crew_attendance_repository_interface.dart';
 import '../modules/leave/models/leave_models.dart';
 import '../modules/leave/repositories/leave_repository_interface.dart';
+import '../modules/live_location/models/live_location_models.dart';
+import '../modules/live_location/repositories/live_location_repository_interface.dart';
 import '../modules/notices/models/notice_models.dart';
 import '../modules/notices/repositories/notice_repository_interface.dart';
 import '../modules/students/models/student_models.dart';
@@ -299,4 +301,21 @@ class MockNoticeRepository implements INoticeRepository {
       return _session.store.notices.where((n) => n.forCrew).toList();
     },
   );
+}
+
+/// Demo `tr_live` (contract 14.10): the last doc per bus, in memory. Nothing reads it in the driver app; the parent demo
+/// has its own moving bus.
+class MockLiveLocationRepository implements ILiveLocationRepository {
+  MockLiveLocationRepository(this._session);
+  final MockSession _session;
+  final Map<String, Map<String, dynamic>> docs = {};
+
+  String get _by => _session.user?.name ?? '';
+
+  @override
+  Future<void> publish(Trip trip, LiveFix fix) async => docs[trip.busId] = livePayload(trip, fix, crewId: _session.crewId, by: _by);
+
+  @override
+  Future<void> stop(Trip trip) async =>
+      docs[trip.busId] = {...?docs[trip.busId], ...liveStopPayload(trip, DateTime.now(), crewId: _session.crewId, by: _by)};
 }

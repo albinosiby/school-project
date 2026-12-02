@@ -156,7 +156,6 @@ class _QuickActions extends StatelessWidget {
       (Icons.account_balance_wallet_outlined, 'Pay Fees', Tone.brand, () => context.go(RoutePaths.fees)),
       (Icons.event_busy_outlined, 'Apply\nLeave', Tone.warning, () => context.push(RoutePaths.leaveApply)),
       (Icons.forum_outlined, 'Teacher\nChat', Tone.purple, () => context.go(RoutePaths.messages)),
-      (Icons.workspace_premium_outlined, 'Behaviour', Tone.success, () => context.push(RoutePaths.behaviour)),
     ];
     return Row(
       children: [

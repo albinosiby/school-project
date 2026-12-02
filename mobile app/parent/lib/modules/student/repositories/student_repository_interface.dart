@@ -14,6 +14,9 @@ abstract class IStudentRepository {
     required String certificateId,
   });
 
+  /// Opens a document the school uploaded (download link from Cloud Storage).
+  Future<void> openDocument({required String childId, required StudentDocument document});
+
   /// Asks the school office for a certificate; it shows as "Requested" until issued.
   Future<Certificate> requestCertificate({
     required String childId,

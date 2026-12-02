@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import '../../../config/app_config.dart';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/services/firebase/parent_session.dart';
@@ -14,7 +15,8 @@ import 'student_repository_interface.dart';
 
 /// The child's profile from the school record (`students`, `classes`, `school`) with attendance from
 /// `par_attendance`, the score from published results (`par_results`) and the school bus from `par_transport` (§14.9).
-/// Medical, house and documents are not kept by the school system yet and show as not recorded. Certificates (`certificates`, §13.7)
+/// Documents are the admission documents the office uploaded (`par_documents`, §13.13, never the caste certificate).
+/// Medical details and house are not kept by the school system yet and show as not recorded. Certificates (`certificates`, §13.7)
 /// are requested here and issued by the office in the admin web.
 class FirebaseStudentRepository implements IStudentRepository {
   FirebaseStudentRepository(this._session, this._links);
@@ -35,7 +37,14 @@ class FirebaseStudentRepository implements IStudentRepository {
         .snapshots()
         .map<Json?>((s) => s.data())
         .transform(StreamTransformer<Json?, Json?>.fromHandlers(handleError: (_, _, sink) => sink.add(null)));
-    return combineLatest<Object?>([student, attendance, results, bus]).asyncMap((all) async {
+    // documents are optional too: none uploaded (no doc) or not readable yet shows the empty list
+    final docs = _session
+        .col('par_documents')
+        .doc(childId)
+        .snapshots()
+        .map<Json?>((s) => s.data())
+        .transform(StreamTransformer<Json?, Json?>.fromHandlers(handleError: (_, _, sink) => sink.add(null)));
+    return combineLatest<Object?>([student, attendance, results, bus, docs]).asyncMap((all) async {
       final d = (all[0] as DocumentSnapshot<Json>).data() ?? const <String, dynamic>{};
       final cid = '${d['classId'] ?? ''}';
       final cls = cid.isEmpty ? null : (await _session.col('classes').doc(cid).get()).data();
@@ -104,9 +113,34 @@ class FirebaseStudentRepository implements IStudentRepository {
           lastCheckup: DateTime.now(),
         ),
         emergency: EmergencyContact(name: guardian.name, relation: guardian.relation, phone: guardian.phone),
-        documents: const [],
+        documents: documentsOf(all[4] as Json?),
       );
     });
+  }
+
+  /// `par_documents/{childId}.docs` as the profile's documents (types the app does not know are kept, labelled by the server).
+  static List<StudentDocument> documentsOf(Json? d) => [
+    for (final x in (d?['docs'] as List? ?? const []))
+      if (x is Map && '${x['path'] ?? ''}'.isNotEmpty && x['type'] != 'caste')
+        StudentDocument(
+          id: '${x['type'] ?? ''}',
+          label: '${x['label'] ?? x['type'] ?? 'Document'}',
+          fileName: '${x['name'] ?? ''}',
+          verified: x['status'] == 'verified',
+          path: '${x['path']}',
+        ),
+  ];
+
+  @override
+  Future<void> openDocument({required String childId, required StudentDocument document}) async {
+    if (document.path.isEmpty) throw AppException(message: 'This document is not available yet.');
+    final String url;
+    try {
+      url = await FirebaseStorage.instance.ref(document.path).getDownloadURL();
+    } on FirebaseException {
+      throw AppException(message: 'Could not open ${document.label}. Try again, or ask the school office.');
+    }
+    if (!await _links.open(url)) throw AppException(message: 'No app on this phone can open ${document.label}.');
   }
 
   @override

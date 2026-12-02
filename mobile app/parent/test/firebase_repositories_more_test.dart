@@ -7,7 +7,6 @@ import 'package:google_sign_in/google_sign_in.dart' show GoogleSignInException, 
 import 'package:parent_app/constants/app_constants.dart';
 import 'package:parent_app/modules/auth/repositories/firebase_auth_repository.dart';
 import 'package:parent_app/modules/institutions/repositories/firebase_institution_repository.dart';
-import 'package:parent_app/modules/behaviour/repositories/firebase_behaviour_repository.dart';
 import 'package:parent_app/modules/family/repositories/firebase_family_repository.dart';
 import 'package:parent_app/modules/fees/models/fee_models.dart';
 import 'package:parent_app/modules/fees/repositories/firebase_fee_repository.dart';
@@ -859,13 +858,6 @@ void main() {
       expect(o.history.single.reason, 'Family function');
       expect(o.workingDays, 4);
       expect(o.attendedDays, 2.5);
-    });
-
-    test('behaviour: empty until a teacher shares a log (see class_share_test.dart)', () async {
-      final repo = FirebaseBehaviourRepository(session);
-      final r = await repo.watchReport(child).first;
-      expect(r.entries, isEmpty);
-      expect(repo.acknowledge(child, 'e1'), appError('Reply to the teacher in Messages'));
     });
   });
 }

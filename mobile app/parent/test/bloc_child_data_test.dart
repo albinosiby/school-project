@@ -6,9 +6,6 @@ import 'package:parent_app/di/injection.dart';
 import 'package:parent_app/modules/attendance/bloc/attendance_bloc.dart';
 import 'package:parent_app/modules/attendance/models/attendance_models.dart';
 import 'package:parent_app/modules/attendance/repositories/attendance_repository_interface.dart';
-import 'package:parent_app/modules/behaviour/bloc/behaviour_bloc.dart';
-import 'package:parent_app/modules/behaviour/models/behaviour_models.dart';
-import 'package:parent_app/modules/behaviour/repositories/behaviour_repository_interface.dart';
 import 'package:parent_app/modules/fees/bloc/fees_bloc.dart';
 import 'package:parent_app/modules/fees/models/fee_models.dart';
 import 'package:parent_app/modules/fees/repositories/fee_repository_interface.dart';
@@ -327,16 +324,6 @@ class _Live implements ILiveClassRepository {
   Future<void> recordJoin(String classId) async => joins.add(classId);
 }
 
-class _Behaviour implements IBehaviourRepository {
-  _Behaviour(this.f);
-  final Feed<BehaviourReport> f;
-  final List<(String, String, String?)> acks = [];
-  @override
-  Stream<BehaviourReport> watchReport(String childId) => f(childId);
-  @override
-  Future<void> acknowledge(String childId, String entryId, {String? note}) async => acks.add((childId, entryId, note));
-}
-
 class _Messages implements IMessageRepository {
   _Messages({this.overview, this.unread});
   final Feed<MessagesOverview>? overview;
@@ -409,11 +396,6 @@ void main() {
     (f) => NoticesBloc(_Notices(f)),
     () async => (await getIt<INoticeRepository>().watchNotices(DemoData.aarav.id).first, const <Notice>[]),
   );
-  childDataSuite<BehaviourReport>(
-    'BehaviourBloc',
-    (f) => BehaviourBloc(_Behaviour(f)),
-    () => _both(getIt<IBehaviourRepository>().watchReport),
-  );
   childDataSuite<MessagesOverview>(
     'MessagesBloc',
     (f) => MessagesBloc(_Messages(overview: f)),
@@ -470,25 +452,6 @@ void main() {
       expect(repo.joins, ['lc_1']);
       await bloc.close();
     });
-
-    test(
-      'BehaviourBloc: acknowledge is for the loaded child, with the note; ignored before a child is loaded',
-      () async {
-        final repo = _Behaviour(Feed<BehaviourReport>());
-        final bloc = BehaviourBloc(repo)..add(const AcknowledgeConduct('e1'));
-        await _tick();
-        expect(repo.acks, isEmpty);
-        bloc
-          ..add(const LoadChildData(_c1))
-          ..add(const AcknowledgeConduct('e2', note: 'Will talk to him'));
-        await _tick();
-        expect(repo.acks, [(_c1, 'e2', 'Will talk to him')]);
-        bloc.add(const AcknowledgeConduct('e3'));
-        await _tick();
-        expect(repo.acks.last, (_c1, 'e3', null));
-        await bloc.close();
-      },
-    );
 
     test('MessagesBloc: pin, read, read all (for the loaded child) and delete draft reach the repository', () async {
       final repo = _Messages(overview: Feed<MessagesOverview>());

@@ -575,6 +575,15 @@ Where the backend had to pick a detail the sections above leave open:
 - `cl_doc_requests/{requestId}` stays teacher-private; new fields `submission{files[{name, url, path, type, size}], note, submittedAt, uid}` and `submittedAt` (server-written), `reuploadNote`, `askedAgainAt`, `receivedAt`; `status` pending | submitted | reupload | received. Every request is copied to `par_doc_requests/{requestId}` (server-written, parent-read by `studentId`): `{requestId, studentId, classId, teacherId, teacher, doc, due, priority, note, status, reuploadNote, submission?{files, note, submittedAt}, receivedAt, createdAt, updatedAt}`. Pushes (`type: "documents"`, route `/more/documents`): new request (`doc_requested_*`, unless `notify: false`), asked again (`doc_reupload_{id}_{askedAgainAt ms}_*`), received (`doc_received_*`). Cancelling (deleting) a request removes the copy and `par_doc_submissions/{requestId}`.
 - Upload: the guardian puts photos / PDFs in Storage `schools/{sid}/doc-requests/{requestId}/{ms}_{name}` (15 MB; read by the guardians, the requesting teacher, the class teacher and the office; no uploads once received), then writes `par_doc_submissions/{requestId}` `{studentId, requestId, uid, files (1-5), note (≤ 300), submittedAt, updatedAt}` (rules `parentDocUploadOk`: own child, id = request id, the copy exists for that child and is not received; create / update only). `onDocSubmission` keeps files of that folder only, copies them to the request (`status: "submitted"`) and notifies the teacher (route `/students/{studentId}/documents`).
 
+### 13.13 Admission documents for parents (2026-12-02)
+The office uploads a student's documents on the dashboard (`adm_documents/{studentId}.uploads`, Storage
+`schools/{sid}/admission-documents/{studentId}/{type}/{uuid}`). `onAdmissionDocsForParents` copies the visible part to
+`par_documents/{studentId}` `{studentId, docs: [{type, label, name, path, uploadedAt, status: "verified"|"pending"}], updatedAt}`:
+every upload except the **caste certificate** (never shown to parents) and rejected files; the copy is deleted when nothing is
+visible. Parents read `par_documents/{own child}` by id and may `get` those Storage files (storage.rules: guardian of the
+student, any type but `caste`). The parent app's Student Profile > Details > Documents lists them and opens a file through its
+download URL.
+
 ## 14. Transport: buses, drivers, bus staff, student bus attendance (2026-10-31)
 
 One Flutter app (`mobile app/driver`, "Shift Sync") serves two crew roles: the **driver** and the **attendant** (the bus staff
@@ -678,9 +687,10 @@ transport record. Everything is under `schools/{sid}`; ids and stamps follow §2
 
 ### 14.7 Rules summary (role driver / attendant)
 - read: `school`, own `users` doc, `tr_crew` (all crew of the school: the partner card), `tr_buses/{myBusId}`, `students`
-  where `busId == myBusId`, `tr_trips` / `tr_attendance` where `busId == myBusId`, own `tr_crew_attendance`
+  where `busId == myBusId`, `tr_trips` / `tr_attendance` where `busId == myBusId`, `tr_live/{myBusId}` (§14.10), own `tr_crew_attendance`
   (`crewId == myCrewId`, also by id `{date}_{crewId}` before it exists), own `tr_crew_leaves`, `tr_settings`, published `com_notices`.
 - create/update: `tr_trips` and `tr_attendance` of own bus (ids `{date}_{myBusId}_{pickup|drop}`, `busId` fixed);
+  `tr_live/{myBusId}` while the named trip is active, `active: false` any time (§14.10);
   own `tr_crew_attendance` day (`crewId`, docId `{date}_{crewId}`); own `tr_crew_leaves` only while Pending, never
   deciding fields; `tr_crew/{myCrewId}` only `phone`, `address`, `emergencyName`, `emergencyPhone`, `photoUrl`.
 - delete: own Pending `tr_crew_leaves`. Everything else admin only.
@@ -708,7 +718,7 @@ same maintenance field are rejected, and untouched maintenance fields never over
 The existing school-scoped admin/owner rules apply to this collection; earlier changes are not reconstructed.
 
 ### 14.9 Parent view of transport (2026-11-03)
-Parents never read `tr_*` (they hold every pupil of a bus). A function keeps one projection per child that rides a bus:
+Parents never read `tr_*` (they hold every pupil of a bus), except the pupil-free `tr_live` (§14.10). A function keeps one projection per child that rides a bus:
 - `par_transport/{studentId}` (written only by functions): `{studentId, busId, bus ("Bus 14"), regNo, routeName, model?,
   stopId, stop, pickupTime, dropTime, stops: [{id, name, pickupTime, dropTime}], driver: {name, phone}, attendant: {name, phone},
   today: {date (YYYY-MM-DD, India), pickup: {status: "scheduled"|"active"|"completed"|null, startedAt?, endedAt?, mark: "boarded"|"absent"|"dropped"|null, markAt?},
@@ -716,6 +726,7 @@ Parents never read `tr_*` (they hold every pupil of a bus). A function keeps one
 - Recomputed by `onTransportProjection*` triggers on `students` (bus / stop change), `tr_buses` (stops, crew, number), `tr_crew`
   (name / phone of the bus's crew), `tr_trips` (status of today's trips) and `tr_attendance` (today's marks).
 - Parent rule: read `par_transport/{id}` when `id in myStudents()` (also before it exists) or `resource.data.studentId in myStudents()`.
+  Live GPS of the bus is separate (`tr_live/{busId}`, §14.10).
 - Parent app: Home bus card and Track Live read recorded trip status and child marks. Legacy pickup/drop
   timing fields are ignored: no scheduled stop times, clock-based ETA, inferred passed stops or simulated bus
   position are shown for school data. Student profile > Transport shows bus, route, stop, driver and attendant
@@ -723,6 +734,34 @@ Parents never read `tr_*` (they hold every pupil of a bus). A function keeps one
   (`type: "transport"`) open `/home/track`.
 - Driver app: Home, trip route previews, route stops and student sheets omit planned pickup/drop times.
   Existing saved timing strings remain compatibility data; actual trip and attendance timestamps are retained.
+
+### 14.10 Live bus location (2026-12-02)
+The crew's phone shares the bus's GPS while a trip runs; guardians see it on Track Live.
+- `tr_live/{busId}` (one doc per bus, overwritten): `{busId, bus ("Bus 14"), tripId ("{date}_{busId}_{kind}", §14.3),
+  kind: "pickup"|"drop", active: bool, lat, lng (WGS84 degrees), heading? (degrees from north), speed? (m/s), accuracy?
+  (metres), at (ISO time of the fix), atMs (epoch ms of the fix), crewId (who shared it), by? (crew name)}`. Optional numbers
+  are omitted when the phone does not know them (never null).
+- Driver app: while a trip of the crew member's bus is `active`, the app asks for location permission (with an explanation
+  first) and writes a fix about every 12 s, or sooner after ~30 m of movement (merge write, at most one every 3 s). When the
+  trip ends (either crew member, `tr_trips.status` → `completed`), on sign-out and (best effort) when the app is closed, the
+  phone that shared writes `{busId, bus, tripId, kind, active: false, at, atMs, crewId, by}` (merge; the last position stays).
+  Foreground only: the app must stay open during a trip; if it is killed without the final write, readers treat a fix older
+  than 2 minutes as stale. Both crew members may share (the newest write wins).
+- Rules: crew create/update `tr_live/{myBusId}` only (`busId` = doc id, `crewId == myCrewId()`, only the keys above,
+  `kind` pickup|drop, `tripId` of that bus and kind, numeric coordinates in range, `atMs` int not more than 2 min ahead of the
+  server). `active: true` additionally needs `lat`/`lng` and `tr_trips/{tripId}` of that bus with `status == "active"`;
+  `active: false` is always allowed for the own bus. Crew read their own bus's doc. Delete: admin only.
+- Parents read `tr_live/{busId}` only for their children's buses: `docId in users/{uid}.busIds` (also before the doc exists).
+  This is the one `tr_*` collection parents read; it holds no pupil data. `busIds` sits next to `studentIds / classIds /
+  grns` (§13.1) and is kept by the same `onStudentWritten` function from `students.busId` of every linked, non-deleted
+  child (helper `functions/parentLinks.js`); a change of a child's `busId` re-syncs its guardians. `setParentAppAccess`
+  writes it too when it links or unlinks a login. Admin web never writes `busIds`.
+- Parent app Track Live: an OpenStreetMap map (`flutter_map`, tiles `https://tile.openstreetmap.org/{z}/{x}/{y}.png`,
+  user agent `tatos.tech.parent_app`, "© OpenStreetMap contributors") with the bus marker from a live `tr_live` snapshot
+  listener, recentred as it moves, and "Last updated X ago". With no doc, `active: false` or a fix older than 2 minutes it
+  shows "Live location appears when the bus trip starts". Below the map: today's pickup / drop status and the child's
+  marks (`par_transport.today`), bus details (number, reg no, model, route, child's stop), the driver and helper
+  (attendant) with name, phone and Call, and the route stops. Neither app shows a simulated position for school data.
 
 ## 15. Scheduled circulars (2026-11-04)
 - `com_notices` with `status: "Scheduled"` and `sentAt` (ISO publish time) are published by the function

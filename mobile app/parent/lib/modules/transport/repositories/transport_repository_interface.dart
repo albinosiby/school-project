@@ -1,11 +1,12 @@
 import '../models/transport_models.dart';
 
 abstract class ITransportRepository {
-  /// Cache-first stream of the child's bus trip; keeps emitting as the live position updates.
+  /// Cache-first stream of the child's bus, its crew and today's trip status.
   Stream<BusTrip> watchTrip(String childId);
 
-  /// Asks for a fresh GPS position; the new trip state arrives through [watchTrip].
-  Future<void> pollPosition(String childId);
+  /// Cache-first stream of the live GPS of [busId] (`tr_live/{busId}`, contract 14.10); null before the crew first
+  /// share a position. Keeps emitting while the bus moves.
+  Stream<BusLocation?> watchLive(String busId);
 
   /// Turns a "notify me" alert on or off (pushes the updated trip through [watchTrip]).
   Future<void> setAlert(String childId, BusAlert alert, bool enabled);

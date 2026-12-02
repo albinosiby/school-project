@@ -79,6 +79,8 @@ service cloud.firestore {
     function myStudents() { return me().get('studentIds', []); }
     function myClasses() { return me().get('classIds', []); }
     function myGrns() { return me().get('grns', []); }
+    // the children's buses (users/{uid}.busIds, kept by the same function from students.busId, contract 14.10)
+    function myBusIds() { return me().get('busIds', []); }
     function isParent(sid, studentId) { return isParentIn(sid) && studentId in myStudents(); }
     // a homework hand-in (par_hw_submissions/{studentId}_{homeworkId}) for the parent's own child, on that child's
     // copy of an open homework that is not graded yet; the server copies a checked version to ops_homework.handins
@@ -549,6 +551,28 @@ service cloud.firestore {
         && request.resource.data.get('date', '') == resource.data.get('date', '')
         && request.resource.data.get('kind', '') == resource.data.get('kind', '');
     }
+    // live bus location (contract 14.10): tr_live/{busId}, one doc per bus, written by its crew. A position (active true)
+    // needs the named trip of that bus to be active right now; active false (trip ended) is always allowed for the own bus.
+    function liveTripActive(sid, busId, tripId) {
+      let t = /databases/$(database)/documents/schools/$(sid)/tr_trips/$(tripId);
+      return exists(t) && get(t).data.get('status', '') == 'active' && get(t).data.get('busId', '') == busId;
+    }
+    function myLiveOk(sid, docId) {
+      let d = request.resource.data;
+      return myBusId(sid) != '' && docId == myBusId(sid) && d.get('busId', '') == docId
+        && d.keys().hasOnly(['busId', 'bus', 'tripId', 'kind', 'active', 'lat', 'lng', 'heading', 'speed', 'accuracy', 'at', 'atMs', 'crewId', 'by'])
+        && d.get('crewId', '') == myCrewId()
+        && d.get('active', '') is bool
+        && d.get('kind', '') in ['pickup', 'drop']
+        && d.get('tripId', '') is string && d.tripId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + docId + '_' + d.kind)
+        && d.get('at', '') is string && d.get('atMs', '') is int && d.atMs <= request.time.toMillis() + 120000
+        && (!d.keys().hasAny(['lat', 'lng']) || (d.get('lat', '') is number && d.lat >= -90 && d.lat <= 90
+            && d.get('lng', '') is number && d.lng >= -180 && d.lng <= 180))
+        && (!d.keys().hasAny(['heading']) || d.heading is number)
+        && (!d.keys().hasAny(['speed']) || d.speed is number)
+        && (!d.keys().hasAny(['accuracy']) || d.accuracy is number)
+        && (d.active == false || (d.keys().hasAll(['lat', 'lng']) && liveTripActive(sid, docId, d.tripId)));
+    }
     // own check-in day: tr_crew_attendance/{date}_{crewId} carrying crewId
     function myCrewDayOk(docId) {
       return request.resource.data.get('crewId', '') == myCrewId() && docId == request.resource.data.get('date', '') + '_' + myCrewId();
@@ -737,6 +761,10 @@ service cloud.firestore {
           || (col == 'par_attendance' && docId.matches('.+_[0-9]{4}-[0-9]{2}') && docId[0:docId.size() - 8] in myStudents())
           // the child's bus (contract 14.9), by id also before the function has written it
           || (col == 'par_transport' && (docId in myStudents() || resource.data.get('studentId', '') in myStudents()))
+          // live GPS of a child's bus (contract 14.10), by id also before the crew first shares it
+          || (col == 'tr_live' && docId in myBusIds())
+          // the child's admission documents the office uploaded, without the caste certificate (contract 13.13), by id
+          || (col == 'par_documents' && docId in myStudents())
           || (col in ['fee_invoices', 'fee_payments'] && resource.data.get('grn', '') in myGrns())
           || (col in ['com_notices', 'calendar_events'] && resource.data.get('parentVisible', false) == true)
           || (col in ['msg_threads', 'msg_messages', 'msg_meetings'] && request.auth.uid in resource.data.get('parentUids', []))
@@ -848,6 +876,8 @@ service cloud.firestore {
           // the bus's trips and attendance records, also by id before the day's docs exist
           || (col in ['tr_trips', 'tr_attendance'] && onMyBus(sid))
           || (col in ['tr_trips', 'tr_attendance'] && myBusId(sid) != '' && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myBusId(sid) + '_(pickup|drop)'))
+          // the bus's own live location (contract 14.10)
+          || (col == 'tr_live' && myBusId(sid) != '' && docId == myBusId(sid))
           // own check-in days (also by id before today's doc exists) and own leave requests
           || (col == 'tr_crew_attendance' && resource.data.get('crewId', '') == myCrewId())
           || (col == 'tr_crew_attendance' && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myCrewId()))
@@ -855,10 +885,13 @@ service cloud.firestore {
           || (col == 'com_notices' && resource.data.get('status', '') == 'Published'));
         allow create: if isCrew(sid) && (
           (col in ['tr_trips', 'tr_attendance'] && myBusRecordOk(sid, docId))
+          || (col == 'tr_live' && myLiveOk(sid, docId))
           || (col == 'tr_crew_attendance' && myCrewDayOk(docId))
           || (col == 'tr_crew_leaves' && myCrewLeaveOk()));
         allow update: if isCrew(sid) && (
           (col in ['tr_trips', 'tr_attendance'] && onMyBus(sid) && myBusRecordOk(sid, docId) && busRecordKeysFixed())
+          // live location of the own bus while its trip is active; active false when the trip ends (contract 14.10)
+          || (col == 'tr_live' && onMyBus(sid) && myLiveOk(sid, docId))
           || (col == 'tr_crew_attendance' && resource.data.get('crewId', '') == myCrewId() && myCrewDayOk(docId))
           // a leave can be edited or withdrawn only while pending, and cannot be decided by its owner
           || (col == 'tr_crew_leaves' && resource.data.get('crewId', '') == myCrewId() && resource.data.get('status', '') == 'Pending' && myCrewLeaveOk())

@@ -141,17 +141,28 @@ class Honor extends Equatable {
   List<Object?> get props => [title, subtitle, tag, kind, awardedOn];
 }
 
+/// A document the school office uploaded for the child (`par_documents`, contract 13.13).
 class StudentDocument extends Equatable {
   const StudentDocument({
     required this.id,
-    required this.name,
-    required this.size,
+    required this.label,
+    required this.fileName,
     required this.verified,
+    this.path = '',
   });
-  final String id, name, size;
+
+  /// The document type ("birth", "medical", ...).
+  final String id;
+
+  /// "Birth certificate", "Medical certificate", ...
+  final String label;
+  final String fileName;
   final bool verified;
+
+  /// Cloud Storage path of the file (empty on the demo backend).
+  final String path;
   @override
-  List<Object?> get props => [id, name, size, verified];
+  List<Object?> get props => [id, label, fileName, verified, path];
 }
 
 /// Everything on the 5.1 Student Profile screen for one child.

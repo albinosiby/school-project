@@ -1,8 +1,5 @@
 import 'package:get_it/get_it.dart';
 import '../../utils/services/cache_service.dart';
-import '../../modules/behaviour/bloc/behaviour_bloc.dart';
-import '../../modules/behaviour/repositories/behaviour_repository_interface.dart';
-import '../../modules/behaviour/repositories/mock_behaviour_repository.dart';
 import '../../modules/documents/bloc/document_requests_bloc.dart';
 import '../../modules/documents/repositories/document_request_repository_interface.dart';
 import '../../modules/documents/repositories/mock_document_request_repository.dart';
@@ -37,9 +34,6 @@ void registerHomeModule(GetIt getIt) {
   getIt.registerLazySingleton<ITransportRepository>(
     () => MockTransportRepository(cache),
   );
-  getIt.registerLazySingleton<IBehaviourRepository>(
-    () => MockBehaviourRepository(cache),
-  );
   getIt.registerLazySingleton<IDocumentRequestRepository>(
     () => MockDocumentRequestRepository(cache),
   );
@@ -66,6 +60,6 @@ void registerHomeModule(GetIt getIt) {
   getIt.registerFactory<LeaveOverviewBloc>(() => LeaveOverviewBloc(getIt()));
   getIt.registerFactory<LeaveApplyBloc>(() => LeaveApplyBloc(getIt()));
   getIt.registerFactory<TrackLiveBloc>(() => TrackLiveBloc(getIt()));
-  getIt.registerFactory<BehaviourBloc>(() => BehaviourBloc(getIt()));
+  getIt.registerFactory<BusLiveBloc>(() => BusLiveBloc(getIt()));
   getIt.registerFactory<DocumentRequestsBloc>(() => DocumentRequestsBloc(getIt()));
 }
