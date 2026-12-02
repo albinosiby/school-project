@@ -12,19 +12,31 @@ const hash = (s) => createHash("sha256").update(s).digest("hex");
 const DEAD = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 const PERMANENT = new Set([...DEAD, "messaging/invalid-argument", "messaging/mismatched-credential"]);
 
+// Bus helpers (role attendant) moved from the Driver app to the Edvio Staff app with the office staff (role staff).
+const STAFF_APP_ROLES = ["staff", "attendant"];
+const STAFF_TYPES = ["leave", "attendance", "notice", "transport", "general"];
+/** Which app's device tokens a role's pushes go to (token docs carry `app`; older ones fall back to the role's app). */
+const appFor = (role) => role === "parent" ? "parent" : role === "teacher" ? "teacher" : STAFF_APP_ROLES.includes(role) ? "staff" : "driver";
+
 function createAppMessaging({ db, send = (message) => getMessaging().sendEachForMulticast(message), clock = () => Date.now(), accountEnabled = async (uid) => { try { return !(await getAuth().getUser(uid)).disabled; } catch (e) { if (e.code === "auth/user-not-found") return false; throw e; } } }) {
   const school = (sid) => db.collection("schools").doc(sid);
   async function queue(sid, user, source, message, push = true) {
     const uid = user.id, role = user.get("role"), now = new Date(clock()).toISOString();
-    const payload = { ...message, title: message.title.slice(0, 120), route: role === "teacher" && message.type === "notice" ? "/circulars" : message.route };
-    const id = hash(`${source}:${uid}`), job = school(sid).collection("push_deliveries").doc(id);
     // the feed row names its notice so opening it can count as a read (noticeReceipts.js)
     const noticeId = source.startsWith("notice:") ? source.slice(7) : "";
+    const staffApp = STAFF_APP_ROLES.includes(role);
+    const route = role === "teacher" && message.type === "notice" ? "/circulars"
+      : staffApp && message.type === "notice" ? (noticeId ? `/notices/${noticeId}` : "/notices") : message.route;
+    const payload = { ...message, title: message.title.slice(0, 120), route };
+    const id = hash(`${source}:${uid}`), job = school(sid).collection("push_deliveries").doc(id);
     const feed = role === "parent" ? school(sid).collection("par_notifications").doc(`app_${id}`)
-      : role === "teacher" ? school(sid).collection("hm_notifications").doc(`app_${id}`) : null;
+      : role === "teacher" ? school(sid).collection("hm_notifications").doc(`app_${id}`)
+      : staffApp ? school(sid).collection("stf_notifications").doc(`app_${id}`) : null;
     await db.runTransaction(async (tx) => {
       if ((await tx.get(job)).exists) return;
-      if (feed) tx.create(feed, role === "parent"
+      if (feed) tx.create(feed, staffApp
+        ? { uid, type: STAFF_TYPES.includes(message.type) ? message.type : "general", title: payload.title, body: message.body, route, read: false, at: now, ord: clock(), ...(noticeId ? { noticeId } : {}) }
+        : role === "parent"
         ? { uid, studentId: "", type: message.type, title: message.title, body: message.body, route: payload.route, read: false, at: now, ord: clock(), ...(noticeId ? { noticeId } : {}) }
         : { teacherId: user.get("staffId"), ...(noticeId ? { noticeId } : {}), type: message.type === "notice" ? "circular" : "event", category: "Academic", tag: message.urgent ? "Urgent" : "School update", title: message.title, body: message.body, route: payload.route, read: false, at: now, ord: clock() * 1000, updatedAt: now, source: "push" });
       tx.create(job, { uid, role, name: String(user.get("name") ?? ""), ...(user.get("staffId") ? { staffId: user.get("staffId") } : {}), source, message: payload, status: push ? "Pending" : "Muted", createdAt: now, attempts: 0, accepted: 0, failed: 0, outcomes: {} });
@@ -56,8 +68,11 @@ function createAppMessaging({ db, send = (message) => getMessaging().sendEachFor
           const parent = targeted ? targetedParent : role === "parent" && /parent|guardian|all school|whole school|everyone/i.test(audience)
             && (user.get("studentIds") || []).length > 0 && (!grades.length || (user.get("classIds") || []).some((id) => tests.some((test) => test.test(id))));
           const teacher = targeted ? targetedTeacher : role === "teacher" && user.get("staffId") && /staff|teacher|faculty|all school/i.test(audience);
+          // non-teaching staff (Edvio Staff app): staff-wide notices, or picked by name
+          const office = role === "staff" && !!user.get("staffId") && (targeted ? tStaff.has(String(user.get("staffId")))
+            : /staff|all school|whole school|everyone/i.test(audience));
           const crew = !targeted && ["driver", "attendant"].includes(role) && /transport|staff|driver|bus|all|everyone|whole/i.test(audience);
-          if (!parent && !teacher && !crew) return;
+          if (!parent && !teacher && !office && !crew) return;
           let push = true;
           if (teacher && !message.urgent) {
             const prefs = await school(sid).collection("hm_settings").where("teacherId", "==", user.get("staffId")).limit(1).get();
@@ -93,7 +108,7 @@ function createAppMessaging({ db, send = (message) => getMessaging().sendEachFor
       if (schoolState.get("status") === "suspended" || profile.get("schoolId") !== sid || profile.get("role") !== state.role || (state.role === "parent" && !(profile.get("studentIds") || []).length) || !(await accountEnabled(state.uid))) {
         await ref.update({ status: "Cancelled", leaseUntil: 0 }); return;
       }
-      const app = state.role === "parent" ? "parent" : state.role === "teacher" ? "teacher" : "driver";
+      const app = appFor(state.role);
       const version = profile.get("parentCredentialVersion");
       const tokens = tokenDocs.docs.filter((d) => (d.get("app") || app) === app && (state.role !== "parent" || !version || d.get("parentCredentialVersion") === version));
       const outcomes = { ...state.outcomes };
@@ -126,9 +141,17 @@ function createAppMessaging({ db, send = (message) => getMessaging().sendEachFor
       throw error;
     }
   }
-  return { queue, broadcast, dispatch };
+  /** One message to one login (leave / regularization decisions); `source` is the dedupe key, so a retry queues nothing new. */
+  async function direct(sid, uid, source, message) {
+    const user = await db.collection("users").doc(uid).get();
+    if (!user.exists || user.get("schoolId") !== sid) return false;
+    await queue(sid, user, source, message);
+    return true;
+  }
+  return { queue, broadcast, dispatch, direct };
 }
 exports.createAppMessaging = createAppMessaging;
+exports.appFor = appFor;
 exports.appMessaging = () => createAppMessaging({ db: getFirestore() });
 exports.onAppPushQueued = onDocumentCreated({ document: "schools/{sid}/push_deliveries/{id}", retry: true, timeoutSeconds: 180, concurrency: 8 }, async (e) => {
   if (e.data) await exports.appMessaging().dispatch(e.data.ref);

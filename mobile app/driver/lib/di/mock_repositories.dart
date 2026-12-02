@@ -48,6 +48,8 @@ class MockAuthRepository implements IAuthRepository {
     await MockLatency.wait();
     final c = _session.store.crew.values.where((c) => c.email.toLowerCase() == email.trim().toLowerCase()).firstOrNull;
     if (c == null || password != DemoStore.password) throw AppException(message: 'Incorrect email or password.', statusCode: 401);
+    // bus helpers moved to the Edvio Staff app: no session is saved
+    if (c.role != CrewRole.driver) throw AppException(message: AppConstants.helperUsesStaffApp, statusCode: 403);
     await _storage.setString(AppConstants.sessionKey, c.id);
     return _session.user = _userFor(c);
   }
@@ -56,6 +58,11 @@ class MockAuthRepository implements IAuthRepository {
   Future<CrewUser?> restore() async {
     final id = _storage.getString(AppConstants.sessionKey);
     final c = id == null ? null : _session.store.crew[id];
+    if (c != null && c.role != CrewRole.driver) {
+      // a helper session saved by an older build: sign it out
+      await signOut();
+      throw AppException(message: AppConstants.helperUsesStaffApp, statusCode: 403);
+    }
     return c == null ? null : _session.user = _userFor(c);
   }
 

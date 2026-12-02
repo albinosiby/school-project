@@ -50,9 +50,10 @@ class _FormState extends State<_Form> {
     title: 'Edit profile',
     fallbackRoute: RoutePaths.profile,
     body: ListView(
-      padding: EdgeInsets.all(16.w),
+      padding: EdgeInsets.all(S.page),
       children: [
-        AppSurfaceCard(
+        AppCard(
+          radius: R.xl,
           margin: EdgeInsets.only(bottom: 16.h),
           child: Row(children: [
             Avatar(widget.ctx.me.name, size: 48),

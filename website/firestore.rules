@@ -866,6 +866,13 @@ service cloud.firestore {
           (col in ['staff_leaves', 'staff_regularizations'] && resource.data.get('staffId', '') == myStaffId() && resource.data.get('status', '') == 'Pending')
           || (col.matches('(hm|att|lm)_.*') && ownsExisting(myStaffId())));
 
+        // Edvio Staff app inbox (contract 17): office staff and bus helpers read their own rows and only mark them read
+        allow read: if col == 'stf_notifications' && resource.data.get('uid', '') == request.auth.uid
+          && (isStaffMember(sid) || (hasRole('attendant') && isCrew(sid)));
+        allow update: if col == 'stf_notifications' && resource.data.get('uid', '') == request.auth.uid
+          && (isStaffMember(sid) || (hasRole('attendant') && isCrew(sid)))
+          && onlyKeys(['read', 'updatedAt', 'updatedBy']) && request.resource.data.read == true;
+
         // bus crew (driver / attendant, contract 14.7): own bus only
         allow read: if isCrew(sid) && (
           // the school, every crew member (the partner card) and the transport settings

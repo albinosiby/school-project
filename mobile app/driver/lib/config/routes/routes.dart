@@ -3,6 +3,7 @@ class RoutePaths {
   static const myCertificates = '/my-school-certificates';
   RoutePaths._();
 
+  /// Old onboarding page, now redirects to [login].
   static const welcome = '/welcome';
   static const login = '/login';
   static const forgot = '/login/forgot';
@@ -23,7 +24,7 @@ class RoutePaths {
   static String notice(String id) => '/notices/$id';
   static const editProfile = '/profile/edit';
 
-  static const signedOutHome = welcome;
+  static const signedOutHome = login;
   static const signedInHome = home;
 
   static bool isPublic(String location) => location == welcome || location.startsWith(login);

@@ -4,7 +4,8 @@ import '../../../utils/services/firebase/crew_session.dart';
 import '../models/auth_models.dart';
 import 'auth_repository_interface.dart';
 
-/// Email login the transport office created (data contract 14.1): the crew member sets the password from the invite email.
+/// Email login the transport office created (data contract 14.1): the driver sets the password from the invite email.
+/// Bus helpers (`role: attendant`) are refused and signed out: they use the Edvio Staff app.
 class FirebaseAuthRepository implements IAuthRepository {
   FirebaseAuthRepository(this._session);
   final CrewSession _session;
@@ -19,7 +20,8 @@ class FirebaseAuthRepository implements IAuthRepository {
     try {
       return await _session.load();
     } catch (_) {
-      await _session.auth.signOut();
+      // e.g. a bus helper's login: never keep a session the app refuses
+      await signOut();
       rethrow;
     }
   }
@@ -33,8 +35,9 @@ class FirebaseAuthRepository implements IAuthRepository {
     try {
       return await _session.load();
     } on AppException {
-      await _session.auth.signOut();
-      return null;
+      // not a driver login (e.g. a bus helper, who now uses the Edvio Staff app): sign out and say why
+      await signOut();
+      rethrow;
     }
   }
 

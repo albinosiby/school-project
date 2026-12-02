@@ -46,7 +46,7 @@ export function CrewAttendancePanel() {
     { key: "in", header: "In", sortValue: (r) => r.in ?? "99", render: (r) => <span className={isLate(r.in, policy.checkInBy) ? "font-mono text-warning" : "font-mono"}>{t12(r.in)}</span> },
     { key: "out", header: "Out", sortValue: (r) => r.out ?? "99", render: (r) => <span className="font-mono">{t12(r.out)}</span> },
     { key: "status", header: "Status", sortValue: (r) => effective(r), render: (r) => <div><Badge tone={tone[effective(r)] ?? "neutral"}>{effective(r)}</Badge>{r.note && <div className="t-caption mt-0.5 text-outline">{r.note}</div>}</div> },
-    { key: "source", header: "Source", sortValue: (r) => r.source, render: (r) => <span className="text-sm text-on-surface-variant">{r.source === "admin" ? "Admin correction" : "Driver app"}</span> },
+    { key: "source", header: "Source", sortValue: (r) => r.source, render: (r) => <span className="text-sm text-on-surface-variant">{r.source === "admin" ? "Admin correction" : "App"}</span> },
     { key: "act", header: "", className: "text-right", render: (r) => <Button size="sm" variant="ghost" onClick={() => setEdit({ rec: r, crewId: r.crewId, date: r.date })}><Pencil size={14} />Correct</Button> },
   ];
   type Sum = (typeof summary)[number];
@@ -81,7 +81,7 @@ export function CrewAttendancePanel() {
           <Field label="Crew member"><Select value={crewId} onChange={(e) => setCrewId(e.target.value)} className="w-52"><option value="">Everyone</option>{crew.filter((c) => !role || c.role === (role as CrewRole)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
           <Button variant="outline" className="ml-auto" onClick={() => setAdding(true)}><Plus size={14} />Add day</Button>
         </div>
-        {!att.ready ? <LoadingSkeleton variant="table" label="Loading…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={rows} columns={cols} pageSize={15} empty={<EmptyState title="No check-ins this month" hint="Crew punch in and out from the driver app. Use Add day to record one by hand." />} />}
+        {!att.ready ? <LoadingSkeleton variant="table" label="Loading…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={rows} columns={cols} pageSize={15} empty={<EmptyState title="No check-ins this month" hint="Drivers punch in from the Driver app and bus helpers from the Staff app. Use Add day to record one by hand." />} />}
       </Card>
       {adding && <PickDayModal crew={crew} onClose={() => setAdding(false)} onPick={(cid, date) => { setAdding(false); setEdit({ rec: att.rows.find((a) => a.id === crewAttId(date, cid)), crewId: cid, date }); }} />}
       {edit && <CorrectModal key={`${edit.crewId}_${edit.date}`} rec={edit.rec} name={crew.find((c) => c.id === edit.crewId)?.name ?? edit.crewId} date={edit.date} checkInBy={policy.checkInBy} onClose={() => setEdit(null)}
@@ -94,7 +94,7 @@ function PickDayModal({ crew, onClose, onPick }: { crew: Crew[]; onClose: () => 
   const [cid, setCid] = useState(crew[0]?.id ?? ""); const [date, setDate] = useState(todayIso);
   const future = !!date && date > todayIso();
   return (
-    <Modal open onClose={onClose} title="Add a day" subtitle="Record a check-in the driver app missed" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!cid || !date || future} onClick={() => onPick(cid, date)}>Continue</Button></>}>
+    <Modal open onClose={onClose} title="Add a day" subtitle="Record a check-in the app missed" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!cid || !date || future} onClick={() => onPick(cid, date)}>Continue</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Crew member"><Select value={cid} onChange={(e) => setCid(e.target.value)}>{crew.map((c) => <option key={c.id} value={c.id}>{c.name} · {ROLE_LABEL[c.role]}</option>)}</Select></Field>
         <Field label="Date" error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -125,7 +125,7 @@ function CorrectModal({ rec, name, date, checkInBy, onClose, onSave }: { rec?: C
         <Field label="Check-out" error={err.out}><Input type="time" value={outT} disabled={noTimes} onChange={(e) => { setOut(e.target.value); setErr({}); }} /></Field>
         <Field label="Note" className="sm:col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Phone battery dead, verified by transport in-charge" /></Field>
       </div>
-      <p className="mt-3 text-xs text-outline">Saved as an admin correction (source: admin). The crew member sees it in the driver app.</p>
+      <p className="mt-3 text-xs text-outline">Saved as an admin correction (source: admin). The crew member sees it in their app.</p>
     </Modal>
   );
 }

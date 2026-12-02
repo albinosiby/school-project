@@ -41,7 +41,16 @@ class DataView<B extends DataBloc<D>, D> extends StatelessWidget {
         final data = state.data;
         if (data == null) return AppLoading(rows: nested ? 1 : 4, shrink: nested);
         if (isEmpty?.call(data) ?? false) {
-          return Center(child: AppEmptyState(emptyTitle, hint: emptyHint, icon: emptyIcon));
+          // scrolls on short screens (landscape, bottom action bar) and can be pulled to refresh
+          return LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight.isFinite ? box.maxHeight : 0),
+                child: Center(child: AppEmptyState(emptyTitle, hint: emptyHint, icon: emptyIcon)),
+              ),
+            ),
+          );
         }
         final content = builder(context, data);
         if (!refreshable || nested) return content;

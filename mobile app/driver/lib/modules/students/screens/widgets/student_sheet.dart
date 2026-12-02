@@ -19,8 +19,9 @@ Future<void> showStudentSheet(BuildContext context, BusStudent s, Bus bus) => sh
   builder: (ctx) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (s.medicalNote.isNotEmpty) ...[
-        AppSurfaceCard(
-          color: C.dangerSoft, borderColor: C.dangerSoft,
+        AppCard(
+          radius: R.xl,
+          color: C.dangerSoft, border: C.dangerSoft,
           child: Row(children: [
             Icon(Icons.medical_information_rounded, color: C.danger, size: 22.r),
             SizedBox(width: 10.w),
@@ -31,7 +32,8 @@ Future<void> showStudentSheet(BuildContext context, BusStudent s, Bus bus) => sh
       ],
       InfoCell('Stop', s.busStop.isEmpty ? 'Not set' : s.busStop, icon: Icons.place_rounded),
       SizedBox(height: 12.h),
-      AppSurfaceCard(
+      AppCard(
+        radius: R.xl,
         child: Row(children: [
           Avatar(s.guardian.isEmpty ? '?' : s.guardian, size: 44, tone: Tone.purple),
           SizedBox(width: 12.w),

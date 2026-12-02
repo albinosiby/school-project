@@ -62,7 +62,7 @@ export function LeavesPanel() {
         <Tabs value={tab} onChange={setTab} items={[{ id: "Pending", label: "Pending", count: n("Pending") }, { id: "Approved", label: "Approved", count: n("Approved") }, { id: "Rejected", label: "Rejected", count: n("Rejected") }, { id: "all", label: "All", count: leaves.rows.length }]} />
         <p className="t-caption ml-auto text-outline">Approving a leave that covers today marks the crew member On leave.</p>
       </div>
-      {!leaves.ready ? <LoadingSkeleton variant="table" label="Loading leave requests…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={view} columns={cols} pageSize={10} empty={<EmptyState title="No leave requests" hint="Requests raised by crew in the driver app show up here." />} />}
+      {!leaves.ready ? <LoadingSkeleton variant="table" label="Loading leave requests…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={view} columns={cols} pageSize={10} empty={<EmptyState title="No leave requests" hint="Requests from drivers (Driver app) and bus helpers (Staff app) show up here." />} />}
       {deciding && <DecideModal l={deciding.l} to={deciding.to} onClose={() => setDeciding(null)} onSubmit={async (note) => { if (await decide(deciding.l, deciding.to, note)) setDeciding(null); }} />}
     </Card>
   );
@@ -76,7 +76,7 @@ function DecideModal({ l, to, onClose, onSubmit }: { l: CrewLeave; to: "Approved
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button variant={approve ? "primary" : "danger"} disabled={saving} onClick={async () => {
         const e = decisionNoteError(to, note); setErr(e); if (e) return;
         setSaving(true); try { await onSubmit(note.trim()); } finally { setSaving(false); } }}>{approve ? "Approve" : "Reject"}</Button></>}>
-      <Field label={approve ? "Note (optional)" : "Reason for rejection"} required={!approve} error={err}><Textarea value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} placeholder="Visible to the crew member in the driver app" autoFocus /></Field>
+      <Field label={approve ? "Note (optional)" : "Reason for rejection"} required={!approve} error={err}><Textarea value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} placeholder="Visible to the crew member in their app" autoFocus /></Field>
     </Modal>
   );
 }

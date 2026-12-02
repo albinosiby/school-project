@@ -1,5 +1,5 @@
 name: driver_app
-description: School transport driver and bus staff application (Edvio Driver).
+description: School transport driver application (Edvio Driver).
 publish_to: none
 version: 1.0.1+2
 environment:
@@ -39,3 +39,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/
+    - assets/images/logo.png

@@ -12,4 +12,7 @@ class AppConstants {
 
   /// Default crew check-in deadline when `tr_settings/policy.checkInBy` is missing (contract 14.5).
   static const String defaultCheckInBy = '06:30';
+
+  /// Shown when a bus helper (`users.role == attendant`) signs in: helpers moved to the Edvio Staff app.
+  static const String helperUsesStaffApp = 'Bus helpers now use the Edvio Staff app. Install it and sign in with the same email.';
 }

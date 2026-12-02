@@ -179,6 +179,7 @@ describe("PortalHome (non-teaching staff)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Hello, Suresh");
     expect(screen.getByText("Driver")).toBeInTheDocument();
     expect(screen.getByText("Bus crew pages are not on the web yet")).toBeInTheDocument();
+    expect(screen.getByText(/are in the Driver app\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Leave & check-in" })).not.toBeInTheDocument();
   });

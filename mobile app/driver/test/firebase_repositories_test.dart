@@ -1,3 +1,4 @@
+import 'package:driver_app/constants/app_constants.dart';
 import 'package:driver_app/modules/attendance/models/attendance_models.dart';
 import 'package:driver_app/modules/attendance/repositories/firebase_attendance_repository.dart';
 import 'package:driver_app/modules/auth/repositories/firebase_auth_repository.dart';
@@ -59,6 +60,22 @@ void main() {
     expect(session.load(), throwsA(isA<AppException>()));
     await db.doc('users/$uid').update({'role': 'driver', 'crewId': ''});
     expect(session.load(), throwsA(isA<AppException>()));
+  });
+
+  test('session: a bus helper (attendant) login is refused with the Edvio Staff message', () async {
+    await db.doc('users/$uid').update({'role': 'attendant', 'crewId': 'crw_002'});
+    await expectLater(
+      session.load(),
+      throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.helperUsesStaffApp).having((e) => e.statusCode, 'statusCode', 403)),
+    );
+  });
+
+  test('sign-in: a bus helper is signed out again and told to use Edvio Staff', () async {
+    final auth = MockFirebaseAuth(mockUser: MockUser(uid: 'uid_h1', email: 'sunita@school.edu'));
+    await db.doc('users/uid_h1').set({'schoolId': sid, 'role': 'attendant', 'crewId': 'crw_002', 'email': 'sunita@school.edu', 'name': 'Sunita Devi'});
+    final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth));
+    await expectLater(repo.signIn('sunita@school.edu', 'secret123'), throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.helperUsesStaffApp)));
+    expect(auth.currentUser, isNull);
   });
 
   test('session: loads crew id, role and bus', () {

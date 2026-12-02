@@ -18,6 +18,7 @@ export 'components/app_empty_state.dart';
 export 'components/app_error_widget.dart';
 export 'components/app_filter_chips.dart';
 export 'components/app_icon_tile.dart';
+export 'components/app_logo.dart';
 export 'components/app_pill.dart';
 export 'components/app_progress.dart';
 export 'components/app_search_field.dart';

@@ -9,7 +9,7 @@ Demo tenant: **Greenfield International School**, AY 2026-27, Term 2.
 - `users/{authUid}` maps a login to its school. Its application role is `admin`, `staff`, `teacher`, `parent`, `driver`, or `attendant`. The managed staff title is stored separately in `staffRole`; `staffId` links to the staff directory and `crewId` links transport logins to their crew record.
 - Super Admin provisions School Admin logins. Public signup links open the school sign-in page.
 - Staff & HR saves a profile through `saveStaffProfile` with `{ requestId, profile, staffId?, photo? }`. It returns `{ staffId, empId }`. A new directory ID is based on the request UUID, and the employee ID can be generated or entered manually. `staff_employee_ids` reserves employee IDs per school. The directory keeps the fields used by the apps. `staff_hr` holds private profile details, and `staff_hr_photos` holds the optional resized photo. `getStaffProfile` reads those records for school admins. `deleteStaffProfile` removes those records and a linked login when the member can be deleted from Staff & HR.
-- `setStaffAppLogin` takes `{ staffId, email, role }` to create a login or `{ staffId, replace: true }` to replace its password. It returns `{ email, password }` to the requesting school admin. The dashboard displays the generated password once. Firebase Auth manages the credential, and the directory keeps the login email and linked UID. Teacher and HOD accounts use the Teacher app. Driver and Helper accounts use the Driver app, where Helper maps to `attendant`. Other staff use the `staff` application role.
+- `setStaffAppLogin` takes `{ staffId, email, role }` to create a login or `{ staffId, replace: true }` to replace its password. It returns `{ email, password }` to the requesting school admin. The dashboard displays the generated password once. Firebase Auth manages the credential, and the directory keeps the login email and linked UID. Teacher and HOD accounts use the Teacher app. Driver accounts use the Driver app. Helper (role `attendant`) and every other non-teaching designation (role `staff`) use the Edvio Staff app (§17).
 - The setup wizard and `/staff-access` keep using `createSchoolStaff` to send a password setup link through Nodemailer. `resendSchoolStaffInvite` checks the caller’s school and invitation role before resending. The invitation path uses `stf_{authUid}` and `crw_{authUid}`. Older numeric IDs remain valid.
 - An email belongs to exactly one school (Firebase Auth emails are global).
 
@@ -586,8 +586,9 @@ download URL.
 
 ## 14. Transport: buses, drivers, bus staff, student bus attendance (2026-10-31)
 
-One Flutter app (`mobile app/driver`, "Shift Sync") serves two crew roles: the **driver** and the **attendant** (the bus staff
-member who rides with the driver). The admin web manages both, allots them to buses, puts students on buses and reads every
+Two crew roles: the **driver** (Driver app, `mobile app/driver`) and the **attendant** (the bus helper who rides with the driver;
+since 2026-12-02 in the Edvio Staff app, `mobile app/staff`, §17; the Driver app refuses attendant logins). Both apps write the
+same transport records below. The admin web manages both, allots them to buses, puts students on buses and reads every
 transport record. Everything is under `schools/{sid}`; ids and stamps follow §2.
 
 ### 14.1 Accounts and crew
@@ -811,3 +812,28 @@ owner site has no landing page or self sign-up and turns school admins away.
 ## Examination operations and consolidated report cards
 
 The additive operational contract, API actions, immutable history/snapshots, tenant permissions, class-level locks, parent PDF access and deployment steps are documented in [EXAMS_ENHANCEMENT.md](EXAMS_ENHANCEMENT.md). Existing `exm_*` setup/marks/duty records and `par_results` subject projections remain in use. `publishedClassIds` and `lockedClassIds` preserve exact division identity alongside legacy publication labels. New report-card records never replace subject-publication controls. Parent queries read only their child's `Published` report snapshots; drafts, approval batches, history and audit records remain administrator-only.
+
+## 17. Edvio Staff app: non-teaching staff and bus helpers (2026-12-02)
+
+`mobile app/staff` ("Edvio Staff", Android `tatos.tech.staff_app`). Teachers keep the Teacher app and drivers the Driver app;
+everyone else signs in here with the email and password from Staff & HR (`setStaffAppLogin`) or the staff invite.
+
+- **Who:** `users.role == "staff"` (office: principal, vice principal, accountant, office administrator, office staff, general
+  staff; has `staffId`) and `users.role == "attendant"` (bus helper; `staffId` + `crewId`). Other roles are refused with a pointer
+  to their app.
+- **Office staff** use the `isStaffMember` records exactly like the web staff portal (STAFF_PORTAL_CONTRACT §3) with
+  `source: "app"`: `staff_attendance/{date}_{staffId}` check-in/out (Late after `set_leave_policy/policy.checkInBy`),
+  `staff_regularizations`, `staff_leaves` + `approvals` mirror, `set_leave_policy` balances, own `staff/{staffId}` record.
+- **Bus helpers** use the crew records of §14 for their own bus: trips (§14.3), student marks (§14.4), roster and stops,
+  `tr_crew_attendance` check-in and `tr_crew_leaves` (§14.5). No live location (the driver shares it, §14.10).
+- **Notices:** published `com_notices`; office staff see audiences matching `staff|all school|whole school|everyone`, helpers the
+  crew test of §14.6.
+- **Inbox** `stf_notifications/{id}`: `{uid, type: "leave"|"attendance"|"notice"|"transport"|"general", title, body, route,
+  read, at (ISO), ord, noticeId?}`. Written only by Cloud Functions (`functions/appMessaging.js` feed rows for notice broadcasts;
+  `direct()` for decisions: `onStaffLeaveDecided` / `onRegularizationDecided` for role `staff`, `onCrewLeaveDecided` for
+  attendants, builders in `functions/staffInbox.js`). The owner (role staff, or attendant of the school) reads rows where
+  `uid == auth uid` and may only set `read: true` (+ `updatedAt`, `updatedBy`). Rules tests: `tools/rules_test/staffApp.mjs`.
+- **Push:** device tokens at `users/{uid}/fcm_tokens/{token}` with `app: "staff"`; pushes for roles staff and attendant go only to
+  `app == "staff"` tokens (`appFor` in appMessaging.js). Data `{type, route}`; routes `/home`, `/attendance`, `/leave`, `/notices`,
+  `/notices/{id}`, `/notifications`, `/bus`, `/bus/trips/{id}`.
+

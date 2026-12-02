@@ -1,11 +1,12 @@
 import 'package:equatable/equatable.dart';
 
-/// The two crew roles of the driver app (contract 14.1).
+/// The two transport crew roles (contract 14.1). Only drivers sign in to this app; the bus helper (`attendant`)
+/// uses the Edvio Staff app and appears here as the driver's partner on the bus.
 enum CrewRole { driver, attendant }
 
 extension CrewRoleX on CrewRole {
-  String get label => this == CrewRole.driver ? 'Driver' : 'Bus Staff';
-  String get title => this == CrewRole.driver ? 'Lead Driver' : 'Bus Attendant';
+  String get label => this == CrewRole.driver ? 'Driver' : 'Bus helper';
+  String get title => label;
   String get code => name;
   static CrewRole parse(Object? v) => '$v' == 'attendant' ? CrewRole.attendant : CrewRole.driver;
 }

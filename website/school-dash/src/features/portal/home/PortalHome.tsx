@@ -33,12 +33,12 @@ const longDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString
 
 export function PortalHome() {
   const profile = useStaffProfile();
-  if (profile.crew) return <CrewHome name={profile.name} designation={profile.designation} />;
+  if (profile.crew) return <CrewHome name={profile.name} designation={profile.designation} driver={profile.user?.role === "driver"} />;
   return <StaffHome />;
 }
 
-/** Drivers and attendants: their trips, bus attendance and leave live in the driver app; the portal has no crew pages yet. */
-function CrewHome({ name, designation }: { name: string; designation: string }) {
+/** Drivers use the Driver app and bus helpers (attendants) the Edvio Staff app for trips, bus attendance and leave; the portal has no crew pages yet. */
+function CrewHome({ name, designation, driver }: { name: string; designation: string; driver: boolean }) {
   return <div className="space-y-5">
     <Hero>
       <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-white/70">Staff portal</p>
@@ -48,7 +48,7 @@ function CrewHome({ name, designation }: { name: string; designation: string }) 
     <Surface className="p-6"><div className="mx-auto grid max-w-md place-items-center gap-2 py-6 text-center">
       <IconTile icon={BookOpenCheck} size={52} />
       <p className="mt-2 font-bold">Bus crew pages are not on the web yet</p>
-      <p className="text-sm text-on-surface-variant">Trips, bus attendance, check-ins and leave requests for drivers and attendants are in the driver app. Contact the school office for anything else.</p>
+      <p className="text-sm text-on-surface-variant">Trips, bus attendance, check-ins and leave requests are in the {driver ? "Driver app" : "Edvio Staff app"}. Contact the school office for anything else.</p>
     </div></Surface>
   </div>;
 }

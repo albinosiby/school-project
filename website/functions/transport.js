@@ -8,7 +8,7 @@
 const { logger } = require("firebase-functions/v2");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { sendExpiryReminders } = require("./transportExpiry");
-const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 
 module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe }) => {
   const S = (sid) => db.collection("schools").doc(sid);
@@ -87,6 +87,18 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
       category: "approvals", title: "Transport leave request", href: "/transport?tab=leaves",
       body: `${who} applied for ${l.type ?? "leave"} (${l.days ?? "?"} day${l.days === 1 ? "" : "s"}, ${range}): ${l.reason ?? ""}`.trim(),
     });
+  }));
+
+  // The transport office approves or rejects a crew leave: the bus helper's Staff app inbox + push (staffInbox.js).
+  const onCrewLeaveDecided = onDocumentUpdated("schools/{sid}/tr_crew_leaves/{id}", safe("onCrewLeaveDecided", async (e) => {
+    const before = e.data?.before?.data(), after = e.data?.after?.data();
+    const message = require("./staffInbox").crewLeaveDecision(before, after);
+    if (!message || !after.crewId) return;
+    const crew = await S(e.params.sid).collection("tr_crew").doc(after.crewId).get();
+    const uid = crew.get("authUid");
+    if (crew.get("role") !== "attendant") return; // drivers have no inbox in the Driver app
+    if (!uid) { logger.info("crew member has no login", { sid: e.params.sid, crewId: after.crewId }); return; }
+    await require("./appMessaging").appMessaging().direct(e.params.sid, uid, `crewleave:${e.params.id}:${after.status}`, message);
   }));
 
   // ---------- par_transport/{studentId}: the parent's view of the child's bus (contract 14.9) ----------
@@ -213,7 +225,7 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
 
   onTransportProjectionBus.rebuild = rebuildTransport;
   return {
-    onTransportAttendanceWritten, onCrewLeaveRequested, transportExpiryReminders,
+    onTransportAttendanceWritten, onCrewLeaveRequested, onCrewLeaveDecided, transportExpiryReminders,
     onTransportProjectionStudent, onTransportProjectionBus, onTransportProjectionCrew, onTransportProjectionTrip, onTransportProjectionMarks,
   };
 };

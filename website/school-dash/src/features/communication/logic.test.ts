@@ -12,6 +12,8 @@ describe("audienceReach (same tests as functions/index.js, functions/parent.js a
   it("labels the reach", () => {
     expect(reachLabel("Parents by Grade")).toBe("Shown in: Parent app");
     expect(reachLabel("Board members")).toBe("Not shown in any app");
+    expect(reachLabel("All School")).toBe("Shown in: Parent app · Teacher app · Staff app · Driver app");
+    expect(reachLabel("Transport Routes")).toBe("Shown in: Staff app · Driver app");
   });
   it("the stored audience strings are exactly these labels", () => {
     expect(AUDIENCES.map((a) => a.label)).toEqual(["All School", "Parents by Grade", "Staff & Teachers", "Transport Routes", "Selected classes or people"]);

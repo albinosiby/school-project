@@ -1,122 +1,145 @@
+import 'dart:math' as math;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:go_router/go_router.dart';
+import 'config/app_config.dart';
+import 'config/routes/routes.dart';
+import 'config/routes/routes_config.dart';
+import 'constants/app_constants.dart';
+import 'design_system/design_system.dart';
+import 'di/injection.dart';
+import 'firebase_options.dart';
+import 'modules/auth/bloc/auth_bloc.dart';
+import 'modules/crew/bloc/crew_bloc.dart';
+import 'modules/notifications/bloc/notifications_bloc.dart';
+import 'modules/profile/bloc/profile_bloc.dart';
+import 'utils/services/firebase/push_notification_service.dart';
 
-void main() {
-  runApp(const MyApp());
+Future<void> main() async {
+  final app = await bootstrap();
+  runApp(app);
+  if (AppConfig.isFirebase) _listenForPush(app.router);
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
+/// Firebase (when BACKEND=firebase), DI and the restored session; returns the app. Tests call it too.
+Future<StaffApp> bootstrap() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  usePathUrlStrategy();
+  if (AppConfig.isFirebase && Firebase.apps.isEmpty) {
+    final options = DefaultFirebaseOptions.currentPlatform;
+    // test builds talk to the emulators' demo project, never the live one
+    await Firebase.initializeApp(options: AppConfig.useEmulator ? options.copyWith(projectId: AppConfig.emulatorProject) : options);
+    // offline cache: reads show cached data at once and refresh from the server (works offline too)
+    FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true);
+    if (AppConfig.useEmulator) {
+      await FirebaseAuth.instance.useAuthEmulator(AppConfig.emulatorHost, 9099, automaticHostMapping: !AppConfig.emulatorUsb);
+      FirebaseFirestore.instance.useFirestoreEmulator(AppConfig.emulatorHost, 8080, automaticHostMapping: !AppConfig.emulatorUsb);
+    }
   }
+  await configureDependencies();
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    systemNavigationBarColor: Color(0xFFF8FAFC),
+    systemNavigationBarIconBrightness: Brightness.dark,
+  ));
+  final auth = getIt<AuthBloc>()..add(const AuthStarted());
+  await auth.stream.firstWhere((s) => s.status != AuthStatus.unknown); // saved session restored
+  return StaffApp(router: createRouter(auth));
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+/// Shows snack bars for pushes that arrive while the app is open, and opens the screen of a tapped notification
+/// (`data.route`; unknown routes open the notifications list).
+final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
+void _listenForPush(GoRouter router) {
+  final push = getIt<PushNotificationService>();
+  push.openedRoutes.listen((r) => router.go(RoutePaths.pushTarget(r)));
+  push.foregroundMessages.listen((m) {
+    rootMessengerKey.currentState?.showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 6),
+      content: Text(m.body.isEmpty ? m.title : '${m.title}\n${m.body}', maxLines: 3, overflow: TextOverflow.ellipsis),
+      action: m.route == null ? null : SnackBarAction(label: 'Open', onPressed: () => router.go(RoutePaths.pushTarget(m.route))),
+    ));
+  });
+}
 
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
+/// Largest ScreenUtil scale: sizes never grow past the design on big screens (same cap as the parent app).
+const double kMaxUiScale = 1.0;
 
-  final String title;
+class StaffApp extends StatefulWidget {
+  const StaffApp({super.key, required this.router});
+  final GoRouter router;
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<StaffApp> createState() => _StaffAppState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+class _StaffAppState extends State<StaffApp> {
+  @override
+  void initState() {
+    super.initState();
+    final user = getIt<AuthBloc>().state.user;
+    if (user != null) loadSessionData(user);
   }
 
   @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // ScreenUtil scales the 402x874 design to the screen. Smaller phones scale down; on bigger phones (or a small
+      // "Display size" setting) the scale is capped at kMaxUiScale, so they show more content instead of larger buttons
+      // and cards. Wider screens show the layout in a centred column (kContentMaxWidth) at the same cap.
+      final mobile = box.maxWidth < Breakpoints.mobile;
+      final Size design;
+      if (mobile) {
+        design = Size(
+          math.max(AppConstants.designWidth, box.maxWidth / kMaxUiScale),
+          math.max(AppConstants.designHeight, box.maxHeight / kMaxUiScale),
+        );
+      } else {
+        // ScreenUtil measures the whole window: pick the design size that gives the column's scale
+        final scale = math.min(kContentMaxWidth / AppConstants.designWidth, kMaxUiScale);
+        design = Size(box.maxWidth / scale, box.maxHeight / scale);
+      }
+      return ScreenUtilInit(
+        designSize: design,
+        minTextAdapt: true,
+        splitScreenMode: true,
+        builder: (_, _) => MultiBlocProvider(
+          providers: [
+            BlocProvider<AuthBloc>.value(value: getIt<AuthBloc>()),
+            BlocProvider<ProfileBloc>.value(value: getIt<ProfileBloc>()),
+            BlocProvider<NotificationsBloc>.value(value: getIt<NotificationsBloc>()),
+            BlocProvider<CrewBloc>.value(value: getIt<CrewBloc>()),
           ],
+          child: BlocListener<AuthBloc, AuthState>(
+            listenWhen: (a, b) => a.status != b.status,
+            listener: (context, auth) {
+              // load the member's data when signing in; forget it when signing out
+              if (auth.isAuthenticated) {
+                loadSessionData(auth.user!);
+              } else if (auth.status == AuthStatus.unauthenticated) {
+                clearSessionData();
+              }
+            },
+            child: MaterialApp.router(
+              title: AppConstants.appName,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: ThemeMode.light, // designs are light-only
+              routerConfig: widget.router,
+              scaffoldMessengerKey: rootMessengerKey,
+            ),
+          ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
+      );
+    },
+  );
 }

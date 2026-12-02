@@ -52,7 +52,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           title: 'Apply for leave',
           fallbackRoute: RoutePaths.leave,
           body: ListView(
-            padding: EdgeInsets.all(16.w),
+            padding: EdgeInsets.all(S.page),
             children: [
               Text('Leave type', style: T.smallStrong.copyWith(color: C.slate)),
               SizedBox(height: 8.h),
@@ -67,8 +67,9 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
               Text('$days ${days == 1 ? 'day' : 'days'} (${isoDay(_from)}${days > 1 ? ' to ${isoDay(_to)}' : ''})', style: T.small),
               SizedBox(height: 16.h),
               AppTextField(label: 'Reason', controller: _reason, maxLines: 4, hint: 'Why do you need leave? The office reads this.'),
-              AppSurfaceCard(
-                color: C.warningSoft, borderColor: C.warningSoft,
+              AppCard(
+                radius: R.xl,
+                color: C.warningSoft, border: C.warningSoft,
                 child: Row(children: [
                   Icon(Icons.info_rounded, color: C.warningDark, size: 20.r),
                   SizedBox(width: 10.w),
@@ -90,7 +91,8 @@ class _DateTile extends StatelessWidget {
   final DateTime date;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => AppSurfaceCard(
+  Widget build(BuildContext context) => AppCard(
+    radius: R.xl,
     onTap: onTap,
     padding: EdgeInsets.all(12.w),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

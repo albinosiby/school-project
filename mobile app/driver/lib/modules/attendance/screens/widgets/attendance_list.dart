@@ -10,8 +10,8 @@ import '../../../trips/models/trip_models.dart';
 import '../../bloc/attendance_bloc.dart';
 import '../../models/attendance_models.dart';
 
-/// The trip's student list with the mark actions (Figma 13 Students / 1.2 Manifest): search, stop filter, per pupil
-/// Boarded / Absent / Dropped, guardian call.
+/// The trip's student list (Figma 13 Students / 1.2 Manifest): search, stop filter, guardian call and, as a backup
+/// to the bus helper (who marks in the Edvio Staff app), per pupil Boarded / Absent / Dropped.
 class AttendanceList extends StatefulWidget {
   const AttendanceList({super.key, required this.trip, required this.bus, required this.roster, this.header});
   final Trip trip;
@@ -57,7 +57,7 @@ class _AttendanceListState extends State<AttendanceList> {
         }).toList();
         final canMark = !widget.trip.isCompleted && widget.trip.date == _today();
         return ListView(
-          padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 24.h),
+          padding: EdgeInsets.fromLTRB(S.page, 16.h, S.page, 24.h),
           children: [
             ?widget.header,
             AppSearchField(hint: 'Search student, class, stop…', onChanged: (v) => setState(() => _q = v)),
@@ -115,13 +115,16 @@ class _StudentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = student;
     final status = mark?.status;
-    return AppSurfaceCard(
+    return Semantics(
+      container: true,
+      label: '${s.name} ${status?.label ?? 'not marked'}',
+      child: AppCard(
       margin: EdgeInsets.only(bottom: 10.h),
-      padding: EdgeInsets.all(12.w),
+      radius: R.xl,
+      padding: EdgeInsets.all(12.r),
       onTap: onOpen,
-      semanticLabel: '${s.name} ${status?.label ?? 'not marked'}',
-      borderColor: switch (status) { MarkStatus.boarded => C.success, MarkStatus.absent => C.danger, MarkStatus.dropped => C.primary, null => null }?.withValues(alpha: .5),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      border: switch (status) { MarkStatus.boarded => C.success, MarkStatus.absent => C.danger, MarkStatus.dropped => C.primary, null => C.border }.withValues(alpha: status == null ? 1 : .5),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Avatar(s.name, size: 44, tone: markTone(status)),
           SizedBox(width: 12.w),
@@ -158,7 +161,7 @@ class _StudentRow extends StatelessWidget {
         Row(children: [
           Expanded(child: GuardianLine(student: s)),
           SizedBox(width: 8.w),
-          CallButton(phone: s.phone, name: s.guardian, size: 34),
+          CallButton(phone: s.phone, name: s.guardian),
         ]),
         if (canMark) ...[
           SizedBox(height: 10.h),
@@ -179,7 +182,12 @@ class _StudentRow extends StatelessWidget {
           SizedBox(height: 8.h),
           Text('${mark!.status.label} ${clock(mark!.at)}${mark!.byName.isEmpty ? '' : ' by ${mark!.byName}'}', style: T.small),
         ],
+        if (canMark && mark != null && mark!.byName.isNotEmpty) ...[
+          SizedBox(height: 6.h),
+          Text('${mark!.status.label} ${clock(mark!.at)} by ${mark!.byName}', style: T.small),
+        ],
       ]),
+      ),
     );
   }
 }
@@ -204,12 +212,13 @@ class _MarkBtn extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(R.sm),
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 9.h),
+        // tall targets: the driver taps these in a moving bus
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: 48.r),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(icon, size: 16.r, color: selected ? Colors.white : c.fg),
+            Icon(icon, size: 18.r, color: selected ? Colors.white : c.fg),
             SizedBox(width: 6.w),
-            Text(label, style: T.smallStrong.copyWith(color: selected ? Colors.white : c.fg)),
+            Flexible(child: Text(label, style: T.bodyStrong.copyWith(color: selected ? Colors.white : c.fg), maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
         ),
       ),

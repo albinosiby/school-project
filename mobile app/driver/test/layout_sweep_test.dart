@@ -14,11 +14,11 @@ import 'helpers/pump_app.dart';
 /// at the phone's system text scale 1.15, with the app's real font loaded so overflow reports are meaningful.
 /// Fails on any RenderFlex overflow or other layout exception.
 Future<void> _loadFonts() async {
-  final weights = {'ExtraLight': 200, 'Light': 300, 'Regular': 400, 'Medium': 500, 'SemiBold': 600, 'Bold': 700, 'ExtraBold': 800};
+  final weights = {'Light': '300', 'Regular': 'regular', 'Medium': '500', 'SemiBold': '600', 'Bold': '700', 'ExtraBold': '800'};
   for (final e in weights.entries) {
-    final bytes = File('assets/fonts/PlusJakartaSans-${e.key}.ttf').readAsBytesSync();
-    // google_fonts registers each weight as its own family "PlusJakartaSans_<weight>"
-    final loader = FontLoader('PlusJakartaSans_${e.value}')..addFont(Future.value(ByteData.view(bytes.buffer)));
+    final bytes = File('assets/fonts/Inter-${e.key}.ttf').readAsBytesSync();
+    // google_fonts registers each weight as its own family "Inter_<variant>" (400 is "Inter_regular")
+    final loader = FontLoader('Inter_${e.value}')..addFont(Future.value(ByteData.view(bytes.buffer)));
     await loader.load();
   }
 }
@@ -59,7 +59,8 @@ void main() {
     '/students/stops', '/profile/attendance', '/profile/leave', '/profile/leave/apply', '/profile/edit', '/notices', '/notices/ntc_1',
   ];
   for (final (label, size) in [('portrait', _portrait), ('landscape', _landscape), ('landscape+keyboard', _keyboard)]) {
-    for (final role in ['crw_001', 'crw_002']) {
+    // crw_001: Bus 14 with helper, stops and pupils; crw_003: Bus 8 with no helper, stops or pupils
+    for (final role in ['crw_001', 'crw_003']) {
       for (final route in signedIn) {
         testWidgets('$label $role $route lays out without overflow', (tester) async {
           await setUpTestApp(signedInAs: role);

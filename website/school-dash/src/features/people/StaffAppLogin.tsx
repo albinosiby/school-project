@@ -21,7 +21,7 @@ export function StaffLoginFields({ draft, role, onChange }: {
       <Input type="email" autoComplete="off" maxLength={254} value={draft.email} onChange={(event) => onChange({ ...draft, email: event.target.value })} />
     </Field>
     {role && <p className="text-sm text-on-surface-variant">
-      {role === "teacher" || role === "hod" ? "Teacher app" : role === "driver" || role === "helper" ? "Driver app" : "Staff account for the future Staff app"}
+      {role === "teacher" || role === "hod" ? "Teacher app" : role === "driver" ? "Driver app" : "Edvio Staff app"}
     </p>}
     <div className="flex flex-wrap items-start gap-2">
       <Field label="Password" hint="Generate six digits or enter your own password." className="min-w-40 flex-1">

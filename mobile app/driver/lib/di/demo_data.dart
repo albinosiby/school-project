@@ -22,7 +22,8 @@ class DemoStore {
   static const schoolName = 'Greenfield International School';
   static const password = 'shift123';
   static const driverEmail = 'rajesh.kumar@greenfield.edu';
-  static const attendantEmail = 'sunita.devi@greenfield.edu';
+  /// The bus helper's login: refused here (helpers use the Edvio Staff app); she shows as the driver's partner.
+  static const helperEmail = 'sunita.devi@greenfield.edu';
 
   final crew = <String, CrewMember>{};
   final buses = <String, Bus>{};
@@ -83,7 +84,7 @@ class DemoStore {
       role: CrewRole.attendant,
       empId: 'TR-1009',
       phone: '+91 98765 22222',
-      email: attendantEmail,
+      email: helperEmail,
       busId: 'bus_01',
       bus: 'Bus 14',
       joined: '2021-07-12',

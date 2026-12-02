@@ -46,19 +46,31 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
               subtitle: '${trip.bus} · ${trip.kind.label}',
               fallbackRoute: RoutePaths.trip(trip.id),
               body: ListView(
-                padding: EdgeInsets.all(16.w),
+                padding: EdgeInsets.all(S.page),
                 children: [
-                  AppSurfaceCard(
-                    color: c.complete ? C.successSoft : C.warningSoft,
-                    borderColor: c.complete ? C.successSoft : C.warningSoft,
-                    child: Row(children: [
-                      Icon(c.complete ? Icons.verified_rounded : Icons.pending_actions_rounded, color: c.complete ? C.successDark : C.warningDark, size: 28.r),
-                      SizedBox(width: 12.w),
-                      Expanded(child: Text(c.complete ? 'All ${Checklist.items.length} checks passed. The trip can start.' : '${c.done} of ${Checklist.items.length} checks done. Inspect every item before starting.', style: T.bodyStrong.copyWith(color: c.complete ? C.successDark : C.warningDark))),
+                  AppCard(
+                    radius: R.xl,
+                    color: c.complete ? C.successSoft : C.panel,
+                    border: c.complete ? C.successSoft : C.panelBorder,
+                    padding: EdgeInsets.all(14.r),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        IconTile(c.complete ? Icons.verified_rounded : Icons.pending_actions_rounded, tone: c.complete ? Tone.success : Tone.warning, size: 44),
+                        SizedBox(width: 12.w),
+                        Expanded(
+                          child: Text(
+                            c.complete ? 'All ${Checklist.items.length} checks passed. The trip can start.' : '${c.done} of ${Checklist.items.length} checks done. Inspect every item before starting.',
+                            style: T.bodyStrong.copyWith(color: c.complete ? C.successDark : C.ink),
+                          ),
+                        ),
+                      ]),
+                      SizedBox(height: 12.h),
+                      AppProgress(c.done / Checklist.items.length, height: 6, tone: c.complete ? Tone.success : Tone.warning),
                     ]),
                   ),
-                  SizedBox(height: 12.h),
-                  AppSurfaceCard(
+                  const SectionHeader('Inspection', icon: Icons.checklist_rounded),
+                  AppCard(
+                    radius: R.xl,
                     padding: EdgeInsets.zero,
                     child: Column(children: [
                       for (final (i, item) in Checklist.items.indexed) ...[

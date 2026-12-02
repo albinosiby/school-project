@@ -1,45 +1,69 @@
+import 'package:driver_app/constants/app_constants.dart';
 import 'package:driver_app/di/demo_data.dart';
 import 'package:driver_app/di/injection.dart';
 import 'package:driver_app/modules/attendance/models/attendance_models.dart';
+import 'package:driver_app/modules/auth/bloc/auth_bloc.dart';
 import 'package:driver_app/modules/trips/models/trip_models.dart';
+import 'package:driver_app/utils/services/local_storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'helpers/pump_app.dart';
 
 void main() {
   group('auth', () {
-    testWidgets('signed-out user lands on welcome, wrong password is refused, demo driver signs in', (tester) async {
+    testWidgets('signed-out user lands on sign-in, wrong password is refused, demo driver signs in', (tester) async {
       await setUpTestApp();
       await pumpApp(tester);
-      expect(find.text('Edvio Driver'), findsWidgets);
-      await tester.tap(find.text('Get Started'));
-      await settle(tester);
-      expect(find.text('Driver / Bus Staff Sign In'), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text('EDVIO DRIVER'), findsOneWidget);
+      expect(find.text('Driver Terminal Access'), findsNothing);
+      expect(find.text('Sunita Devi'), findsNothing); // no helper demo login
       await tester.enterText(find.byType(TextFormField).at(0), DemoStore.driverEmail);
       await tester.enterText(find.byType(TextFormField).at(1), 'wrongpass');
-      await tester.tap(find.text('Sign In'));
+      await tester.tap(find.text('Sign in'));
       await settle(tester);
       expect(find.text('Incorrect email or password.'), findsOneWidget);
-      await tester.tap(find.text('Rajesh Kumar'));
+      await tapVisible(tester, find.text('Rajesh Kumar'));
       await settle(tester);
-      expect(find.textContaining('Welcome, Rajesh'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Good (morning|afternoon|evening), Rajesh$')), findsOneWidget);
       expect(find.text('Bus 14'), findsWidgets);
     });
 
-    testWidgets('a restored session opens Home and sign out returns to welcome', (tester) async {
-      await setUpTestApp(signedInAs: 'crw_002');
+    testWidgets('a bus helper (attendant) login is refused with the Edvio Staff message and stays signed out', (tester) async {
+      await setUpTestApp();
       await pumpApp(tester);
-      expect(find.textContaining('Welcome, Sunita'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).at(0), DemoStore.helperEmail);
+      await tester.enterText(find.byType(TextFormField).at(1), DemoStore.password);
+      await tester.tap(find.text('Sign in'));
+      await settle(tester);
+      expect(find.text(AppConstants.helperUsesStaffApp), findsOneWidget);
+      expect(AppConstants.helperUsesStaffApp, 'Bus helpers now use the Edvio Staff app. Install it and sign in with the same email.');
+      expect(find.text('Welcome back'), findsOneWidget); // still on sign-in
+      expect(getIt<AuthBloc>().state.status, AuthStatus.unauthenticated);
+      expect(getIt<LocalStorageService>().getString(AppConstants.sessionKey), isNull);
+    });
+
+    testWidgets('a saved bus helper session is signed out on start with the same message', (tester) async {
+      await setUpTestApp(signedInAs: 'crw_002');
+      expect(getIt<AuthBloc>().state.isAuthenticated, isFalse);
+      await pumpApp(tester);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text(AppConstants.helperUsesStaffApp), findsOneWidget);
+      expect(getIt<LocalStorageService>().getString(AppConstants.sessionKey), isNull);
+    });
+
+    testWidgets('a restored session opens Home and sign out returns to sign-in', (tester) async {
+      await setUpTestApp(signedInAs: 'crw_001');
+      await pumpApp(tester);
+      expect(find.textContaining(', Rajesh'), findsOneWidget);
       await tester.tap(find.text('Profile').last);
       await settle(tester);
-      expect(find.text('Bus Attendant · Bus 14'), findsOneWidget);
-      await tester.drag(find.byType(ListView).last, const Offset(0, -900));
-      await settle(tester);
-      await tester.tap(find.text('Sign out'));
+      expect(find.text('Driver · Bus 14'), findsOneWidget);
+      await tapVisible(tester, find.text('Sign out'));
       await settle(tester);
       await tester.tap(find.text('Sign out').last);
       await settle(tester);
-      expect(find.text('Get Started'), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
     });
   });
 
@@ -98,17 +122,18 @@ void main() {
       expect(done.absent, 1);
     });
 
-    testWidgets('an attendant marks a pupil on the live trip and can undo', (tester) async {
+    testWidgets('the helper marks; the driver can still mark a pupil on the live trip and undo', (tester) async {
       final store = DemoStore();
       final tripId = Trip.idFor(store.today, 'bus_01', TripKind.pickup);
       store.trips[tripId] = store.trips[tripId]!.copyWith(status: TripStatus.active, startedAt: DateTime.now(), checklist: const Checklist(brakes: true, lights: true, tyres: true, fuel: true, firstAid: true, cleanliness: true));
-      await setUpTestApp(signedInAs: 'crw_002', store: store);
+      await setUpTestApp(signedInAs: 'crw_001', store: store);
       await pumpApp(tester);
-      await tester.tap(find.text('Open live trip'));
+      await tapVisible(tester, find.text('Open live trip'));
       await settle(tester);
+      expect(find.text('Helper marks students; you can mark if needed'), findsOneWidget);
       await tapVisible(tester, find.byKey(const ValueKey('mark-Boarded-Aarav Sharma')));
       await settle(tester);
-      expect(store.attendance[tripId]!.of('stu_101')!.byName, 'Sunita Devi');
+      expect(store.attendance[tripId]!.of('stu_101')!.byName, 'Rajesh Kumar');
       await tapVisible(tester, find.byKey(const ValueKey('mark-Undo-Aarav Sharma')));
       await settle(tester);
       expect(store.attendance[tripId]!.of('stu_101'), isNull);
@@ -117,7 +142,7 @@ void main() {
 
   group('students', () {
     testWidgets('roster shows guardian phone and Call opens the dialer; stop filter narrows the list', (tester) async {
-      final launcher = await setUpTestApp(signedInAs: 'crw_002');
+      final launcher = await setUpTestApp(signedInAs: 'crw_001');
       await pumpApp(tester, location: '/students');
       expect(find.text('14 students on Bus 14'), findsOneWidget);
       expect(find.textContaining('+91 98100 00001'), findsOneWidget);
@@ -131,7 +156,7 @@ void main() {
     });
 
     testWidgets('tapping a pupil opens the card with the medical note and recent attendance', (tester) async {
-      await setUpTestApp(signedInAs: 'crw_002');
+      await setUpTestApp(signedInAs: 'crw_001');
       await pumpApp(tester, location: '/students');
       await tester.tap(find.text('Aarav Sharma'));
       await settle(tester);
@@ -140,10 +165,10 @@ void main() {
       expect(find.text('Dropped'), findsWidgets);
     });
 
-    testWidgets('a crew member without a bus sees the empty state', (tester) async {
+    testWidgets('a driver without a bus sees the empty state', (tester) async {
       final store = DemoStore();
-      store.crew['crw_002'] = store.crew['crw_002']!.copyWith(busId: '', bus: '');
-      await setUpTestApp(signedInAs: 'crw_002', store: store);
+      store.crew['crw_001'] = store.crew['crw_001']!.copyWith(busId: '', bus: '');
+      await setUpTestApp(signedInAs: 'crw_001', store: store);
       await pumpApp(tester, location: '/students');
       expect(find.text('No bus allotted yet'), findsOneWidget);
     });
@@ -154,18 +179,18 @@ void main() {
       await setUpTestApp(signedInAs: 'crw_001');
       await pumpApp(tester);
       expect(find.text('Not checked in'), findsOneWidget);
-      await tester.tap(find.text('Check in'));
+      await tapVisible(tester, find.text('Check in'));
       await settle(tester);
       expect(find.textContaining('On duty since'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5)); // the "Checked in" snack bar covers the card
       await settle(tester);
-      await tester.tap(find.text('Check out'));
+      await tapVisible(tester, find.text('Check out'));
       await settle(tester);
       expect(find.text('Shift complete'), findsOneWidget);
       final store = getIt<DemoStore>();
       final day = store.crewDays['${store.today}_crw_001']!;
       expect(day.punchedIn && day.punchedOut, isTrue);
-      await tapVisible(tester, find.text('My attendance'));
+      await tapVisible(tester, find.text('Attendance'));
       await settle(tester);
       expect(find.text('Shift complete'), findsOneWidget);
       expect(find.text('Present'), findsWidgets);
@@ -175,7 +200,7 @@ void main() {
       await setUpTestApp(signedInAs: 'crw_001');
       await pumpApp(tester, location: '/profile/leave');
       expect(find.text('Approved'), findsOneWidget);
-      await tester.tap(find.text('Apply'));
+      await tester.tap(find.text('Apply for leave'));
       await settle(tester);
       await tester.tap(find.text('Sick'));
       await tester.tap(find.text('Submit request'));

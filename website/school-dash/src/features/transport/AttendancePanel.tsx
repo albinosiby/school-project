@@ -120,7 +120,7 @@ function ByStudent({ att, students }: { att: TripAttendance[]; students: Student
         {s && <div className="rounded-lg bg-surface-container-low px-3 py-2 text-sm"><span className="font-semibold">{s.name}</span> <span className="text-on-surface-variant">· {studentLabel(s)} · {s.bus ? `${s.bus}${s.busStop ? ` · ${s.busStop}` : ""}` : "No bus"}</span></div>}
         <Button variant="outline" size="sm" className="ml-auto" disabled={!rows.length} onClick={() => downloadCsv(`bus-attendance-${s?.grn ?? sid}`, ["Date", "Trip", "Bus", "Status", "Time", "Marked by"], rows.map((r) => [r.date, r.kind, r.bus, LABEL[r.mark.status], isoTime(r.mark.at), r.mark.byName || r.mark.by]))}><Download size={14} />Export CSV</Button>
       </div>
-      {!sid ? <EmptyState title="Pick a student" hint="Type at least two letters of the name or GRN." /> : <DataTable rows={rows} columns={cols} pageSize={15} empty={<EmptyState title="No bus attendance yet" hint="Marks from the driver app show up here." />} />}
+      {!sid ? <EmptyState title="Pick a student" hint="Type at least two letters of the name or GRN." /> : <DataTable rows={rows} columns={cols} pageSize={15} empty={<EmptyState title="No bus attendance yet" hint="Marks from the Driver and Staff apps show up here." />} />}
     </Card>
   );
 }

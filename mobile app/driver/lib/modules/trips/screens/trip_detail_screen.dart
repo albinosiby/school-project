@@ -101,7 +101,7 @@ class _TripBody extends StatelessWidget {
           trip: trip,
           bus: bus,
           roster: roster,
-          header: _Header(trip: trip, action: action),
+          header: _Header(trip: trip, helper: trip.attendant.isNotEmpty ? trip.attendant : bus.attendant ?? ''),
         ),
       ),
       bottom: _bottom(context, action),
@@ -146,47 +146,104 @@ class _TripBody extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.trip, required this.action});
+  const _Header({required this.trip, required this.helper});
   final Trip trip;
-  final TripActionState action;
+
+  /// The bus helper's name ('' when the bus has none).
+  final String helper;
+
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    // today's active trip shares the phone's location with parents (contract 14.10)
-    if (trip.isActive && trip.date == TripDetailScreen._today()) LiveShareCard(trip: trip),
-    AppSurfaceCard(
-      hero: true, color: C.panel, borderColor: C.panelBorder,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Pill(trip.status.label, tone: tripTone(trip.status), dot: trip.isActive),
-          SizedBox(width: 8.w),
-          if (trip.kind == TripKind.pickup) Pill(trip.checklist.complete ? 'Pre-trip passed' : 'Checklist ${trip.checklist.done}/6', tone: trip.checklist.complete ? Tone.success : Tone.warning, icon: Icons.checklist_rounded),
-          SizedBox(width: 8.w),
-          Expanded(
-            child: Text(
-              trip.isActive ? 'Started ${clock(trip.startedAt)}' : trip.isCompleted ? '${clock(trip.startedAt)} – ${clock(trip.endedAt)}' : trip.routeName,
-              style: T.small, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    final arrived = trip.kind == TripKind.pickup && trip.isCompleted;
+    final today = trip.date == TripDetailScreen._today();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // today's active trip shares the phone's location with parents (contract 14.10)
+        if (trip.isActive && today) LiveShareCard(trip: trip),
+        AppCard(
+          radius: R.xl,
+          color: C.panel,
+          border: C.panelBorder,
+          padding: EdgeInsets.all(14.r),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 6.h,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Pill(trip.status.label, tone: tripTone(trip.status), dot: trip.isActive),
+                  if (trip.kind == TripKind.pickup)
+                    Pill(
+                      trip.checklist.complete ? 'Pre-trip passed' : 'Checklist ${trip.checklist.done}/6',
+                      tone: trip.checklist.complete ? Tone.success : Tone.warning,
+                      icon: Icons.checklist_rounded,
+                    ),
+                  Text(
+                    trip.isActive ? 'Started ${clock(trip.startedAt)}' : trip.isCompleted ? '${clock(trip.startedAt)} – ${clock(trip.endedAt)}' : trip.routeName,
+                    style: T.small,
+                  ),
+                ],
+              ),
+              SizedBox(height: 12.h),
+              Row(
+                children: [
+                  Expanded(child: InfoCell('Total', '${trip.total}')),
+                  SizedBox(width: 8.w),
+                  Expanded(child: InfoCell(arrived ? 'Arrived' : 'Boarded', '${arrived ? trip.dropped : trip.boarded}')),
+                  SizedBox(width: 8.w),
+                  Expanded(child: InfoCell('Absent', '${trip.absent}')),
+                  SizedBox(width: 8.w),
+                  Expanded(child: InfoCell('Pending', '${trip.pending}')),
+                ],
+              ),
+              if (trip.driver.isNotEmpty || trip.attendant.isNotEmpty) ...[
+                SizedBox(height: 10.h),
+                Text(
+                  [if (trip.driver.isNotEmpty) 'Driver: ${trip.driver}', if (trip.attendant.isNotEmpty) 'Helper: ${trip.attendant}'].join(' • '),
+                  style: T.small,
+                ),
+              ],
+              if (trip.note.isNotEmpty) ...[SizedBox(height: 6.h), Text('Note: ${trip.note}', style: T.small)],
+            ],
+          ),
+        ),
+        // marking is the helper's job; the driver marks only when needed (helper absent, or a stop the helper missed)
+        if (!trip.isCompleted && today) ...[
+          SizedBox(height: 12.h),
+          Container(
+            key: const Key('marking-note'),
+            padding: EdgeInsets.all(12.r),
+            decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(R.md), border: Border.all(color: C.border)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 18.r, color: C.slate),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(helper.isEmpty ? 'No bus helper on this trip' : 'Helper marks students; you can mark if needed', style: T.smallStrong),
+                      Text(
+                        helper.isEmpty
+                            ? 'Mark each student as they board and get off.'
+                            : '$helper marks boarding and drop-off in the Edvio Staff app. Use the buttons below only when needed.',
+                        style: T.small,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ]),
-        SizedBox(height: 12.h),
-        Row(children: [
-          Expanded(child: InfoCell('Total', '${trip.total}')),
-          SizedBox(width: 8.w),
-          Expanded(child: InfoCell(trip.kind == TripKind.pickup && trip.isCompleted ? 'Arrived' : 'Boarded', '${trip.kind == TripKind.pickup && trip.isCompleted ? trip.dropped : trip.boarded}')),
-          SizedBox(width: 8.w),
-          Expanded(child: InfoCell('Absent', '${trip.absent}')),
-          SizedBox(width: 8.w),
-          Expanded(child: InfoCell('Pending', '${trip.pending}')),
-        ]),
-        if (trip.driver.isNotEmpty || trip.attendant.isNotEmpty) ...[
-          SizedBox(height: 10.h),
-          Text('Crew: ${[if (trip.driver.isNotEmpty) '${trip.driver} (driver)', if (trip.attendant.isNotEmpty) '${trip.attendant} (staff)'].join(' · ')}', style: T.small),
         ],
-        if (trip.note.isNotEmpty) ...[SizedBox(height: 6.h), Text('Note: ${trip.note}', style: T.small)],
-      ]),
-    ),
-    SizedBox(height: 14.h),
-  ]);
+        const SectionHeader('Students', icon: Icons.groups_outlined),
+      ],
+    );
+  }
 }
 
 class _OdometerForm extends StatefulWidget {

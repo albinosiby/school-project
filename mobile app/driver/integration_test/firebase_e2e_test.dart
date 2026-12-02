@@ -108,13 +108,12 @@ void main() {
     final pickup = '${today}_bus_01_pickup';
 
     // sign in with the login the admin web created (seed: users role driver + crewId)
-    await tapIn(t, find.text('Get Started'));
-    await until(t, find.text('Driver / Bus Staff Sign In'));
+    await until(t, find.text('Welcome back'));
     await type(t, find.byType(TextFormField).at(0), _email);
     await type(t, find.byType(TextFormField).at(1), _password);
     await t.testTextInput.receiveAction(TextInputAction.done);
-    await tapIn(t, find.text('Sign In'));
-    await until(t, find.textContaining('Welcome, Ramesh'));
+    await tapIn(t, find.text('Sign in'));
+    await until(t, find.textContaining(', Ramesh'));
     expect(find.text('Bus 14'), findsWidgets);
 
     // the trip docs the admin web lists under Transport > Trips
@@ -160,7 +159,7 @@ void main() {
 
     // back to Home: check in
     await t.pageBack();
-    await reveal(t, find.textContaining('Welcome, Ramesh'));
+    await reveal(t, find.textContaining(', Ramesh'));
     await tapIn(t, find.text('Check in'));
     final day = await eventually(() => read('tr_crew_attendance/${today}_crw_001'), 'check-in day');
     expect(day['source'], 'app');

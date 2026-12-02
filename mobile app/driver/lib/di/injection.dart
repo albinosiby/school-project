@@ -44,6 +44,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
   getIt.registerSingleton<LocalStorageService>(storage);
   getIt.registerSingleton<CacheService>(CacheService());
   getIt.registerSingleton<LinkLauncher>(linkLauncher ?? UrlLauncherLinkLauncher());
+  getIt.registerLazySingleton<IAppVersionRepository>(() => PlatformAppVersionRepository());
 
   if (AppConfig.isFirebase) {
     getIt.registerLazySingleton<IStaffCertificatesRepository>(
@@ -101,7 +102,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
   getIt.registerFactory<ProfileFormBloc>(() => ProfileFormBloc(getIt()));
 }
 
-/// Forget cached data of the previous crew member (sign-out, role change).
+/// Forget cached data of the previous driver (sign-out).
 void clearSessionData() {
   getIt<CacheService>().clear();
   if (getIt.isRegistered<LiveShareBloc>()) getIt<LiveShareBloc>().add(const LiveShareStop());

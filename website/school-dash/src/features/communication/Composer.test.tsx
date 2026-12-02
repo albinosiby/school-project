@@ -79,7 +79,7 @@ describe("Notice composer writes (contract 10 / 13.6)", () => {
 
   it("All School counts active students and staff; other audiences store no grades", async () => {
     const { user, d } = await compose();
-    expect(within(d).getByText("4 recipients · Shown in: Parent app · Teacher app · Driver app")).toBeInTheDocument();
+    expect(within(d).getByText("4 recipients · Shown in: Parent app · Teacher app · Staff app · Driver app")).toBeInTheDocument();
     await user.type(field("Title", d), "Fog timings");
     await user.type(field("Message", d), "School starts 9am");
     await user.click(within(d).getByRole("button", { name: "Send Now" }));

@@ -7,7 +7,6 @@ import '../../design_system/design_system.dart';
 import '../../modules/auth/bloc/auth_bloc.dart';
 import '../../modules/auth/screens/forgot_password_screen.dart';
 import '../../modules/auth/screens/login_screen.dart';
-import '../../modules/auth/screens/welcome_screen.dart';
 import '../../modules/crew_attendance/screens/crew_attendance_screen.dart';
 import '../../modules/home/screens/home_screen.dart';
 import '../../modules/leave/screens/apply_leave_screen.dart';
@@ -45,7 +44,7 @@ class GoRouterRefreshStream extends ChangeNotifier {
   }
 }
 
-/// Auth guard: signed-out users only see welcome / login; signed-in users skip them.
+/// Auth guard: signed-out users only see sign-in (and reset password); signed-in users skip them.
 String? authRedirect(AuthState auth, String location) {
   if (auth.status == AuthStatus.unknown) return null;
   final signedIn = auth.isAuthenticated;
@@ -59,7 +58,8 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
   refreshListenable: GoRouterRefreshStream(auth.stream),
   redirect: (context, state) => authRedirect(auth.state, state.matchedLocation),
   routes: [
-    GoRoute(path: RoutePaths.welcome, builder: (_, _) => const WelcomeScreen()),
+    // the old welcome page is folded into sign-in; links to it still work
+    GoRoute(path: RoutePaths.welcome, redirect: (_, _) => RoutePaths.login),
     GoRoute(
       path: RoutePaths.login,
       builder: (_, _) => const LoginScreen(),

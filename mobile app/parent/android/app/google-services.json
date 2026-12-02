@@ -136,50 +136,6 @@
           ]
         }
       }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:845227645501:android:6a7be14f6073d9a9c0a854",
-        "android_client_info": {
-          "package_name": "tech.tatos.parent_app"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "845227645501-mfevp3fkk4n59rdekps22p3g69dc317v.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "tech.tatos.parent_app",
-            "certificate_hash": "ba5711122d20e52dcb3940ad86d482b7c1ae932d"
-          }
-        },
-        {
-          "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCheKR9AdiJhLrKcwc0wTU8dvrTuCGqawk"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "845227645501-f4fn13hv8td5g1h22nhnqaegbo7r8af0.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "845227645501-3qb6hrojq185n8o8p0oclla9sd6u13gd.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "tech.tatos.parentApp"
-              }
-            }
-          ]
-        }
-      }
     }
   ],
   "configuration_version": "1"

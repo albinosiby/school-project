@@ -45,3 +45,36 @@ test('without targets the audience string still decides (All School reaches ever
   const n = await createAppMessaging({ db: f.db, clock: () => 0 }).broadcast('s1', 'notice:n2', msg, 'All School', [], { classIds: [], studentIds: [], staffIds: [] });
   assert.equal(n, 6);
 });
+
+test('office staff and bus helpers get staff notices in the Staff app inbox, opening the notice', async () => {
+  const staff = [
+    { id: 'off_1', role: 'staff', schoolId: 's1', staffId: 'stf_off' },
+    { id: 'hlp_1', role: 'attendant', schoolId: 's1', staffId: 'stf_hlp', crewId: 'crw_2' },
+    { id: 'tch_1', role: 'teacher', schoolId: 's1', staffId: 'stf_t' },
+    { id: 'par_1', role: 'parent', schoolId: 's1', studentIds: ['stu_1'], classIds: ['cls_8A'] },
+  ];
+  const f = fakeDb(staff);
+  assert.equal(await createAppMessaging({ db: f.db, clock: () => 0 }).broadcast('s1', 'notice:n7', msg, 'All Staff'), 3);
+  const inbox = f.created.filter((c) => c.path.includes('stf_notifications')).map((c) => c.data).sort((a, b) => a.uid.localeCompare(b.uid));
+  assert.deepEqual(inbox.map((r) => r.uid), ['hlp_1', 'off_1']);
+  assert.deepEqual(inbox[1], { uid: 'off_1', type: 'notice', title: 'Lab safety', body: 'Wear goggles', route: '/notices/n7', read: false, at: new Date(0).toISOString(), ord: 0, noticeId: 'n7' });
+  const job = f.created.find((c) => c.path.includes('push_deliveries') && c.data.uid === 'off_1');
+  assert.equal(job.data.message.route, '/notices/n7');
+});
+
+test('a notice picked for named staff reaches that office staff member only; parents-only notices skip staff', async () => {
+  const staff = [
+    { id: 'off_1', role: 'staff', schoolId: 's1', staffId: 'stf_off' },
+    { id: 'off_2', role: 'staff', schoolId: 's1', staffId: 'stf_off2' },
+  ];
+  const f = fakeDb(staff);
+  await createAppMessaging({ db: f.db, clock: () => 0 }).broadcast('s1', 'notice:n8', msg, 'Selected people', [], { staffIds: ['stf_off2'] });
+  assert.deepEqual(jobsFor(f.created), ['off_2']);
+  const g = fakeDb(staff);
+  assert.equal(await createAppMessaging({ db: g.db, clock: () => 0 }).broadcast('s1', 'notice:n9', msg, 'Parents'), 0);
+});
+
+test('pushes for office staff and helpers go to Staff app devices', () => {
+  const { appFor } = require('./appMessaging');
+  assert.deepEqual(['staff', 'attendant', 'driver', 'teacher', 'parent'].map(appFor), ['staff', 'staff', 'driver', 'teacher', 'parent']);
+});

@@ -135,10 +135,21 @@ exports.onSubstitutionAssigned = onDocumentWritten("schools/{sid}/ops_substituti
   });
 });
 
-// The admin approves or rejects a teacher's leave.
+/** Office staff (role staff, Edvio Staff app) with this staff id: one inbox row + push per decision (staffInbox.js). */
+async function notifyStaffApp(sid, staffId, source, message) {
+  if (!staffId || !message) return;
+  const users = await db.collection("users").where("schoolId", "==", sid).where("staffId", "==", staffId).get();
+  const office = users.docs.filter((u) => u.get("role") === "staff");
+  const { appMessaging } = require("./appMessaging");
+  for (const u of office) await appMessaging().direct(sid, u.id, source, message);
+}
+const staffInbox = require("./staffInbox");
+
+// The admin approves or rejects a staff member's leave: the teacher (Teacher app) or office staff (Staff app).
 exports.onStaffLeaveDecided = onDocumentUpdated("schools/{sid}/staff_leaves/{id}", async (e) => {
   const before = e.data.before.data(), after = e.data.after.data();
   if (before.status === after.status || !["Approved", "Rejected"].includes(after.status)) return;
+  await notifyStaffApp(e.params.sid, after.staffId, `leave:${e.params.id}:${after.status}`, staffInbox.leaveDecision(before, after));
   await notify(e.params.sid, [after.staffId], {
     type: "leave", category: "Duties", tag: "Leave",
     title: `Leave ${after.status.toLowerCase()}`,
@@ -376,6 +387,7 @@ exports.onRegularizationRequested = onDocumentCreated("schools/{sid}/staff_regul
 exports.onRegularizationDecided = onDocumentUpdated("schools/{sid}/staff_regularizations/{id}", async (e) => {
   const before = e.data.before.data(), after = e.data.after.data();
   if (before.status === after.status || !["Approved", "Rejected"].includes(after.status)) return;
+  await notifyStaffApp(e.params.sid, after.staffId, `reg:${e.params.id}:${after.status}`, staffInbox.regularizationDecision(before, after));
   await notify(e.params.sid, [after.staffId], {
     type: "attendance", category: "Duties", tag: "Attendance",
     title: `Regularization ${after.status.toLowerCase()}`,

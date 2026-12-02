@@ -24,11 +24,12 @@ class StopsScreen extends StatelessWidget {
           create: () => getIt<RosterBloc>(),
           dataKey: bus.id,
           builder: (context, roster) => ListView(
-            padding: EdgeInsets.all(16.w),
+            padding: EdgeInsets.fromLTRB(S.page, 16.h, S.page, 24.h),
             children: [
               if (bus.stops.isEmpty) const AppEmptyState('No stops yet', hint: 'The transport office adds stops to the bus route.', icon: Icons.place_outlined),
               for (final (i, stop) in bus.stops.indexed)
-                AppSurfaceCard(
+                AppCard(
+                  radius: R.xl,
                   margin: EdgeInsets.only(bottom: 12.h),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
@@ -40,6 +41,7 @@ class StopsScreen extends StatelessWidget {
                           if (stop.landmark.isNotEmpty) Text(stop.landmark, style: T.small),
                         ]),
                       ),
+                      Pill('${roster.where((s) => s.busStopId == stop.id).length} pupils', tone: Tone.neutral),
                     ]),
                     SizedBox(height: 10.h),
                     Builder(builder: (context) {

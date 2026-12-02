@@ -22,7 +22,7 @@ Future<void> main() async => runApp(await bootstrap());
 /// Firebase (when BACKEND=firebase), DI and the restored session; returns the app. Integration tests call it too.
 Future<DriverApp> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Plus Jakarta Sans ships in assets/fonts; never fetch fonts over the network (buses have no data on the road)
+  // Inter ships in assets/fonts; never fetch fonts over the network (buses have no data on the road)
   GoogleFonts.config.allowRuntimeFetching = false;
   usePathUrlStrategy();
   if (AppConfig.isFirebase && Firebase.apps.isEmpty) {

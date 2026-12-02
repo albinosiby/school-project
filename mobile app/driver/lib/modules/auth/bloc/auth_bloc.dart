@@ -1,7 +1,9 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../constants/app_constants.dart';
 import '../../../core/bloc/data_bloc.dart' show errorMessage;
+import '../../crew/models/crew_models.dart';
 import '../models/auth_models.dart';
 import '../repositories/auth_repository_interface.dart';
 
@@ -59,17 +61,25 @@ class LogoutRequested extends AuthEvent {
   const LogoutRequested();
 }
 
-/// Session restore, email + password sign-in, password reset, sign-out.
+/// Session restore, email + password sign-in, password reset, sign-out. Driver logins only: a bus helper's sign-in
+/// ends signed out with [AppConstants.helperUsesStaffApp].
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._repo) : super(const AuthState()) {
     on<AuthStarted>((event, emit) async {
-      final u = await _repo.restore();
-      emit(u == null ? const AuthState(status: AuthStatus.unauthenticated) : AuthState(status: AuthStatus.authenticated, user: u));
+      try {
+        final u = await _repo.restore();
+        if (u != null && u.role != CrewRole.driver) return emit(await _refuseHelper());
+        emit(u == null ? const AuthState(status: AuthStatus.unauthenticated) : AuthState(status: AuthStatus.authenticated, user: u));
+      } catch (err) {
+        emit(AuthState(status: AuthStatus.unauthenticated, error: errorMessage(err)));
+      }
     });
     on<LoginSubmitted>((e, emit) async {
       emit(state.copyWith(status: AuthStatus.authenticating, clearError: true));
       try {
         final u = await _repo.signIn(e.email, e.password);
+        // driver-only app: the repositories refuse helpers already; never let one through if a backend does not
+        if (u.role != CrewRole.driver) return emit(await _refuseHelper());
         emit(AuthState(status: AuthStatus.authenticated, user: u));
       } catch (err) {
         emit(AuthState(status: AuthStatus.unauthenticated, error: errorMessage(err)));
@@ -91,4 +101,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     });
   }
   final IAuthRepository _repo;
+
+  Future<AuthState> _refuseHelper() async {
+    await _repo.signOut();
+    return const AuthState(status: AuthStatus.unauthenticated, error: AppConstants.helperUsesStaffApp);
+  }
 }

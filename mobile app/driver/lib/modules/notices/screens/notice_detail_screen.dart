@@ -34,7 +34,7 @@ class NoticeDetailScreen extends StatelessWidget {
             SizedBox(height: 6.h),
             Text('${n.author.isEmpty ? 'Transport office' : n.author} · ${n.sentAt == null ? '' : fmtDate(n.sentAt!, year: true)} · ${n.audience}', style: T.small),
             SizedBox(height: 16.h),
-            AppSurfaceCard(child: Text(n.body.isEmpty ? 'No further details.' : n.body, style: T.body.copyWith(color: C.ink, height: 1.6))),
+            AppCard(radius: R.xl, child: Text(n.body.isEmpty ? 'No further details.' : n.body, style: T.body.copyWith(color: C.ink, height: 1.6))),
           ],
         );
       },

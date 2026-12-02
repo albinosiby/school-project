@@ -90,10 +90,11 @@ class _LiveShareCardState extends State<LiveShareCard> {
       final fg = toneColors(tone).fg;
       return Padding(
         padding: EdgeInsets.only(bottom: 14.h),
-        child: AppSurfaceCard(
+        child: AppCard(
+          radius: R.xl,
           key: const Key('live-share-card'),
           color: toneColors(tone).bg,
-          borderColor: fg.withValues(alpha: .25),
+          border: fg.withValues(alpha: .25),
           padding: EdgeInsets.all(14.r),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

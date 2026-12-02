@@ -40,10 +40,11 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
             final busy = context.watch<PunchBloc>().state.busy;
             final thisMonth = isoMonth(_month) == isoMonth(DateTime.now());
             return ListView(
-              padding: EdgeInsets.all(16.w),
+              padding: EdgeInsets.all(S.page),
               children: [
-                AppSurfaceCard(
-                  hero: true, color: C.panel, borderColor: C.panelBorder,
+                AppCard(
+                  radius: R.xl,
+                  color: C.panel, border: C.panelBorder,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(fmtDate(DateTime.now(), year: true).toUpperCase(), style: T.capsMuted),
                     SizedBox(height: 6.h),
@@ -86,7 +87,8 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
                 ]),
                 SizedBox(height: 12.h),
                 if (data.month.isEmpty) const AppEmptyState('No days recorded', icon: Icons.event_busy_rounded),
-                AppSurfaceCard(
+                AppCard(
+                  radius: R.xl,
                   padding: EdgeInsets.zero,
                   child: Column(children: [
                     for (final (i, d) in data.month.indexed) ...[

@@ -3,7 +3,8 @@ import '../../../../design_system/design_system.dart';
 import '../../../shared/widgets/crew_widgets.dart';
 import '../../models/trip_models.dart';
 
-/// One trip row (Figma 2. Trips): kind, route, status, boarded / total, start or open.
+/// One trip (Figma 2. Trips) in the parent app's card style: kind with its icon tile and status pill, the route,
+/// four count boxes and, when [featured], the one primary action of the trip (checklist, start, open live trip).
 class TripCard extends StatelessWidget {
   const TripCard({super.key, required this.trip, required this.onTap, this.featured = false});
   final Trip trip;
@@ -14,58 +15,88 @@ class TripCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = trip;
     final icon = t.kind == TripKind.pickup ? Icons.wb_sunny_rounded : Icons.wb_twilight_rounded;
-    return AppSurfaceCard(
-      onTap: onTap,
-      semanticLabel: '${t.kind.label} ${t.status.label}',
-      borderColor: featured && t.isActive ? C.success : null,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          IconTile(icon, tone: t.isActive ? Tone.success : t.isCompleted ? Tone.brand : Tone.warning),
-          SizedBox(width: 12.w),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t.kind.label, style: T.h3),
-              Text('${t.routeName.isEmpty ? t.bus : t.routeName} · ${t.date == '' ? '' : fmtTripDate(t.date)}', style: T.small),
-            ]),
-          ),
-          Pill(t.status.label, tone: tripTone(t.status), dot: t.isActive),
-        ]),
-        SizedBox(height: 12.h),
-        Row(children: [
-          Expanded(child: _Metric('Students', '${t.total}')),
-          SizedBox(width: 8.w),
-          Expanded(child: _Metric(t.kind == TripKind.pickup && t.isCompleted ? 'Arrived' : 'Boarded', '${t.kind == TripKind.pickup && t.isCompleted ? t.dropped : t.boarded}', color: C.successDark)),
-          SizedBox(width: 8.w),
-          Expanded(child: _Metric('Absent', '${t.absent}', color: t.absent > 0 ? C.danger : null)),
-          SizedBox(width: 8.w),
-          Expanded(child: _Metric(t.isCompleted ? 'Ended' : t.isActive ? 'Started' : 'Checklist', t.isCompleted ? clock(t.endedAt) : t.isActive ? clock(t.startedAt) : '${t.checklist.done}/6')),
-        ]),
-        if (featured) ...[
-          SizedBox(height: 12.h),
-          AppButton(
-            t.isActive ? 'Open live trip' : t.needsChecklist ? 'Start pre-trip checklist' : 'Start ${t.kind.short.toLowerCase()} trip',
-            icon: t.isActive ? Icons.sensors_rounded : Icons.play_arrow_rounded,
-            kind: t.isActive ? BtnKind.soft : BtnKind.primary,
-            onPressed: onTap,
-          ),
-        ],
-      ]),
+    final arrived = t.kind == TripKind.pickup && t.isCompleted;
+    return Semantics(
+      container: true,
+      label: '${t.kind.label} ${t.status.label}',
+      child: AppCard(
+        onTap: onTap,
+        radius: R.xl,
+        border: featured && t.isActive ? C.success : C.border,
+        padding: EdgeInsets.all(14.r),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                IconTile(icon, size: 44, tone: t.isActive ? Tone.success : t.isCompleted ? Tone.brand : Tone.warning),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.kind.label, style: T.h3, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(
+                        [t.routeName.isEmpty ? t.bus : t.routeName, if (t.date.isNotEmpty) fmtTripDate(t.date)].join(' • '),
+                        style: T.small,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Pill(t.status.label, tone: tripTone(t.status), dot: t.isActive),
+              ],
+            ),
+            SizedBox(height: 12.h),
+            Row(
+              children: [
+                Expanded(child: _Metric('STUDENTS', '${t.total}')),
+                SizedBox(width: 8.w),
+                Expanded(child: _Metric(arrived ? 'ARRIVED' : 'BOARDED', '${arrived ? t.dropped : t.boarded}', color: C.successDark)),
+                SizedBox(width: 8.w),
+                Expanded(child: _Metric('ABSENT', '${t.absent}', color: t.absent > 0 ? C.danger : null)),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: _Metric(
+                    t.isCompleted ? 'ENDED' : t.isActive ? 'STARTED' : 'CHECKS',
+                    t.isCompleted ? clock(t.endedAt) : t.isActive ? clock(t.startedAt) : '${t.checklist.done}/6',
+                  ),
+                ),
+              ],
+            ),
+            if (featured && !t.isCompleted) ...[
+              SizedBox(height: 12.h),
+              AppButton(
+                t.isActive ? 'Open live trip' : t.needsChecklist ? 'Start pre-trip checklist' : 'Start ${t.kind.short.toLowerCase()} trip',
+                icon: t.isActive ? Icons.sensors_rounded : t.needsChecklist ? Icons.checklist_rounded : Icons.play_arrow_rounded,
+                onPressed: onTap,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
 
+/// Caps label over a value, as in the parent home's boxes.
 class _Metric extends StatelessWidget {
   const _Metric(this.label, this.value, {this.color});
   final String label, value;
   final Color? color;
   @override
   Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(vertical: 8.h, horizontal: 6.w),
-    decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(R.sm)),
-    child: Column(children: [
-      FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: T.h3.copyWith(color: color), maxLines: 1)),
-      Text(label, style: T.small.copyWith(fontSize: 11.sp), maxLines: 1, overflow: TextOverflow.ellipsis),
-    ]),
+    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
+    decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(R.md), border: Border.all(color: C.border)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: T.capsMuted.copyWith(fontSize: 9.5.sp), maxLines: 1, overflow: TextOverflow.ellipsis),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: T.bodyStrong.copyWith(color: color ?? C.ink), maxLines: 1)),
+      ],
+    ),
   );
 }
 

@@ -6,14 +6,16 @@ import { AUDIENCES, type Notice } from "./types";
 export const STAFF_AUDIENCE = /staff|teacher|faculty|all school/i;
 /** functions/parent.js noticeVisible (sets parentVisible) */
 export const PARENT_AUDIENCE = /parent|guardian|all school|whole school|everyone/i;
-/** contract 14.6 + driver app notice_models.dart `forCrew` */
+/** contract 14.6 + driver app notice_models.dart `forCrew` (drivers in the Driver app, bus helpers in the Staff app) */
 export const CREW_AUDIENCE = /transport|staff|driver|bus|all|everyone|whole/i;
+/** functions/appMessaging.js broadcast: office staff (non-teaching) in the Staff app */
+export const OFFICE_AUDIENCE = /staff|all school|whole school|everyone/i;
 /** which apps show a Published notice with this audience */
 export const audienceReach = (audience: string) => ({ staff: STAFF_AUDIENCE.test(audience), parents: PARENT_AUDIENCE.test(audience), crew: CREW_AUDIENCE.test(audience) });
 export const reachLabel = (audience: string) => {
-  if (audience === "Selected classes or people") return "Shown in: Parent app · Teacher app (only the people selected)";
+  if (audience === "Selected classes or people") return "Shown in: Parent app · Teacher app · Staff app (only the people selected)";
   const r = audienceReach(audience);
-  const apps = [r.parents && "Parent app", r.staff && "Teacher app", r.crew && "Driver app"].filter(Boolean);
+  const apps = [r.parents && "Parent app", r.staff && "Teacher app", (r.crew || OFFICE_AUDIENCE.test(audience)) && "Staff app", r.crew && "Driver app"].filter(Boolean);
   return apps.length ? `Shown in: ${apps.join(" · ")}` : "Not shown in any app";
 };
 

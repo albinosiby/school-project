@@ -77,7 +77,7 @@ class S {
 }
 
 TextStyle _f(double size, FontWeight w, Color c, {double? h, double? ls}) =>
-    GoogleFonts.plusJakartaSans(
+    GoogleFonts.inter(
       fontSize: size.sp,
       fontWeight: w,
       color: c,

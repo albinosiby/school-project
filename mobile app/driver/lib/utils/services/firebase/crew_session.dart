@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../../constants/app_constants.dart';
 import '../../../modules/auth/models/auth_models.dart';
 import '../../../modules/crew/models/crew_models.dart';
 import '../../exceptions/app_exception.dart';
 
 typedef Json = Map<String, dynamic>;
 
-/// The signed-in crew member's school, crew id and bus (data contract 14.1).
+/// The signed-in driver's school, crew id and bus (data contract 14.1).
 ///
 /// `users/{uid}` holds `schoolId`, `role` and `crewId`; the bus comes from `tr_crew/{crewId}.busId`, which the admin web
 /// changes when the crew member is allotted to another bus. Repositories read everything through here.
@@ -45,7 +46,8 @@ class CrewSession {
   CollectionReference<Json> col(String name) => schoolDoc.collection(name);
   DocumentReference<Json> get crewDoc => col('tr_crew').doc(crewId);
 
-  /// Loads `users/{uid}` and `tr_crew/{crewId}`; throws when the login is not a crew login.
+  /// Loads `users/{uid}` and `tr_crew/{crewId}`; throws when the login is not a driver login (a bus helper gets
+  /// [AppConstants.helperUsesStaffApp]).
   Future<CrewUser> load() async {
     if (uid.isEmpty) throw AppException(message: 'Not signed in.', statusCode: 401);
     final snap = await userDoc.get();
@@ -54,8 +56,12 @@ class CrewSession {
     if (d == null || '${d['schoolId'] ?? ''}'.isEmpty) {
       throw AppException(message: 'This account is not linked to a school. Ask the transport office to create your login.', statusCode: 403);
     }
-    if (role != 'driver' && role != 'attendant') {
-      throw AppException(message: 'This app is for bus drivers and bus staff. This account is registered as $role.', statusCode: 403);
+    if (role == 'attendant') {
+      // bus helpers moved to the Edvio Staff app; the caller signs the login out
+      throw AppException(message: AppConstants.helperUsesStaffApp, statusCode: 403);
+    }
+    if (role != 'driver') {
+      throw AppException(message: 'This app is for school bus drivers. This account is registered as ${role.isEmpty ? 'another role' : role}.', statusCode: 403);
     }
     final crewId = '${d['crewId'] ?? ''}';
     if (crewId.isEmpty) {

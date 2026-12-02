@@ -10,25 +10,56 @@ import '../../students/models/student_models.dart';
 import '../../crew/bloc/crew_bloc.dart';
 import '../../trips/models/trip_models.dart';
 
-/// Header of the four tab screens: school, bus, bell (notices) and the crew member's avatar.
-class CrewTabHeader extends StatelessWidget {
-  const CrewTabHeader({super.key, this.title, this.subtitle});
-  final String? title, subtitle;
+/// Icon tile and caption of the tabs when the caller does not pass its own.
+const _tabDefaults = <String, (IconData, String)>{
+  'Trips': (Icons.route_rounded, "Today's runs, stops and history"),
+  'Students': (Icons.groups_rounded, 'Roster, stops and guardians'),
+  'Profile': (Icons.person_rounded, 'Account, attendance and leave'),
+};
+
+/// Top bar of the four tab screens, like the parent app's ParentTabHeader: the app logo (Home) or the tab's icon
+/// tile, an optional eyebrow, the title and a caption, and on Home the bell (transport notices). One clean white
+/// bar with a hairline.
+class DriverTabHeader extends StatelessWidget {
+  const DriverTabHeader({super.key, required this.title, this.subtitle, this.eyebrow, this.icon, this.bell = false, this.semanticLabel});
+  final String title;
+  final String? subtitle, eyebrow;
+
+  /// Icon of the tile; null uses the tab's default icon, or the app logo when the tab has none (Home).
+  final IconData? icon;
+
+  /// Home shows the bell (-> transport notices); the other tabs do not.
+  final bool bell;
+  final String? semanticLabel;
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<CrewBloc, DataState<CrewContext>>(
-    builder: (context, state) {
-      final ctx = state.data;
-      final bus = ctx?.bus;
-      return AppTabHeader(
-        title: title ?? (ctx?.schoolName.isNotEmpty == true ? ctx!.schoolName : 'Edvio Driver'),
-        subtitle: subtitle ?? (bus == null ? ctx?.me.role.title ?? 'Transport crew' : '${bus.label} · ${bus.routeName}'),
-        icon: Icons.directions_bus_rounded,
-        userName: ctx?.me.name ?? '',
-        onBell: () => context.push(RoutePaths.notices),
-        onAvatar: () => context.go(RoutePaths.profile),
-      );
-    },
+  Widget build(BuildContext context) {
+    final defaults = _tabDefaults[title];
+    final name = context.select<CrewBloc, String>((b) => b.state.data?.me.name ?? '');
+    return AppTabHeader(
+      title: title,
+      eyebrow: eyebrow,
+      subtitle: subtitle ?? defaults?.$2,
+      icon: icon ?? defaults?.$1,
+      userName: name,
+      showBell: bell,
+      showAvatar: false,
+      semanticLabel: semanticLabel,
+      onBell: () => context.push(RoutePaths.notices),
+      onAvatar: () => context.go(RoutePaths.profile),
+    );
+  }
+}
+
+/// The tab screens' frame: grey page, [DriverTabHeader] on top and [body] below it.
+class DriverTabPage extends StatelessWidget {
+  const DriverTabPage({super.key, required this.header, required this.body});
+  final Widget header, body;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: C.surface,
+    child: Column(children: [header, Expanded(child: body)]),
   );
 }
 
@@ -68,24 +99,40 @@ Future<void> callNumber(BuildContext context, String phone, {String? name}) asyn
   }
 }
 
-/// Round phone button (Figma student rows).
+/// Phone button of the student and helper rows. At least 44 px so it is easy to hit in a moving bus; with
+/// [label] it shows the word next to the icon ("Call").
 class CallButton extends StatelessWidget {
-  const CallButton({super.key, required this.phone, this.name, this.size = 40});
+  const CallButton({super.key, required this.phone, this.name, this.size = 44, this.label});
   final String phone;
-  final String? name;
+  final String? name, label;
   final double size;
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
     button: true,
     label: 'Call ${name ?? 'parent'}',
+    onTap: () => callNumber(context, phone, name: name),
+    excludeSemantics: true,
     child: Material(
       color: C.primarySoft,
       borderRadius: BorderRadius.circular(R.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(R.md),
         onTap: () => callNumber(context, phone, name: name),
-        child: SizedBox(width: size.r, height: size.r, child: Icon(Icons.call_rounded, size: 20.r, color: C.primary)),
+        child: Container(
+          height: size.r,
+          constraints: BoxConstraints(minWidth: size.r),
+          padding: label == null ? null : EdgeInsets.symmetric(horizontal: 14.w),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.call_rounded, size: 20.r, color: C.primary),
+              if (label != null) ...[SizedBox(width: 6.w), Text(label!, style: T.bodyStrong.copyWith(color: C.primary))],
+            ],
+          ),
+        ),
       ),
     ),
   );
@@ -120,14 +167,14 @@ String clock24(String? t) {
   return '${h % 12 == 0 ? 12 : h % 12}:$m ${h < 12 ? 'AM' : 'PM'}';
 }
 
-/// Labelled value in a 2-column info grid.
+/// Labelled value box of the cards' stat rows (the parent home's boxes): caps label, value below.
 class InfoCell extends StatelessWidget {
   const InfoCell(this.label, this.value, {super.key, this.icon});
   final String label, value;
   final IconData? icon;
   @override
   Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(12.w),
+    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
     decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(R.md), border: Border.all(color: C.border)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,31 +182,10 @@ class InfoCell extends StatelessWidget {
         Row(children: [
           if (icon != null) ...[Icon(icon, size: 14.r, color: C.slate), SizedBox(width: 4.w)],
           // scale the caption down instead of clipping it at large system text sizes
-          Expanded(child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: T.capsMuted, maxLines: 1)))),
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: T.capsMuted.copyWith(fontSize: 10.sp), maxLines: 1)))),
         ]),
-        SizedBox(height: 6.h),
+        SizedBox(height: 4.h),
         Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: T.h3, maxLines: 1))),
-      ],
-    ),
-  );
-}
-
-/// Section card used on Home: title row + body.
-class HomeSection extends StatelessWidget {
-  const HomeSection({super.key, required this.title, this.action, this.onAction, required this.child});
-  final String title;
-  final String? action;
-  final VoidCallback? onAction;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: 16.h),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(title, action: action, onAction: onAction),
-        SizedBox(height: 10.h),
-        child,
       ],
     ),
   );
