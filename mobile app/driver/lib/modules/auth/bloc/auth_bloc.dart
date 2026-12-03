@@ -39,11 +39,17 @@ class AuthStarted extends AuthEvent {
   const AuthStarted();
 }
 
+/// Sign in to the school picked on the sign-in screen ([schoolId]; [schoolName] for the refusal message).
 class LoginSubmitted extends AuthEvent {
-  const LoginSubmitted(this.email, this.password);
-  final String email, password;
+  const LoginSubmitted({required this.schoolId, required this.schoolName, required this.email, required this.password});
+  final String schoolId, schoolName, email, password;
   @override
-  List<Object?> get props => [email, password];
+  List<Object?> get props => [schoolId, schoolName, email, password];
+}
+
+/// Hide the sign-in error (e.g. after changing school).
+class AuthMessageCleared extends AuthEvent {
+  const AuthMessageCleared();
 }
 
 class PasswordResetRequested extends AuthEvent {
@@ -61,8 +67,8 @@ class LogoutRequested extends AuthEvent {
   const LogoutRequested();
 }
 
-/// Session restore, email + password sign-in, password reset, sign-out. Driver logins only: a bus helper's sign-in
-/// ends signed out with [AppConstants.helperUsesStaffApp].
+/// Session restore, email + password sign-in (verified against the picked school), password reset, sign-out. Driver
+/// logins only: a bus helper's sign-in ends signed out with [AppConstants.helperUsesStaffApp].
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._repo) : super(const AuthState()) {
     on<AuthStarted>((event, emit) async {
@@ -77,7 +83,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<LoginSubmitted>((e, emit) async {
       emit(state.copyWith(status: AuthStatus.authenticating, clearError: true));
       try {
-        final u = await _repo.signIn(e.email, e.password);
+        final u = await _repo.signIn(e.email, e.password, schoolId: e.schoolId, schoolName: e.schoolName);
         // driver-only app: the repositories refuse helpers already; never let one through if a backend does not
         if (u.role != CrewRole.driver) return emit(await _refuseHelper());
         emit(AuthState(status: AuthStatus.authenticated, user: u));
@@ -85,6 +91,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(AuthState(status: AuthStatus.unauthenticated, error: errorMessage(err)));
       }
     }, transformer: droppable());
+    on<AuthMessageCleared>((e, emit) => emit(state.copyWith(clearError: true)));
     on<PasswordResetRequested>((e, emit) async {
       emit(state.copyWith(reset: ResetStatus.sending));
       try {

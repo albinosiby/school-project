@@ -41,13 +41,15 @@ class MockAuthRepository implements IAuthRepository {
   final MockSession _session;
   final LocalStorageService _storage;
 
-  CrewUser _userFor(CrewMember c) => CrewUser(uid: 'uid_${c.id}', email: c.email, name: c.name, schoolId: 'demo_school', crewId: c.id, role: c.role);
+  CrewUser _userFor(CrewMember c) => CrewUser(uid: 'uid_${c.id}', email: c.email, name: c.name, schoolId: DemoStore.schoolId, crewId: c.id, role: c.role);
 
   @override
-  Future<CrewUser> signIn(String email, String password) async {
+  Future<CrewUser> signIn(String email, String password, {required String schoolId, required String schoolName}) async {
     await MockLatency.wait();
     final c = _session.store.crew.values.where((c) => c.email.toLowerCase() == email.trim().toLowerCase()).firstOrNull;
     if (c == null || password != DemoStore.password) throw AppException(message: 'Incorrect email or password.', statusCode: 401);
+    // the demo crew belong to the demo school only
+    if (schoolId != DemoStore.schoolId) throw AppException(message: AppConstants.notAtSchool(schoolName), statusCode: 403);
     // bus helpers moved to the Edvio Staff app: no session is saved
     if (c.role != CrewRole.driver) throw AppException(message: AppConstants.helperUsesStaffApp, statusCode: 403);
     await _storage.setString(AppConstants.sessionKey, c.id);

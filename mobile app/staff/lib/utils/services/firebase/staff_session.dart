@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../modules/auth/models/auth_models.dart';
 import '../../../modules/crew/models/crew_models.dart';
+import '../../../modules/institutions/models/institution.dart';
 import '../../../modules/profile/models/profile_models.dart' show RoleSettings;
 import '../../exceptions/app_exception.dart';
 import '../../helpers/clock.dart';
@@ -54,10 +55,15 @@ class StaffSession {
   DocumentReference<Json> get crewDoc => col('tr_crew').doc(crewId);
 
   /// Loads `users/{uid}` (and `tr_crew/{crewId}` for a helper); throws the refusal for any other kind of login.
-  Future<StaffUser> load() async {
+  /// With [school] (the one picked on sign-in), the login must belong to it (`users/{uid}.schoolId`), otherwise the
+  /// [otherSchoolRefusal] is thrown; a restored session passes none.
+  Future<StaffUser> load({Institution? school}) async {
     if (uid.isEmpty) throw AppException(message: 'Not signed in.', statusCode: 401);
     final snap = await userDoc.get();
     final user = StaffUser.fromUserDoc(uid, snap.data(), email: auth.currentUser?.email ?? '');
+    if (school != null && user.schoolId != school.id) {
+      throw AppException(message: otherSchoolRefusal(school.name), statusCode: 403);
+    }
     _user = user;
     if (user.isHelper) {
       final crew = await crewDoc.get();

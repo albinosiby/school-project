@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:driver_app/config/routes/routes.dart';
+import 'package:driver_app/constants/app_constants.dart';
 import 'package:driver_app/di/injection.dart';
 import 'package:driver_app/modules/auth/repositories/firebase_auth_repository.dart';
+import 'package:driver_app/utils/exceptions/app_exception.dart';
 import 'package:driver_app/utils/services/firebase/crew_session.dart';
 import 'package:driver_app/utils/services/firebase/push_notification_service.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -157,7 +159,7 @@ void main() {
       final push = PushNotificationService(messaging: messaging, firestore: db, notifier: FakeNotifier());
       final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth), push);
 
-      await repo.signIn('rajesh@school.edu', 'secret123');
+      await repo.signIn('rajesh@school.edu', 'secret123', schoolId: sid, schoolName: 'Greenfield (test)');
       await pumpEventQueue();
       expect((await db.doc('users/$uid/fcm_tokens/tok_1').get()).data()!['app'], 'driver');
 
@@ -173,10 +175,26 @@ void main() {
       final auth = MockFirebaseAuth(mockUser: MockUser(uid: 'uid_h1', email: 'sunita@school.edu'));
       final messaging = FakeMessaging();
       final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth), PushNotificationService(messaging: messaging, firestore: db, notifier: FakeNotifier()));
-      await expectLater(repo.signIn('sunita@school.edu', 'secret123'), throwsA(anything));
+      await expectLater(repo.signIn('sunita@school.edu', 'secret123', schoolId: sid, schoolName: 'Greenfield (test)'), throwsA(anything));
       await pumpEventQueue();
       expect(messaging.permissionRequests, 0);
       expect((await db.collection('users/uid_h1/fcm_tokens').get()).docs, isEmpty);
+    });
+
+    test('a driver who picked the wrong school is signed out again and never registers a token', () async {
+      final db = FakeFirebaseFirestore();
+      await db.doc('users/$uid').set({'schoolId': sid, 'role': 'driver', 'crewId': 'crw_001', 'email': 'rajesh@school.edu', 'name': 'Rajesh Kumar'});
+      final auth = MockFirebaseAuth(mockUser: MockUser(uid: uid, email: 'rajesh@school.edu'));
+      final messaging = FakeMessaging();
+      final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth), PushNotificationService(messaging: messaging, firestore: db, notifier: FakeNotifier()));
+      await expectLater(
+        repo.signIn('rajesh@school.edu', 'secret123', schoolId: 'sch_other', schoolName: 'Other School'),
+        throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.notAtSchool('Other School'))),
+      );
+      await pumpEventQueue();
+      expect(auth.currentUser, isNull);
+      expect(messaging.permissionRequests, 0);
+      expect((await db.collection('users/$uid/fcm_tokens').get()).docs, isEmpty);
     });
   });
 

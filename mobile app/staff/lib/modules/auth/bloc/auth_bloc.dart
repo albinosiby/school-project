@@ -2,9 +2,11 @@ import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/bloc/data_bloc.dart' show errorMessage;
+import '../../institutions/models/institution.dart';
 import '../models/auth_models.dart';
 import '../repositories/auth_repository_interface.dart';
 
+export '../../institutions/models/institution.dart';
 export '../models/auth_models.dart';
 
 enum AuthStatus { unknown, unauthenticated, authenticating, authenticated }
@@ -43,11 +45,21 @@ class AuthStarted extends AuthEvent {
   const AuthStarted();
 }
 
+/// Email + password sign-in to [school] (picked on the sign-in screen; [schoolId] is checked against `users/{uid}`).
 class LoginSubmitted extends AuthEvent {
-  const LoginSubmitted(this.email, this.password);
+  const LoginSubmitted({required this.school, required this.email, required this.password});
+  final Institution school;
   final String email, password;
+  String get schoolId => school.id;
   @override
-  List<Object?> get props => [email, password];
+  bool get stringify => false;
+  @override
+  List<Object?> get props => [school, email, password];
+}
+
+/// Hide the sign-in error (e.g. after changing school).
+class AuthMessageCleared extends AuthEvent {
+  const AuthMessageCleared();
 }
 
 class PasswordResetRequested extends AuthEvent {
@@ -65,7 +77,8 @@ class LogoutRequested extends AuthEvent {
   const LogoutRequested();
 }
 
-/// Session restore, email + password sign-in (with the role check), password reset, sign-out.
+/// Session restore, email + password sign-in to the picked school (with the role and school checks), password reset,
+/// sign-out.
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._repo) : super(const AuthState()) {
     on<AuthStarted>((event, emit) async {
@@ -75,7 +88,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<LoginSubmitted>((e, emit) async {
       emit(state.copyWith(status: AuthStatus.authenticating, clearError: true));
       try {
-        final u = await _repo.signIn(e.email, e.password);
+        final u = await _repo.signIn(school: e.school, email: e.email, password: e.password);
         emit(AuthState(status: AuthStatus.authenticated, user: u));
       } catch (err) {
         emit(AuthState(status: AuthStatus.unauthenticated, error: errorMessage(err)));
@@ -91,6 +104,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       }
     });
     on<PasswordResetCleared>((e, emit) => emit(state.copyWith(reset: ResetStatus.idle, clearError: true)));
+    on<AuthMessageCleared>((e, emit) => emit(state.copyWith(clearError: true)));
     on<LogoutRequested>((e, emit) async {
       await _repo.signOut();
       emit(const AuthState(status: AuthStatus.unauthenticated));

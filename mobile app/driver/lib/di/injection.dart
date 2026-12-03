@@ -10,6 +10,9 @@ import '../modules/crew/bloc/profile_bloc.dart';
 import '../modules/crew/repositories/crew_repository_interface.dart';
 import '../modules/crew_attendance/bloc/crew_attendance_bloc.dart';
 import '../modules/crew_attendance/repositories/crew_attendance_repository_interface.dart';
+import '../modules/institutions/bloc/institution_bloc.dart';
+import '../modules/institutions/repositories/institution_repository_interface.dart';
+import '../modules/institutions/repositories/local_institution_repository.dart';
 import '../modules/leave/bloc/leave_bloc.dart';
 import '../modules/leave/repositories/leave_repository_interface.dart';
 import '../modules/live_location/bloc/live_share_bloc.dart';
@@ -57,6 +60,8 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
     getIt.registerSingleton<MockSession>(session);
     // push notifications are a Firebase-build feature: the demo has none
     getIt.registerSingleton<IPushNotificationService>(NoopPushNotificationService());
+    // the school directory of sign-in: the demo school (with the demo crew) and a few others
+    getIt.registerLazySingleton<IInstitutionRepository>(() => LocalInstitutionRepository(getIt()));
     getIt.registerLazySingleton<IAuthRepository>(() => MockAuthRepository(session, getIt()));
     getIt.registerLazySingleton<ICrewRepository>(() => MockCrewRepository(session, getIt()));
     getIt.registerLazySingleton<IStudentRepository>(() => MockStudentRepository(session, getIt()));
@@ -70,6 +75,8 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
 
   // BLoCs: global singletons (auth, crew context) and factories for screen-scoped ones
   getIt.registerLazySingleton<AuthBloc>(() => AuthBloc(getIt()));
+  // sign-in's school field (one per sign-in screen; the chosen school itself is remembered on the device)
+  getIt.registerFactory<InstitutionBloc>(() => InstitutionBloc(getIt()));
   getIt.registerLazySingleton<CrewBloc>(() => CrewBloc(getIt()));
   // app-wide: sharing goes on when the crew leave the trip screen
   getIt.registerLazySingleton<LiveShareBloc>(() => LiveShareBloc(getIt(), getIt(), getIt()));

@@ -3,28 +3,33 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/services/firebase/push_notification_service.dart';
 import '../../../utils/services/firebase/staff_session.dart';
+import '../../institutions/models/institution.dart';
 import '../models/auth_models.dart';
 import 'auth_repository_interface.dart';
 
 /// Email login the school office created (data contract section 1): the member sets the password from the invite email.
+/// Sign-in is to the school picked on the sign-in screen: `users/{uid}.schoolId` must be that school, otherwise the
+/// login is signed out again with the reason.
 class FirebaseAuthRepository implements IAuthRepository {
   FirebaseAuthRepository(this._session, [this._push]);
   final StaffSession _session;
   final PushNotificationService? _push;
 
   @override
-  Future<StaffUser> signIn(String email, String password) async {
+  Future<StaffUser> signIn({required Institution school, required String email, required String password}) async {
     try {
       await _session.auth.signInWithEmailAndPassword(email: email.trim(), password: password);
     } on FirebaseAuthException catch (e) {
       throw AppException(message: authMessage(e), statusCode: 401);
     }
-    return _loadOrSignOut();
+    return _loadOrSignOut(school: school);
   }
 
-  Future<StaffUser> _loadOrSignOut() async {
+  /// Loads the session ([StaffSession.load]); signs out again when the login is refused (other app, other school,
+  /// incomplete profile) or cannot be read. A restored session ([school] null) skips the school check.
+  Future<StaffUser> _loadOrSignOut({Institution? school}) async {
     try {
-      final u = await _session.load();
+      final u = await _session.load(school: school);
       // notifications are optional: register this device's token in the background
       if (_push != null) unawaited(_push.start(u.uid));
       return u;

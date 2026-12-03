@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -11,6 +12,7 @@ import 'package:staff_app/di/demo_data.dart';
 import 'package:staff_app/di/injection.dart';
 import 'package:staff_app/main.dart';
 import 'package:staff_app/modules/auth/bloc/auth_bloc.dart';
+import 'package:staff_app/modules/institutions/repositories/local_institution_repository.dart';
 import 'package:staff_app/utils/services/firebase/staff_session.dart';
 import 'package:staff_app/utils/services/link_launcher.dart';
 import 'package:staff_app/utils/services/mock_latency.dart';
@@ -32,13 +34,19 @@ class FakeLauncher implements LinkLauncher {
   }
 }
 
+/// The demo school of the local backend, as the sign-in screen lists it.
+const demoSchool = LocalInstitutionRepository.demoSchool;
+
 /// Fresh DI container on the demo backend with no simulated latency and the clock pinned to [kNow].
-/// [signedInUid] restores a saved session (as after a restart).
-Future<({DemoStore store, FakeLauncher launcher})> setUpDemoApp({String? signedInUid, DateTime? now}) async {
+/// [signedInUid] restores a saved session (as after a restart); [school] was picked on a previous sign-in.
+Future<({DemoStore store, FakeLauncher launcher})> setUpDemoApp({String? signedInUid, DateTime? now, Institution? school}) async {
   GoogleFonts.config.allowRuntimeFetching = false;
   MockLatency.delay = Duration.zero;
   pinClock(now);
-  SharedPreferences.setMockInitialValues({AppConstants.sessionKey: ?signedInUid});
+  SharedPreferences.setMockInitialValues({
+    AppConstants.sessionKey: ?signedInUid,
+    if (school != null) AppConstants.chosenInstitutionKey: jsonEncode(school.toJson()),
+  });
   final launcher = FakeLauncher();
   final store = DemoStore();
   await configureDependencies(linkLauncher: launcher, store: store);
@@ -64,6 +72,23 @@ Future<void> pumpApp(WidgetTester tester, {String location = '/home'}) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(StaffApp(router: createRouter(getIt<AuthBloc>(), initialLocation: location)));
+  await tester.pumpAndSettle();
+}
+
+/// Types [query] into the school search box of sign-in and picks the suggestion with [schoolId].
+Future<void> pickSchool(WidgetTester tester, {String query = 'greenfield', String schoolId = DemoStore.schoolId}) async {
+  await tester.enterText(find.byKey(const Key('school-search')), query);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('school-$schoolId')));
+  await tester.pumpAndSettle();
+}
+
+/// Fills the sign-in form (the demo school first, unless one is already picked) and taps Sign in.
+Future<void> signInDemo(WidgetTester tester, String email, {String password = DemoStore.password}) async {
+  if (find.byKey(const Key('login-school')).evaluate().isEmpty) await pickSchool(tester);
+  await tester.enterText(find.descendant(of: find.byKey(const Key('login-email')), matching: find.byType(TextFormField)), email);
+  await tester.enterText(find.descendant(of: find.byKey(const Key('login-password')), matching: find.byType(TextFormField)), password);
+  await tester.tap(find.byKey(const Key('sign_in')));
   await tester.pumpAndSettle();
 }
 

@@ -3,6 +3,7 @@ import 'package:driver_app/di/demo_data.dart';
 import 'package:driver_app/di/injection.dart';
 import 'package:driver_app/modules/attendance/models/attendance_models.dart';
 import 'package:driver_app/modules/auth/bloc/auth_bloc.dart';
+import 'package:driver_app/modules/institutions/repositories/institution_repository_interface.dart';
 import 'package:driver_app/modules/trips/models/trip_models.dart';
 import 'package:driver_app/utils/services/local_storage_service.dart';
 import 'package:flutter/material.dart';
@@ -11,33 +12,95 @@ import 'helpers/pump_app.dart';
 
 void main() {
   group('auth', () {
-    testWidgets('signed-out user lands on sign-in, wrong password is refused, demo driver signs in', (tester) async {
+    testWidgets('signed-out user lands on sign-in: school search with suggestions, pick, then wrong password is refused and the demo driver signs in', (tester) async {
       await setUpTestApp();
       await pumpApp(tester);
       expect(find.text('Welcome back'), findsOneWidget);
       expect(find.text('EDVIO DRIVER'), findsOneWidget);
       expect(find.text('Driver Terminal Access'), findsNothing);
       expect(find.text('Sunita Devi'), findsNothing); // no helper demo login
-      await tester.enterText(find.byType(TextFormField).at(0), DemoStore.driverEmail);
-      await tester.enterText(find.byType(TextFormField).at(1), 'wrongpass');
-      await tester.tap(find.text('Sign in'));
-      await settle(tester);
+      expect(find.byKey(const Key('school-search')), findsOneWidget);
+      expect(find.byKey(const Key('school-suggestions')), findsNothing); // nothing until something is typed
+
+      // search by city, then a miss, then by board
+      await typeSchool(tester, 'pune');
+      expect(find.byKey(const ValueKey('school-sch_vidya_niketan')), findsOneWidget);
+      expect(find.byKey(const ValueKey('school-${DemoStore.schoolId}')), findsNothing);
+      await typeSchool(tester, 'zzz');
+      expect(find.byKey(const Key('school-no-match')), findsOneWidget);
+      await typeSchool(tester, 'cbse');
+      expect(find.byKey(const ValueKey('school-sch_st_marys')), findsNothing);
+      expect(find.text('Gurugram • CBSE'), findsOneWidget);
+
+      // pick the demo school: the chosen card replaces the search box and the choice is remembered
+      await tester.tap(find.byKey(const ValueKey('school-${DemoStore.schoolId}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('school-search')), findsNothing);
+      expect(find.descendant(of: find.byKey(const Key('login-school')), matching: find.text(DemoStore.schoolName)), findsOneWidget);
+      expect(find.byKey(const Key('login-change-school')), findsOneWidget);
+      expect(getIt<IInstitutionRepository>().chosen, demoSchool);
+
+      await submitLogin(tester, DemoStore.driverEmail, 'wrongpass');
       expect(find.text('Incorrect email or password.'), findsOneWidget);
       expect(find.text('DEMO LOGIN'), findsNothing); // no demo sign-in shortcut on the sign-in page
-      await tester.enterText(find.byType(TextFormField).at(1), DemoStore.password);
-      await tester.tap(find.text('Sign in'));
-      await settle(tester);
+      await submitLogin(tester, DemoStore.driverEmail, DemoStore.password);
       expect(find.textContaining(RegExp(r'^Good (morning|afternoon|evening), Rajesh$')), findsOneWidget);
       expect(find.text('Bus 14'), findsWidgets);
     });
 
-    testWidgets('a bus helper (attendant) login is refused with the Edvio Staff message and stays signed out', (tester) async {
+    testWidgets('Sign in without a picked school flags the school field and stays signed out', (tester) async {
       await setUpTestApp();
       await pumpApp(tester);
-      await tester.enterText(find.byType(TextFormField).at(0), DemoStore.helperEmail);
-      await tester.enterText(find.byType(TextFormField).at(1), DemoStore.password);
-      await tester.tap(find.text('Sign in'));
-      await settle(tester);
+      await submitLogin(tester, DemoStore.driverEmail, DemoStore.password);
+      expect(find.text('Search and pick your school first'), findsOneWidget);
+      expect(find.byKey(const Key('login-error')), findsNothing);
+      expect(getIt<AuthBloc>().state.isAuthenticated, isFalse);
+      expect(find.text('Welcome back'), findsOneWidget);
+      // typing clears the flag
+      await typeSchool(tester, 'green');
+      expect(find.text('Search and pick your school first'), findsNothing);
+    });
+
+    testWidgets('a login of another school is refused with the school name and stays signed out; changing school clears it', (tester) async {
+      await setUpTestApp(school: otherSchool);
+      await pumpApp(tester);
+      expect(find.text(otherSchool.name), findsOneWidget);
+      await submitLogin(tester, DemoStore.driverEmail, DemoStore.password);
+      expect(find.byKey(const Key('login-error')), findsOneWidget);
+      expect(find.text(AppConstants.notAtSchool(otherSchool.name)), findsOneWidget);
+      expect(AppConstants.notAtSchool('Delhi Public School'), 'This account is not registered at Delhi Public School. Pick the right school and try again.');
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(getIt<AuthBloc>().state.isAuthenticated, isFalse);
+      expect(getIt<LocalStorageService>().getString(AppConstants.sessionKey), isNull);
+
+      await tester.tap(find.byKey(const Key('login-change-school')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login-error')), findsNothing);
+      expect(find.byKey(const Key('login-school')), findsNothing);
+      await pickSchool(tester, demoSchool);
+      await submitLogin(tester, DemoStore.driverEmail, DemoStore.password);
+      expect(find.textContaining(', Rajesh'), findsOneWidget);
+    });
+
+    testWidgets('a remembered school is filled in next time; Change opens the search to pick another', (tester) async {
+      await setUpTestApp(school: demoSchool);
+      await pumpApp(tester);
+      expect(find.byKey(const Key('school-search')), findsNothing);
+      expect(find.descendant(of: find.byKey(const Key('login-school')), matching: find.text(DemoStore.schoolName)), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('login-change-school')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login-school')), findsNothing);
+      expect(find.byKey(const Key('school-search')), findsOneWidget);
+      await pickSchool(tester, otherSchool);
+      expect(find.text(otherSchool.name), findsOneWidget);
+      expect(getIt<IInstitutionRepository>().chosen, otherSchool);
+    });
+
+    testWidgets('a bus helper (attendant) login is refused with the Edvio Staff message and stays signed out', (tester) async {
+      await setUpTestApp(school: demoSchool);
+      await pumpApp(tester);
+      await submitLogin(tester, DemoStore.helperEmail, DemoStore.password);
       expect(find.text(AppConstants.helperUsesStaffApp), findsOneWidget);
       expect(AppConstants.helperUsesStaffApp, 'Bus helpers now use the Edvio Staff app. Install it and sign in with the same email.');
       expect(find.text('Welcome back'), findsOneWidget); // still on sign-in

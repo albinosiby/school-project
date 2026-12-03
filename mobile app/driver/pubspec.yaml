@@ -26,6 +26,8 @@ dependencies:
   firebase_core: ^3.8.0
   firebase_auth: ^5.3.4
   cloud_firestore: ^5.6.0
+  # the public school directory of sign-in (`listInstitutions` callable, no sign-in needed)
+  cloud_functions: ^5.6.2
   geolocator: ^14.0.2
   # push notifications (BACKEND=firebase only): FCM + a local notification for pushes that arrive while the app is open
   firebase_messaging: ^15.2.10

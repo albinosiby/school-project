@@ -10,6 +10,7 @@ import '../modules/crew_attendance/models/crew_attendance_models.dart';
 import '../modules/crew_attendance/repositories/crew_attendance_repository_interface.dart';
 import '../modules/crew_leave/models/leave_models.dart';
 import '../modules/crew_leave/repositories/leave_repository_interface.dart';
+import '../modules/institutions/models/institution.dart';
 import '../modules/notices/models/notice_models.dart';
 import '../modules/notices/repositories/notice_repository_interface.dart';
 import '../modules/notifications/models/notification_models.dart';
@@ -56,12 +57,13 @@ class MockAuthRepository implements IAuthRepository {
   DemoStore get _store => _session.store;
 
   @override
-  Future<StaffUser> signIn(String email, String password) async {
+  Future<StaffUser> signIn({required Institution school, required String email, required String password}) async {
     await MockLatency.wait();
     final entry = _store.users.entries.where((e) => '${e.value['email']}'.toLowerCase() == email.trim().toLowerCase()).firstOrNull;
     if (entry == null || password != DemoStore.password) throw AppException(message: 'Incorrect email or password.', statusCode: 401);
-    // same role check as the Firebase backend: other apps' logins are refused
+    // same role and school checks as the Firebase backend: other apps' logins and other schools' logins are refused
     final user = StaffUser.fromUserDoc(entry.key, entry.value);
+    if (user.schoolId != school.id) throw AppException(message: otherSchoolRefusal(school.name), statusCode: 403);
     await _storage.setString(AppConstants.sessionKey, entry.key);
     return _session.user = user;
   }

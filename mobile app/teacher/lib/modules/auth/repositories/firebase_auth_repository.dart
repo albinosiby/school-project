@@ -12,15 +12,29 @@ import '../../../utils/services/firebase/store_adapters.dart';
 import '../models/auth_models.dart';
 import 'auth_repository_interface.dart';
 
-/// Firebase Auth (email + password, or Google). After sign-in `users/{uid}` gives `schoolId`, `staffId` and `role`
-/// (DATA_CONTRACT §1); only teachers may use this app. Then the [FirestoreDataStore] is started for that school.
+/// The sign-in refusal for an account of another school than the one picked on the login page.
+String otherSchoolMessage(String? schoolName) =>
+    'This account is not registered at ${schoolName ?? 'the school you picked'}. Pick the right school and try again.';
+
+/// Firebase Auth (email + password, or Google) to the school picked on the login page. After sign-in `users/{uid}`
+/// gives `schoolId`, `staffId` and `role` (DATA_CONTRACT §1): only teachers of the picked school may use this app,
+/// anything else is signed out again with the reason. Then the [FirestoreDataStore] is started for that school.
 class FirebaseAuthRepository implements IAuthRepository {
-  FirebaseAuthRepository(this._auth, this._store, {FirebaseFirestore? firestore, PushNotificationService? push})
-    : _fs = firestore,
-      _push = push; // ignore: prefer_initializing_formals (named private parameters are not allowed)
+  FirebaseAuthRepository(
+    this._auth,
+    this._store, {
+    FirebaseFirestore? firestore,
+    PushNotificationService? push,
+    String? Function(String schoolId)? schoolName,
+  })  : _fs = firestore,
+        _push = push, // ignore: prefer_initializing_formals (named private parameters are not allowed)
+        _schoolName = schoolName; // ignore: prefer_initializing_formals
   final FirebaseAuthService _auth;
   final FirestoreDataStore _store;
   final PushNotificationService? _push;
+
+  /// The picked school's name for the "not registered at" message (the school directory remembers it).
+  final String? Function(String schoolId)? _schoolName;
   FirebaseFirestore? _fs;
   AuthUser? _user;
 
@@ -43,10 +57,10 @@ class FirebaseAuthRepository implements IAuthRepository {
   }
 
   @override
-  Future<AuthUser> signIn(String email, String password) async {
+  Future<AuthUser> signIn({required String schoolId, required String email, required String password}) async {
     try {
       final cred = await _auth.signInWithEmailAndPassword(email.trim(), password);
-      return await _resolve(cred.user!);
+      return await _resolve(cred.user!, schoolId: schoolId);
     } on fb.FirebaseAuthException catch (e) {
       throw AuthFailure(authMessage(e.code));
     } on FirebaseException catch (e) {
@@ -59,7 +73,7 @@ class FirebaseAuthRepository implements IAuthRepository {
   }
 
   @override
-  Future<AuthUser> signInWithGoogle() async {
+  Future<AuthUser> signInWithGoogle({required String schoolId}) async {
     final fb.UserCredential cred;
     try {
       cred = await _auth.signInWithGoogle();
@@ -82,7 +96,7 @@ class FirebaseAuthRepository implements IAuthRepository {
       );
     }
     try {
-      return await _resolve(u);
+      return await _resolve(u, schoolId: schoolId);
     } on FirebaseException catch (e) {
       throw AuthFailure(
         e.code == 'permission-denied'
@@ -92,24 +106,34 @@ class FirebaseAuthRepository implements IAuthRepository {
     }
   }
 
-  Future<AuthUser> _resolve(fb.User u) async {
-    final snap = await _db.doc('users/${u.uid}').get();
-    final d = snap.data();
-    if (!snap.exists || d == null || d['schoolId'] == null) {
-      await _auth.signOut();
-      throw const AuthFailure('This account is not linked to a school. Ask the school admin to add you as a teacher.');
+  /// Why `users/{uid}` ([data], null when the document is missing) may not use this app, or null when it may:
+  /// it must be a teacher with a staff profile and, when signing in ([schoolId] given), of that school.
+  static AuthFailure? refusal(Map<String, dynamic>? data, {String? schoolId, String? schoolName}) {
+    if (data == null || data['schoolId'] == null) {
+      return const AuthFailure('This account is not linked to a school. Ask the school admin to add you as a teacher.');
     }
-    if (d['role'] != 'teacher') {
-      await _auth.signOut();
-      throw AuthFailure(
-        'This app is for teachers. This account is registered as ${d['role'] == 'admin' ? 'an administrator' : 'a ${d['role']}'}.',
+    if (data['role'] != 'teacher') {
+      return AuthFailure(
+        'This app is for teachers. This account is registered as ${data['role'] == 'admin' ? 'an administrator' : 'a ${data['role']}'}.',
       );
     }
-    final staffId = '${d['staffId'] ?? ''}';
-    if (staffId.isEmpty) {
-      await _auth.signOut();
-      throw const AuthFailure('Your account has no staff profile yet. Ask the school admin to finish setting it up.');
+    if (schoolId != null && '${data['schoolId']}' != schoolId) return AuthFailure(otherSchoolMessage(schoolName));
+    if ('${data['staffId'] ?? ''}'.isEmpty) {
+      return const AuthFailure('Your account has no staff profile yet. Ask the school admin to finish setting it up.');
     }
+    return null;
+  }
+
+  /// Loads `users/{uid}` and starts the session; [schoolId] (sign-in) must match the account's school.
+  Future<AuthUser> _resolve(fb.User u, {String? schoolId}) async {
+    final snap = await _db.doc('users/${u.uid}').get();
+    final d = snap.exists ? snap.data() : null;
+    final refused = refusal(d, schoolId: schoolId, schoolName: schoolId == null ? null : _schoolName?.call(schoolId));
+    if (refused != null) {
+      await _auth.signOut();
+      throw refused;
+    }
+    final staffId = '${d!['staffId']}';
     final user = AuthUser(
       uid: u.uid,
       email: u.email ?? '${d['email'] ?? ''}',

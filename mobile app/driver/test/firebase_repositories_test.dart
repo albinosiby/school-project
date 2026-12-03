@@ -74,8 +74,43 @@ void main() {
     final auth = MockFirebaseAuth(mockUser: MockUser(uid: 'uid_h1', email: 'sunita@school.edu'));
     await db.doc('users/uid_h1').set({'schoolId': sid, 'role': 'attendant', 'crewId': 'crw_002', 'email': 'sunita@school.edu', 'name': 'Sunita Devi'});
     final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth));
-    await expectLater(repo.signIn('sunita@school.edu', 'secret123'), throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.helperUsesStaffApp)));
+    await expectLater(
+      repo.signIn('sunita@school.edu', 'secret123', schoolId: sid, schoolName: 'Greenfield (test)'),
+      throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.helperUsesStaffApp)),
+    );
     expect(auth.currentUser, isNull);
+  });
+
+  test('session: the login must belong to the school picked on sign-in; a restored session is not checked', () async {
+    session.clear();
+    await expectLater(
+      session.load(schoolId: 'sch_other', schoolName: 'Other School'),
+      throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.notAtSchool('Other School')).having((e) => e.statusCode, 'statusCode', 403)),
+    );
+    expect(session.user, isNull);
+    expect((await session.load(schoolId: sid, schoolName: 'Greenfield (test)')).schoolId, sid);
+    session.clear();
+    expect((await session.load()).schoolId, sid, reason: 'restore passes no school');
+  });
+
+  test('sign-in: a driver of another school is signed out again and told to pick the right school', () async {
+    final auth = MockFirebaseAuth(mockUser: MockUser(uid: 'uid_d9', email: 'other@school.edu'));
+    await db.doc('users/uid_d9').set({'schoolId': 'sch_other', 'role': 'driver', 'crewId': 'crw_009', 'email': 'other@school.edu', 'name': 'Other Driver'});
+    final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth));
+    await expectLater(
+      repo.signIn('other@school.edu', 'secret123', schoolId: sid, schoolName: 'Greenfield (test)'),
+      throwsA(isA<AppException>().having((e) => e.message, 'message', AppConstants.notAtSchool('Greenfield (test)'))),
+    );
+    expect(auth.currentUser, isNull);
+  });
+
+  test('sign-in: the right school signs the driver in', () async {
+    final auth = MockFirebaseAuth(mockUser: MockUser(uid: uid, email: 'rajesh@school.edu'));
+    final repo = FirebaseAuthRepository(CrewSession(db: db, auth: auth));
+    final u = await repo.signIn('rajesh@school.edu', 'secret123', schoolId: sid, schoolName: 'Greenfield (test)');
+    expect(u.schoolId, sid);
+    expect(u.role, CrewRole.driver);
+    expect(auth.currentUser, isNotNull);
   });
 
   test('session: loads crew id, role and bus', () {

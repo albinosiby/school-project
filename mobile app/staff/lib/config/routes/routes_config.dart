@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../design_system/design_system.dart';
+import '../../di/injection.dart';
 import '../../modules/auth/bloc/auth_bloc.dart';
 import '../../modules/auth/screens/forgot_password_screen.dart';
 import '../../modules/auth/screens/login_screen.dart';
@@ -11,6 +12,7 @@ import '../../modules/crew_attendance/screens/crew_attendance_screen.dart';
 import '../../modules/crew_leave/screens/apply_leave_screen.dart';
 import '../../modules/crew_leave/screens/leave_screen.dart';
 import '../../modules/home/screens/home_screen.dart';
+import '../../modules/institutions/bloc/institution_bloc.dart';
 import '../../modules/notices/screens/notice_detail_screen.dart';
 import '../../modules/notices/screens/notices_screen.dart';
 import '../../modules/notifications/screens/notifications_screen.dart';
@@ -77,7 +79,11 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
   routes: [
     GoRoute(
       path: RoutePaths.login,
-      builder: (_, _) => const LoginScreen(),
+      // the school directory (cache-first) behind the sign-in screen's School field
+      builder: (_, _) => BlocProvider(
+        create: (_) => getIt<InstitutionBloc>()..add(const InstitutionsRequested()),
+        child: const LoginScreen(),
+      ),
       routes: [GoRoute(path: 'forgot', builder: (_, _) => const ForgotPasswordScreen())],
     ),
     StatefulShellRoute.indexedStack(

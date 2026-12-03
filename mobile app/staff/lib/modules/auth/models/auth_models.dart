@@ -28,6 +28,11 @@ String designationLabel(String? code, StaffRole role) {
   return kStaffRoleLabels[c] ?? c;
 }
 
+/// The message shown when the login belongs to a school other than the one picked on sign-in (the login is signed out
+/// again).
+String otherSchoolRefusal(String schoolName) =>
+    'This account is not registered at $schoolName. Pick the right school and try again.';
+
 /// The message shown when a login of another app signs in here (the login is signed out again).
 String? roleRefusal(String role) => switch (role) {
   'staff' || 'attendant' => null,

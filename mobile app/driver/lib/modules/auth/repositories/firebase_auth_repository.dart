@@ -7,8 +7,10 @@ import '../models/auth_models.dart';
 import 'auth_repository_interface.dart';
 
 /// Email login the transport office created (data contract 14.1): the driver sets the password from the invite email.
-/// Bus helpers (`role: attendant`) are refused and signed out: they use the Edvio Staff app.
-/// After a driver signs in (or the session is restored) the device registers for push; it unregisters before sign-out.
+/// After Firebase accepts the password, `users/{uid}` must belong to the school picked on sign-in and be a driver
+/// login: bus helpers (`role: attendant`) are refused and signed out (they use the Edvio Staff app), and so is a login
+/// of another school. After a driver signs in (or the session is restored) the device registers for push; it
+/// unregisters before sign-out.
 class FirebaseAuthRepository implements IAuthRepository {
   FirebaseAuthRepository(this._session, [this._push]);
   final CrewSession _session;
@@ -21,16 +23,16 @@ class FirebaseAuthRepository implements IAuthRepository {
   }
 
   @override
-  Future<CrewUser> signIn(String email, String password) async {
+  Future<CrewUser> signIn(String email, String password, {required String schoolId, required String schoolName}) async {
     try {
       await _session.auth.signInWithEmailAndPassword(email: email.trim(), password: password);
     } on FirebaseAuthException catch (e) {
       throw AppException(message: authMessage(e), statusCode: 401);
     }
     try {
-      return _withPush(await _session.load());
+      return _withPush(await _session.load(schoolId: schoolId, schoolName: schoolName));
     } catch (_) {
-      // e.g. a bus helper's login: never keep a session the app refuses
+      // e.g. a bus helper's login or another school's: never keep a session the app refuses
       await signOut();
       rethrow;
     }

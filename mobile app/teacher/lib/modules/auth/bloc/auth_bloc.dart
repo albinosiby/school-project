@@ -24,7 +24,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _onSignIn(AuthSignInRequested e, Emitter<AuthState> emit) async {
     emit(state.copyWith(status: AuthStatus.authenticating));
     try {
-      final u = await _repo.signIn(e.email, e.password);
+      final u = await _repo.signIn(schoolId: e.schoolId, email: e.email, password: e.password);
       emit(AuthState(status: AuthStatus.authenticated, user: u));
     } on AuthFailure catch (f) {
       emit(AuthState(status: AuthStatus.unauthenticated, error: f.message));
@@ -36,7 +36,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _onGoogle(AuthGoogleSignInRequested e, Emitter<AuthState> emit) async {
     emit(state.copyWith(status: AuthStatus.authenticating));
     try {
-      final u = await _repo.signInWithGoogle();
+      final u = await _repo.signInWithGoogle(schoolId: e.schoolId);
       emit(AuthState(status: AuthStatus.authenticated, user: u));
     } on AuthCancelled {
       emit(const AuthState(status: AuthStatus.unauthenticated));

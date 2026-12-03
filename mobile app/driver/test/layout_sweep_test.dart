@@ -27,7 +27,8 @@ const _portrait = Size(432, 984), _landscape = Size(984, 432);
 /// landscape with the soft keyboard up (moto g60: about 250 dp), the case that overflowed the navigation rail on the phone
 const _keyboard = Size(984, 182);
 
-Future<List<String>> _pump(WidgetTester tester, String location, Size size) async {
+/// [before] runs once the screen is up (e.g. typing in a field) and before the scroll.
+Future<List<String>> _pump(WidgetTester tester, String location, Size size, {Future<void> Function(WidgetTester)? before}) async {
   final errors = <String>[];
   final old = FlutterError.onError;
   FlutterError.onError = (d) => errors.add(d.exceptionAsString().split('\n').first);
@@ -40,6 +41,7 @@ Future<List<String>> _pump(WidgetTester tester, String location, Size size) asyn
   final router = createRouter(getIt<AuthBloc>(), initialLocation: location);
   await tester.pumpWidget(DriverApp(router: router));
   await tester.pumpAndSettle();
+  if (before != null) await before(tester);
   // scroll the main list to the end so lower sections lay out too
   final lists = find.byType(Scrollable);
   if (lists.evaluate().isNotEmpty) {
@@ -76,5 +78,15 @@ void main() {
         expect(errors, isEmpty, reason: errors.join('\n'));
       });
     }
+    testWidgets('$label signed out /login with a remembered school lays out without overflow', (tester) async {
+      await setUpTestApp(school: demoSchool);
+      final errors = await _pump(tester, '/login', size);
+      expect(errors, isEmpty, reason: errors.join('\n'));
+    });
+    testWidgets('$label signed out /login with school suggestions lays out without overflow', (tester) async {
+      await setUpTestApp();
+      final errors = await _pump(tester, '/login', size, before: (t) => typeSchool(t, 'school'));
+      expect(errors, isEmpty, reason: errors.join('\n'));
+    });
   }
 }

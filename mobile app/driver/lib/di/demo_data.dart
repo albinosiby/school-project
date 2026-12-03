@@ -19,6 +19,7 @@ class DemoStore {
   Stream<void> get changes => _changes.stream;
   void notify() => _changes.add(null);
 
+  static const schoolId = 'demo_school';
   static const schoolName = 'Greenfield International School';
   static const password = 'shift123';
   static const driverEmail = 'rajesh.kumar@greenfield.edu';

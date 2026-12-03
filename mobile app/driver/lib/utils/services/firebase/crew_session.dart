@@ -57,14 +57,18 @@ class CrewSession {
   DocumentReference<Json>? get staffPhotoDoc => staffId.isEmpty ? null : col('staff_hr_photos').doc(staffId);
 
   /// Loads `users/{uid}` and `tr_crew/{crewId}`; throws when the login is not a driver login (a bus helper gets
-  /// [AppConstants.helperUsesStaffApp]).
-  Future<CrewUser> load() async {
+  /// [AppConstants.helperUsesStaffApp]). With [schoolId] (the school picked on sign-in) the login must belong to it,
+  /// otherwise [AppConstants.notAtSchool] names [schoolName]; a restored session passes neither.
+  Future<CrewUser> load({String? schoolId, String schoolName = ''}) async {
     if (uid.isEmpty) throw AppException(message: 'Not signed in.', statusCode: 401);
     final snap = await userDoc.get();
     final d = snap.data();
     final role = '${d?['role'] ?? ''}';
     if (d == null || '${d['schoolId'] ?? ''}'.isEmpty) {
       throw AppException(message: 'This account is not linked to a school. Ask the transport office to create your login.', statusCode: 403);
+    }
+    if (schoolId != null && '${d['schoolId']}' != schoolId) {
+      throw AppException(message: AppConstants.notAtSchool(schoolName.isEmpty ? 'this school' : schoolName), statusCode: 403);
     }
     if (role == 'attendant') {
       // bus helpers moved to the Edvio Staff app; the caller signs the login out

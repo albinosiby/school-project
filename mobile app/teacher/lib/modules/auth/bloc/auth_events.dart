@@ -11,16 +11,22 @@ class AuthStarted extends AuthEvent {
   const AuthStarted();
 }
 
+/// Sign in to [schoolId] (the school picked on the login page) with email + password.
 class AuthSignInRequested extends AuthEvent {
-  const AuthSignInRequested(this.email, this.password);
-  final String email, password;
+  const AuthSignInRequested({required this.schoolId, required this.email, required this.password});
+  final String schoolId, email, password;
   @override
-  List<Object?> get props => [email, password];
+  bool get stringify => false;
+  @override
+  List<Object?> get props => [schoolId, email, password];
 }
 
-/// "Continue with Google" on the login page.
+/// "Continue with Google" on the login page: sign in to [schoolId].
 class AuthGoogleSignInRequested extends AuthEvent {
-  const AuthGoogleSignInRequested();
+  const AuthGoogleSignInRequested(this.schoolId);
+  final String schoolId;
+  @override
+  List<Object?> get props => [schoolId];
 }
 
 class AuthPasswordResetRequested extends AuthEvent {

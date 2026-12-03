@@ -10,6 +10,9 @@ import '../modules/crew_attendance/bloc/crew_attendance_bloc.dart';
 import '../modules/crew_attendance/repositories/crew_attendance_repository_interface.dart';
 import '../modules/crew_leave/bloc/leave_bloc.dart';
 import '../modules/crew_leave/repositories/leave_repository_interface.dart';
+import '../modules/institutions/bloc/institution_bloc.dart';
+import '../modules/institutions/repositories/institution_repository_interface.dart';
+import '../modules/institutions/repositories/local_institution_repository.dart';
 import '../modules/notices/bloc/notices_bloc.dart';
 import '../modules/notices/repositories/notice_repository_interface.dart';
 import '../modules/notifications/bloc/notifications_bloc.dart';
@@ -55,6 +58,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
     final session = MockSession(demo);
     getIt.registerSingleton<DemoStore>(demo);
     getIt.registerSingleton<MockSession>(session);
+    getIt.registerLazySingleton<IInstitutionRepository>(() => LocalInstitutionRepository(getIt()));
     getIt.registerLazySingleton<IAuthRepository>(() => MockAuthRepository(session, getIt()));
     getIt.registerLazySingleton<IProfileRepository>(() => MockProfileRepository(session, getIt()));
     getIt.registerLazySingleton<INoticeRepository>(() => MockNoticeRepository(session, getIt()));
@@ -72,6 +76,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
 
   // BLoCs: global singletons (auth, profile, notifications, the helper's bus context) and screen-scoped factories
   getIt.registerLazySingleton<AuthBloc>(() => AuthBloc(getIt()));
+  getIt.registerFactory<InstitutionBloc>(() => InstitutionBloc(getIt())); // one per sign-in screen
   _registerSessionBlocs();
   // office staff
   getIt.registerFactory<StaffAttendanceBloc>(() => StaffAttendanceBloc(getIt()));

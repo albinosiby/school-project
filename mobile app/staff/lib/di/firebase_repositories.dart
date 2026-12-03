@@ -13,6 +13,8 @@ import '../modules/crew_attendance/repositories/crew_attendance_repository_inter
 import '../modules/crew_attendance/repositories/firebase_crew_attendance_repository.dart';
 import '../modules/crew_leave/repositories/firebase_leave_repository.dart';
 import '../modules/crew_leave/repositories/leave_repository_interface.dart';
+import '../modules/institutions/repositories/firebase_institution_repository.dart';
+import '../modules/institutions/repositories/institution_repository_interface.dart';
 import '../modules/notices/repositories/firebase_notice_repository.dart';
 import '../modules/notices/repositories/notice_repository_interface.dart';
 import '../modules/notifications/repositories/firebase_notification_repository.dart';
@@ -31,6 +33,7 @@ import '../modules/trips/repositories/firebase_trip_repository.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
 import '../utils/services/firebase/push_notification_service.dart';
 import '../utils/services/firebase/staff_session.dart';
+import '../utils/services/local_storage_service.dart';
 
 /// BACKEND=firebase: Firestore repositories (data contract sections 1, 12 and 14). Same interfaces as the mock ones.
 /// Tests pass a [session] built on fake Firestore / Auth and no [push].
@@ -39,6 +42,8 @@ void registerFirebaseRepositories(GetIt getIt, {StaffSession? session, PushNotif
   final p = push ?? (withPush ? PushNotificationService() : null);
   getIt.registerSingleton<StaffSession>(s);
   if (p != null) getIt.registerSingleton<PushNotificationService>(p);
+  // the public school directory of sign-in (no session needed); its cache lives in shared preferences
+  getIt.registerLazySingleton<IInstitutionRepository>(() => FirebaseInstitutionRepository(getIt<LocalStorageService>()));
   getIt.registerLazySingleton<IAuthRepository>(() => FirebaseAuthRepository(s, p));
   getIt.registerLazySingleton<IProfileRepository>(
     () => FirebaseProfileRepository(
