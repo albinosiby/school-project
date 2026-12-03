@@ -1,14 +1,31 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// Where the repositories read and write data.
-/// - [BackendType.local]: in-memory demo data (default; the app works fully offline)
-/// - [BackendType.firebase]: Firestore / Firebase Auth shared with the admin web (data contract sections 12 and 14)
+/// - [BackendType.local]: in-memory demo data (the app works fully offline; `flutter test`, or `BACKEND=local`)
+/// - [BackendType.firebase] (default for `flutter run` / `flutter build`): Firestore / Firebase Auth shared with the admin web (data contract sections 12 and 14)
 enum BackendType { local, firebase }
 
 class AppConfig {
   AppConfig._();
 
-  /// Override at build time: `flutter run --dart-define=BACKEND=firebase`
-  static const BackendType backend = _env == 'firebase' ? BackendType.firebase : BackendType.local;
-  static const String _env = String.fromEnvironment('BACKEND', defaultValue: 'local');
+  /// Chosen once at start-up. `--dart-define=BACKEND=local|firebase` wins; otherwise `flutter test` runs on
+  /// the demo backend and every other build (`flutter run`, `flutter build apk|appbundle`) uses Firebase, so a phone or a
+  /// Play Store bundle never silently gets demo data. Demo on a phone: `flutter run --dart-define=BACKEND=local`.
+  static final BackendType backend = _resolve();
+  static const String _env = String.fromEnvironment('BACKEND');
+  static BackendType _resolve() {
+    switch (_env) {
+      case 'firebase':
+        return BackendType.firebase;
+      case 'local':
+        return BackendType.local;
+    }
+    return _underFlutterTest ? BackendType.local : BackendType.firebase;
+  }
+
+  /// `flutter test` sets FLUTTER_TEST in the process environment (the web has no process environment).
+  static bool get _underFlutterTest => !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
   /// BACKEND=firebase against the local Firebase emulators (test builds): `--dart-define=EMULATOR=true`.
   static const bool useEmulator = bool.fromEnvironment('EMULATOR');

@@ -1,21 +1,34 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// Where the repositories read and write data.
-/// - [BackendType.local]: on-device JSON database (default; the app works fully offline with seed data)
+/// - [BackendType.local]: on-device JSON database (the app works fully offline with seed data; `flutter test`, or `BACKEND=local`)
 /// - [BackendType.rest]: REST API via Dio (endpoints in constants/api_path.dart)
-/// - [BackendType.firebase]: Firestore / Firebase Auth / Storage
+/// - [BackendType.firebase] (default for `flutter run` / `flutter build`): Firestore / Firebase Auth / Storage
 enum BackendType { local, rest, firebase }
 
 class AppConfig {
   AppConfig._();
 
-  /// Override at build time: `flutter run --dart-define=BACKEND=rest|firebase`
-  static const BackendType backend = _backendFromEnv;
+  /// Chosen once at start-up. `--dart-define=BACKEND=local|firebase|rest` wins; otherwise `flutter test` runs on
+  /// the demo backend and every other build (`flutter run`, `flutter build apk|appbundle`) uses Firebase, so a phone or a
+  /// Play Store bundle never silently gets demo data. Demo on a phone: `flutter run --dart-define=BACKEND=local`.
+  static final BackendType backend = _resolve();
+  static const String _env = String.fromEnvironment('BACKEND');
+  static BackendType _resolve() {
+    switch (_env) {
+      case 'firebase':
+        return BackendType.firebase;
+      case 'local':
+        return BackendType.local;
+      case 'rest':
+        return BackendType.rest;
+    }
+    return _underFlutterTest ? BackendType.local : BackendType.firebase;
+  }
 
-  static const String _env = String.fromEnvironment('BACKEND', defaultValue: 'local');
-  static const BackendType _backendFromEnv = _env == 'firebase'
-      ? BackendType.firebase
-      : _env == 'rest'
-          ? BackendType.rest
-          : BackendType.local;
+  /// `flutter test` sets FLUTTER_TEST in the process environment (the web has no process environment).
+  static bool get _underFlutterTest => !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
   /// "Create Google Meet" + Google Calendar in the live-class form (Meet REST API / Calendar API on the teacher's Google
   /// account). Off until the OAuth consent screen is set up; teachers paste a Meet link instead.

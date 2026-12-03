@@ -1,8 +1,8 @@
 # Parent App (Greenfield International School)
 
 UI-first Flutter app for guardians, built from the Figma "Parent App" page (24 frames, 402x874; exports in
-`website/design/parent/`). By default it runs on **in-memory mock repositories** (demo data); with
-`--dart-define=BACKEND=firebase` it uses the school's Firestore backend shared with the admin web and teacher app. `lib/design_system/` is shared with `mobile app/teacher`
+`website/design/parent/`). `flutter run` / `flutter build` use the school's Firestore backend shared with the admin web and teacher app;
+`flutter test` (and `--dart-define=BACKEND=local`) run on **in-memory mock repositories** (demo data). `lib/design_system/` is shared with `mobile app/teacher`
 plus parent components (`AppSurfaceCard`, `AppMetricBox`, `AppSolidChips`, `AppEntryCard`, `AppChatBubble`,
 `AppFlowHeader`, `AppInstitutionCard`, `AppHeaderActions`). Build notes per screen: `FIGMA_UI_GUIDE.md`.
 

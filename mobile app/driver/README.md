@@ -29,9 +29,9 @@ Verified toolchain: Flutter 3.44.1 / Dart 3.12.1. Run from this folder.
 
 ```sh
 flutter pub get
-flutter run -d chrome                      # demo data (default)
-flutter run --dart-define=BACKEND=firebase # the school's Firestore (admin web project)
-flutter run --dart-define=BACKEND=firebase --dart-define=EMULATOR=true   # local emulators (see website/tools/e2e)
+flutter run                                # the school's Firestore (default for run / build; `--dart-define=BACKEND=firebase` is optional)
+flutter run --dart-define=BACKEND=local    # demo data, no sign-in needed
+flutter run --dart-define=EMULATOR=true    # local emulators (see website/tools/e2e)
 flutter test                               # 146 tests
 flutter analyze
 ```
