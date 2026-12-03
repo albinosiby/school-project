@@ -166,7 +166,8 @@ class Bus extends Equatable {
   final String? driverId, driver, attendantId, attendant;
   final List<BusStop> stops;
 
-  String get label => 'Bus $number';
+  /// "Bus 14"; a number the office already typed as "BUS-10" or "Bus 7" is shown as it is (no "Bus BUS-10").
+  String get label => RegExp(r'^bus\b', caseSensitive: false).hasMatch(number.trim()) ? number.trim() : 'Bus $number';
   BusStop? stop(String? id) => id == null ? null : stops.where((s) => s.id == id).firstOrNull;
 
   factory Bus.fromJson(Map<String, dynamic> j, {String? id}) => Bus(

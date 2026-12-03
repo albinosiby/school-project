@@ -75,6 +75,25 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
     logger.info("transport alerts", { sid, tripId, changed: changed.length, sent });
   }));
 
+  // The crew start a trip (scheduled → active, today): every guardian of a child on that bus hears once, with a link to
+  // Track Live (contract 14.9). One row per guardian login even with several children on the bus.
+  const onTripStarted = onDocumentUpdated("schools/{sid}/tr_trips/{tripId}", safe("onTripStarted", async (e) => {
+    const sid = e.params.sid, before = e.data?.before?.data(), after = e.data?.after?.data();
+    if (!after?.busId || after.status !== "active" || before?.status === "active") return;
+    const bus = (await S(sid).collection("tr_buses").doc(after.busId).get()).data() ?? null;
+    const notice = require("./crewNotices").tripStartedNotice(before, after, istToday(), bus);
+    if (!notice) return;
+    const snap = await S(sid).collection("students").where("busId", "==", after.busId).get();
+    const students = snap.docs.filter((d) => d.get("deleted") !== true).map((d) => ({ id: d.id, ...d.data() }));
+    const seen = new Set();
+    const rows = guardiansOf(students).filter(({ uid }) => !seen.has(uid) && seen.add(uid)).map(({ uid, student }) => ({
+      id: `trs_${e.params.tripId}_${uid}`, uid, studentId: student.id, type: "transport", ...notice,
+    }));
+    if (!rows.length) { logger.info("trip started, no guardian logins on this bus", { sid, tripId: e.params.tripId }); return; }
+    const sent = await notifyParents(sid, rows);
+    logger.info("trip started alerts", { sid, tripId: e.params.tripId, guardians: rows.length, sent });
+  }));
+
   // A crew member applies for leave: admin bell (Transport > Leaves), like a staff leave request.
   const onCrewLeaveRequested = onDocumentCreated("schools/{sid}/tr_crew_leaves/{id}", safe("onCrewLeaveRequested", async (e) => {
     const l = e.data?.data();
@@ -263,7 +282,7 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
 
   onTransportProjectionBus.rebuild = rebuildTransport;
   return {
-    onTransportAttendanceWritten, onCrewLeaveRequested, onCrewLeaveDecided, onCrewBusChanged, crewCheckInReminders, transportExpiryReminders,
+    onTransportAttendanceWritten, onTripStarted, onCrewLeaveRequested, onCrewLeaveDecided, onCrewBusChanged, crewCheckInReminders, transportExpiryReminders,
     onTransportProjectionStudent, onTransportProjectionBus, onTransportProjectionCrew, onTransportProjectionTrip, onTransportProjectionMarks,
   };
 };

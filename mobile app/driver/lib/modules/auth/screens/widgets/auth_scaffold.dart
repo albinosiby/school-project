@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../design_system/design_system.dart';
 
-/// Shared layout of the sign-in screens (as in the teacher app): app logo, heading and a scrollable form column.
+/// Shared layout of the sign-in screens (as in the teacher app): app logo, heading and form centred on the screen (scrolls when the keyboard needs the room).
 class AuthScaffold extends StatelessWidget {
   const AuthScaffold({super.key, required this.title, required this.subtitle, required this.child, this.onBack, this.eyebrow});
   final String title, subtitle;
@@ -13,31 +13,44 @@ class AuthScaffold extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: C.bg,
     body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 440.w),
-          child: ListView(
-            padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 16.h),
-            children: [
-              if (onBack != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(tooltip: 'Back', onPressed: onBack, icon: Icon(Icons.arrow_back_rounded, color: C.ink, size: 24.r)),
-                )
-              else
-                SizedBox(height: 44.h),
-              SizedBox(height: 16.h),
-              const Align(alignment: Alignment.centerLeft, child: AppLogo(size: 88)),
-              SizedBox(height: 20.h),
-              if (eyebrow != null) ...[Text(eyebrow!, style: T.caps), SizedBox(height: 4.h)],
-              Semantics(header: true, child: Text(title, style: T.title)),
-              SizedBox(height: 6.h),
-              Text(subtitle, style: T.body),
-              SizedBox(height: 28.h),
-              child,
-            ],
+      child: Stack(
+        children: [
+          // the logo, heading and form sit in the middle of the screen; they scroll when the keyboard leaves no room
+          LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 24.h),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: (box.maxHeight - 48.h).clamp(0.0, double.infinity)),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: 440.w),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (onBack != null) SizedBox(height: 32.h),
+                        const Center(child: AppLogo(size: 88)),
+                        SizedBox(height: 20.h),
+                        if (eyebrow != null) ...[Text(eyebrow!, style: T.caps, textAlign: TextAlign.center), SizedBox(height: 4.h)],
+                        Semantics(header: true, child: Text(title, style: T.title, textAlign: TextAlign.center)),
+                        SizedBox(height: 6.h),
+                        Text(subtitle, style: T.body, textAlign: TextAlign.center),
+                        SizedBox(height: 28.h),
+                        child,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
+          if (onBack != null)
+            Positioned(
+              left: 8.w,
+              top: 4.h,
+              child: IconButton(tooltip: 'Back', onPressed: onBack, icon: Icon(Icons.arrow_back_rounded, color: C.ink, size: 24.r)),
+            ),
+        ],
       ),
     ),
   );

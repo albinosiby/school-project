@@ -8,7 +8,7 @@ const ROUTES = {
 };
 const crewRoute = (role, kind) => (ROUTES[role] ?? ROUTES.driver)[kind] ?? "/home";
 
-const busLabel = (bus) => (bus?.number ? `Bus ${bus.number}` : String(bus?.label ?? bus?.bus ?? "").trim() || "your bus");
+const busLabel = (bus) => (bus?.number ? (/^bus\b/i.test(String(bus.number).trim()) ? String(bus.number).trim() : `Bus ${bus.number}`) : String(bus?.label ?? bus?.bus ?? "").trim() || "your bus");
 
 /**
  * tr_crew before/after → the crew member's notice when their bus changes, or null.
@@ -55,4 +55,16 @@ function checkInReminder(role, checkInBy) {
   return { type: "attendance", title: "Check in for today", body: `Please check in by ${t12(checkInBy)} before your trip.`, route: crewRoute(role === "attendant" ? "attendant" : "driver", "home") };
 }
 
-module.exports = { crewRoute, busChangeMessage, reminderDue, needsCheckInReminder, checkInReminder, t12 };
+/**
+ * tr_trips before/after → the guardians' "trip started" notice (parent app, opens Track Live), or null. Sent once, when
+ * the trip goes from scheduled to active on its own day.
+ */
+function tripStartedNotice(before, after, today, bus) {
+  if (!after || after.status !== "active" || before?.status === "active" || after.date !== today) return null;
+  const label = busLabel(bus ?? { number: "", bus: after.bus });
+  return after.kind === "drop"
+    ? { title: "Bus has left school", body: `${label} has left school for the afternoon drop. Track it live.`, route: "/home/track" }
+    : { title: "Bus is on its way", body: `${label} has started the morning pickup. Track it live.`, route: "/home/track" };
+}
+
+module.exports = { tripStartedNotice, busLabel, crewRoute, busChangeMessage, reminderDue, needsCheckInReminder, checkInReminder, t12 };

@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import '../../../config/app_config.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
-import '../../../di/demo_data.dart';
 import '../bloc/auth_bloc.dart';
 import 'widgets/auth_scaffold.dart';
 
@@ -35,11 +33,6 @@ class _LoginScreenState extends State<LoginScreen> {
     context.read<AuthBloc>().add(LoginSubmitted(_email.text.trim(), _password.text));
   }
 
-  void _demo(String email) {
-    _email.text = email;
-    _password.text = DemoStore.password;
-    _submit();
-  }
 
   @override
   Widget build(BuildContext context) => AuthScaffold(
@@ -80,33 +73,6 @@ class _LoginScreenState extends State<LoginScreen> {
               AppButton('Sign in', busy: busy, onPressed: busy ? null : _submit),
               SizedBox(height: 16.h),
               Text('Bus helper? Use the Edvio Staff app with the same email.', style: T.small, textAlign: TextAlign.center),
-              if (AppConfig.isLocal) ...[
-                SizedBox(height: 24.h),
-                Text('DEMO LOGIN', style: T.capsMuted),
-                SizedBox(height: 8.h),
-                AppCard(
-                  padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
-                  onTap: busy ? null : () => _demo(DemoStore.driverEmail),
-                  child: Row(
-                    children: [
-                      const Avatar('Rajesh Kumar', tone: Tone.brand),
-                      SizedBox(width: 12.w),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Rajesh Kumar', style: T.bodyStrong),
-                            Text('Driver · Bus 14', style: T.small),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right_rounded, color: C.muted, size: 22.r),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 8.h),
-                Text('Demo password: ${DemoStore.password}. No real school data.', style: T.small, textAlign: TextAlign.center),
-              ],
             ],
           ),
         );

@@ -23,7 +23,9 @@ void main() {
       await tester.tap(find.text('Sign in'));
       await settle(tester);
       expect(find.text('Incorrect email or password.'), findsOneWidget);
-      await tapVisible(tester, find.text('Rajesh Kumar'));
+      expect(find.text('DEMO LOGIN'), findsNothing); // no demo sign-in shortcut on the sign-in page
+      await tester.enterText(find.byType(TextFormField).at(1), DemoStore.password);
+      await tester.tap(find.text('Sign in'));
       await settle(tester);
       expect(find.textContaining(RegExp(r'^Good (morning|afternoon|evening), Rajesh$')), findsOneWidget);
       expect(find.text('Bus 14'), findsWidgets);

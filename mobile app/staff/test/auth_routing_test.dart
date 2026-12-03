@@ -97,8 +97,7 @@ void main() {
       await setUpDemoApp();
       await pumpApp(tester);
       expect(find.text('Welcome back'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('demo_office')));
-      await tester.pumpAndSettle();
+      await signIn(tester, DemoStore.officeEmail);
       expect(getIt<AuthBloc>().state.user?.role, StaffRole.office);
       expect(find.text('Good morning, Meera'), findsOneWidget);
       expect(dockLabels(tester), ['Home', 'Attendance', 'Leave', 'Profile']);

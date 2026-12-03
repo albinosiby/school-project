@@ -47,3 +47,16 @@ test("only active crew on a bus who have not checked in or are not on leave get 
   assert.equal(needsCheckInReminder({ ...crew, authUid: "" }, "2026-12-03", null), false);
   assert.deepEqual(checkInReminder("driver", "06:30"), { type: "attendance", title: "Check in for today", body: "Please check in by 6:30 AM before your trip.", route: "/home" });
 });
+
+test("guardians hear once when the bus starts its trip", () => {
+  const { tripStartedNotice } = require("./crewNotices");
+  const sched = { status: "scheduled", kind: "pickup", date: "2026-12-03", bus: "Bus 14" };
+  assert.deepEqual(tripStartedNotice(sched, { ...sched, status: "active" }, "2026-12-03", { number: "14" }),
+    { title: "Bus is on its way", body: "Bus 14 has started the morning pickup. Track it live.", route: "/home/track" });
+  assert.equal(tripStartedNotice({ ...sched, kind: "drop" }, { ...sched, kind: "drop", status: "active" }, "2026-12-03", { number: "BUS-10" }).body,
+    "BUS-10 has left school for the afternoon drop. Track it live.");
+  assert.equal(tripStartedNotice(sched, { ...sched, status: "active" }, "2026-12-03", null).body, "Bus 14 has started the morning pickup. Track it live.");
+  assert.equal(tripStartedNotice({ ...sched, status: "active" }, { ...sched, status: "active", boarded: 3 }, "2026-12-03", null), null);
+  assert.equal(tripStartedNotice(sched, { ...sched, status: "completed" }, "2026-12-03", null), null);
+  assert.equal(tripStartedNotice(sched, { ...sched, status: "active" }, "2026-12-04", null), null, "a past day's trip started late sends nothing");
+});

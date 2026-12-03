@@ -764,6 +764,12 @@ The crew's phone shares the bus's GPS while a trip runs; guardians see it on Tra
   marks (`par_transport.today`), bus details (number, reg no, model, route, child's stop), the driver and helper
   (attendant) with name, phone and Call, and the route stops. Neither app shows a simulated position for school data.
 
+- Function `onTripStarted` (2026-12-03): when a trip goes from scheduled to `active` on its own day, every guardian of a
+  non-deleted student with that `busId` gets one `par_notifications` row + push (`type: "transport"`, route `/home/track`):
+  pickup "Bus is on its way" / "{Bus} has started the morning pickup. Track it live.", drop "Bus has left school" /
+  "{Bus} has left school for the afternoon drop. Track it live.". Dedupe id `trs_{tripId}_{uid}` (one per guardian login,
+  siblings on the same bus included). Text: `functions/crewNotices.js tripStartedNotice`.
+
 ### 14.11 Crew push notifications (2026-12-02)
 Drivers (Driver app, token `app: "driver"`) and bus helpers (Edvio Staff app, `app: "staff"`, also an `stf_notifications` row, §17)
 get a push for: a published notice whose audience passes the crew test of §14.6 (route `/notices/{id}`); a `tr_crew_leaves`

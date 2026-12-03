@@ -37,6 +37,7 @@ class AppTextField extends StatefulWidget {
 
 class _AppTextFieldState extends State<AppTextField> {
   late bool _hidden = widget.obscure;
+  bool get _credential => widget.obscure || widget.keyboard == TextInputType.emailAddress;
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: 14.h),
@@ -56,6 +57,10 @@ class _AppTextFieldState extends State<AppTextField> {
           onTap: widget.onTap,
           onChanged: widget.onChanged,
           obscureText: _hidden,
+          // credentials go in exactly as typed: no autocorrect, suggestions or capitals (keyboards otherwise change
+          // "name.surname@" into "name. surname@" or "fix" a password once it is shown with the eye button)
+          autocorrect: !_credential,
+          enableSuggestions: !_credential,
           style: T.bodyStrong.copyWith(fontWeight: FontWeight.w500),
           decoration: InputDecoration(
             hintText: widget.hint,

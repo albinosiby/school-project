@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -71,6 +72,9 @@ void _listenForPush(GoRouter router) {
   });
 }
 
+/// Largest ScreenUtil scale: sizes never grow past the design on big screens (same cap as the parent app).
+const double kMaxUiScale = 1.0;
+
 class DriverApp extends StatefulWidget {
   const DriverApp({super.key, required this.router});
   final GoRouter router;
@@ -99,10 +103,21 @@ class _DriverAppState extends State<DriverApp> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      // Phones use the 402x874 frame. Wider screens show the phone layout in a centred column (kContentMaxWidth).
+      // ScreenUtil scales the 402x874 design to the screen. Smaller phones scale down; on bigger phones (or a small
+      // "Display size" setting) the scale is capped at kMaxUiScale, so they show more content instead of larger buttons
+      // and cards. Wider screens show the layout in a centred column (kContentMaxWidth) at the same cap.
       final mobile = box.maxWidth < Breakpoints.mobile;
-      const k = kContentMaxWidth / AppConstants.designWidth;
-      final design = mobile ? const Size(AppConstants.designWidth, AppConstants.designHeight) : Size(box.maxWidth / k, box.maxHeight / k);
+      final Size design;
+      if (mobile) {
+        design = Size(
+          math.max(AppConstants.designWidth, box.maxWidth / kMaxUiScale),
+          math.max(AppConstants.designHeight, box.maxHeight / kMaxUiScale),
+        );
+      } else {
+        // ScreenUtil measures the whole window: pick the design size that gives the column's scale
+        final scale = math.min(kContentMaxWidth / AppConstants.designWidth, kMaxUiScale);
+        design = Size(box.maxWidth / scale, box.maxHeight / scale);
+      }
       return ScreenUtilInit(
         designSize: design,
         minTextAdapt: true,
