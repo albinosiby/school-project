@@ -49,7 +49,7 @@ class _Body extends StatelessWidget {
         color: C.panel,
         borderColor: C.panelBorder,
         child: Row(children: [
-          Avatar(p.name, size: 64),
+          Avatar(p.name, size: 64, image: p.photo),
           SizedBox(width: 14.w),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -78,6 +78,10 @@ class _Body extends StatelessWidget {
           if (p.bloodGroup.isNotEmpty) AppInfoTile(icon: Icons.bloodtype_outlined, label: 'Blood group', value: p.bloodGroup),
           if (p.address.isNotEmpty) AppInfoTile(icon: Icons.home_outlined, label: 'Address', value: p.address),
           if (p.emergency.isNotEmpty) AppInfoTile(icon: Icons.emergency_outlined, label: 'Emergency contact', value: p.emergency),
+          if (p.salary case final salary?) ...[
+            AppInfoTile(key: const Key('salary'), icon: Icons.payments_outlined, label: 'Monthly salary', value: salary.monthly),
+            if (salary.lastIncrement case final inc?) AppInfoTile(icon: Icons.trending_up_rounded, label: 'Last increment', value: inc),
+          ],
         ]),
       ),
       SizedBox(height: 8.h),
@@ -90,6 +94,7 @@ class _Body extends StatelessWidget {
           AppSettingsRow(icon: Icons.fact_check_outlined, title: 'My attendance', subtitle: 'Check in, check out, month view', onTap: () => context.go(RoutePaths.attendance)),
           AppSettingsRow(icon: Icons.event_note_outlined, title: 'Leave requests', subtitle: 'Apply or withdraw', onTap: () => context.go(RoutePaths.leave)),
         ],
+        AppSettingsRow(icon: Icons.handyman_outlined, title: 'My tasks', subtitle: 'Work assigned by the office', onTap: () => context.push(RoutePaths.tasks)),
         AppSettingsRow(icon: Icons.campaign_outlined, title: 'Notices', subtitle: 'From the school office', onTap: () => context.push(RoutePaths.notices)),
         AppSettingsRow(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push(RoutePaths.notifications)),
       ]),

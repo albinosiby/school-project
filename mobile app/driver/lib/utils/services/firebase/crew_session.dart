@@ -53,6 +53,9 @@ class CrewSession {
   /// Own HR card, built by the server from Staff & HR (functions/staffSelf.js); crew may read only their own.
   DocumentReference<Json>? get staffSelfDoc => staffId.isEmpty ? null : col('staff_self').doc(staffId);
 
+  /// Own profile photo uploaded by the office in Staff & HR (`image`: a small JPEG data URL).
+  DocumentReference<Json>? get staffPhotoDoc => staffId.isEmpty ? null : col('staff_hr_photos').doc(staffId);
+
   /// Loads `users/{uid}` and `tr_crew/{crewId}`; throws when the login is not a driver login (a bus helper gets
   /// [AppConstants.helperUsesStaffApp]).
   Future<CrewUser> load() async {

@@ -280,4 +280,88 @@ void main() {
     expect(ctx.me.empId, 'TR-1004');
     expect(asked, 1);
   });
+
+  test('profile: the office\'s Staff & HR photo is shown', () async {
+    await db.doc('users/$uid').update({'staffId': 'stf_9'});
+    session.clear();
+    await session.load();
+    await put('staff_self', 'stf_9', {'version': 2, 'empId': 'EMP-0042'});
+    await put('staff_hr_photos', 'stf_9', {'image': 'data:image/jpeg;base64,/9j/AA=='});
+    final ctx = await latest(FirebaseCrewRepository(session).watchContext());
+    expect(ctx.me.photo, 'data:image/jpeg;base64,/9j/AA==');
+    expect(ctx.me.empId, 'EMP-0042');
+  });
+
+  group('role timing from the staff_self card (version 3)', () {
+    Future<void> withCard(Map<String, dynamic> card) async {
+      await db.doc('users/$uid').update({'staffId': 'stf_9'});
+      session.clear();
+      await session.load();
+      await put('staff_self', 'stf_9', {'version': 3, ...card});
+    }
+
+    Future<Map<String, dynamic>> todayDoc() async => (await db.doc('schools/$sid/tr_crew_attendance/${today}_$crewId').get()).data()!;
+
+    test('check-in is late after the role\'s timing.checkIn, which is the shown deadline', () async {
+      await withCard({'timing': {'checkIn': '00:00', 'checkOut': ''}});
+      final repo = FirebaseCrewAttendanceRepository(session);
+      await repo.punchIn();
+      final d = await todayDoc();
+      expect(d['status'], (d['in'] as String).compareTo('00:00') > 0 ? 'Late' : 'Present');
+      expect((await latest(repo.watch(today.substring(0, 7)))).checkInBy, '00:00');
+    });
+
+    test('an empty role timing falls back to tr_settings/policy.checkInBy', () async {
+      await withCard({'timing': {'checkIn': '', 'checkOut': ''}});
+      await put('tr_settings', 'policy', {'checkInBy': '23:59'});
+      final repo = FirebaseCrewAttendanceRepository(session);
+      await repo.punchIn();
+      final d = await todayDoc();
+      expect(d['status'], (d['in'] as String).compareTo('23:59') > 0 ? 'Late' : 'Present');
+      final a = await latest(repo.watch(today.substring(0, 7)));
+      expect(a.checkInBy, '23:59');
+      expect(a.checkOutAt, '');
+    });
+
+    test('an older card without timing keeps the policy (default 06:30 when the policy has none)', () async {
+      await withCard({'version': 2});
+      await db.doc('schools/$sid/tr_settings/policy').delete();
+      final repo = FirebaseCrewAttendanceRepository(session);
+      await repo.punchIn();
+      final d = await todayDoc();
+      expect(d['status'], (d['in'] as String).compareTo(AppConstants.defaultCheckInBy) > 0 ? 'Late' : 'Present');
+      expect((await latest(repo.watch(today.substring(0, 7)))).checkInBy, AppConstants.defaultCheckInBy);
+    });
+
+    test('check-out before timing.checkOut writes earlyOut: true', () async {
+      await withCard({'timing': {'checkIn': '06:30', 'checkOut': '23:59'}});
+      final repo = FirebaseCrewAttendanceRepository(session);
+      await repo.punchIn();
+      await repo.punchOut();
+      final d = await todayDoc();
+      expect(d['earlyOut'], (d['out'] as String).compareTo('23:59') < 0 ? isTrue : isNull);
+      final a = await latest(repo.watch(today.substring(0, 7)));
+      expect(a.today!.earlyOut, d['earlyOut'] == true);
+      expect(a.checkOutAt, '23:59');
+    });
+
+    test('no earlyOut when the role has no check-out time', () async {
+      await withCard({'timing': {'checkIn': '06:30', 'checkOut': ''}});
+      final repo = FirebaseCrewAttendanceRepository(session);
+      await repo.punchIn();
+      await repo.punchOut();
+      expect((await todayDoc()).containsKey('earlyOut'), isFalse);
+    });
+
+    test('profile: leave quota and salary come from the card', () async {
+      await withCard({
+        'leaveQuota': {'Casual': 12, 'Sick': 8},
+        'salary': {'monthlyPaise': 1700000, 'asOf': '2026-12-01', 'lastIncrement': {'amountPaise': 200000, 'effectiveFrom': '2026-12-01'}},
+      });
+      final me = (await latest(FirebaseCrewRepository(session).watchContext())).me;
+      expect(me.terms.leaveQuota, {'Casual': 12, 'Sick': 8});
+      expect(me.terms.salary!.monthlyPaise, 1700000);
+      expect(me.terms.salary!.lastIncrement!.amountPaise, 200000);
+    });
+  });
 }

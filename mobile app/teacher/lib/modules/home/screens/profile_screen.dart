@@ -8,6 +8,7 @@ import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
 import '../../../utils/helpers/date_helper.dart';
+import '../../../utils/helpers/role_settings.dart';
 import '../../auth/screens/widgets/sign_out_tile.dart';
 import '../../school/bloc/school_bloc.dart';
 import '../bloc/profile_bloc.dart';
@@ -590,7 +591,7 @@ class _StaffRecordState extends State<_StaffRecord> {
     'documents' => prof.documents.isEmpty
         ? const _NotOnFile('No documents uploaded', icon: Icons.folder_off_outlined)
         : Column(children: [for (var i = 0; i < prof.documents.length; i++) _DocumentRow(prof.documents[i], first: i == 0)]),
-    'payroll' => _PayrollPanel(bank: prof.bank, payments: prof.payments),
+    'payroll' => _PayrollPanel(bank: prof.bank, payments: prof.payments, salary: prof.salary),
     _ => _SectionBody(prof.sections.firstWhere((s) => s.key == key)),
   };
 }
@@ -786,16 +787,20 @@ class _DocumentRow extends StatelessWidget {
 }
 
 class _PayrollPanel extends StatelessWidget {
-  const _PayrollPanel({required this.bank, required this.payments});
+  const _PayrollPanel({required this.bank, required this.payments, this.salary});
   final List<ProfileField> bank;
   final List<PayrollPayment> payments;
+  final StaffSalary? salary;
 
   String _of(String label) => bank.where((f) => f.label.toLowerCase() == label).map((f) => f.value).firstOrNull ?? '';
 
   @override
   Widget build(BuildContext context) {
+    final salary = this.salary;
     if (bank.isEmpty && payments.isEmpty) {
-      return const _NotOnFile('No payroll details saved', icon: Icons.account_balance_wallet_outlined);
+      const none = _NotOnFile('No payroll details saved', icon: Icons.account_balance_wallet_outlined);
+      if (salary == null) return none;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [SalaryRow(salary), none]);
     }
     final holder = _of('account holder');
     final bankName = _of('bank');
@@ -806,6 +811,7 @@ class _PayrollPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (salary != null) SalaryRow(salary),
         SizedBox(height: 8.h),
         if (bank.isEmpty)
           const _NotOnFile('No payroll bank details saved', icon: Icons.account_balance_outlined)
@@ -827,6 +833,44 @@ class _PayrollPanel extends StatelessWidget {
         else
           for (var i = 0; i < payments.length; i++) _PaymentRow(payments[i], first: i == 0),
       ],
+    );
+  }
+}
+
+/// The person's own monthly salary ("Monthly salary ₹17,000") and, when set, the last increment
+/// ("Last increment +₹2,000 from 1 Dec 2026"). Only shown when the role has a salary.
+class SalaryRow extends StatelessWidget {
+  const SalaryRow(this.salary, {super.key});
+  final StaffSalary salary;
+  @override
+  Widget build(BuildContext context) {
+    final inc = salary.incrementLabel;
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h, bottom: 4.h),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+        decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(R.md), border: Border.all(color: C.border)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('Monthly salary', style: T.small)),
+                Text(salary.monthlyLabel, style: T.bodyStrong.copyWith(color: C.primary)),
+              ],
+            ),
+            if (inc != null) ...[
+              SizedBox(height: 4.h),
+              Row(
+                children: [
+                  Expanded(child: Text('Last increment', style: T.small)),
+                  Flexible(child: Text(inc, style: T.smallStrong, textAlign: TextAlign.right)),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

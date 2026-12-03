@@ -69,3 +69,67 @@ describe("Crew leave decisions", () => {
     expect(await screen.findByText("Moved back to pending")).toBeInTheDocument();
   });
 });
+
+describe("Replacement crew (contract 14.12)", () => {
+  const buses = [{ id: "bus_10", number: "BUS-10", driverId: "crw_td", driver: "Test Driver" }, { id: "bus_07", number: "7", driverId: "crw_rv", driver: "Ravi" }];
+  const drivers = [
+    { id: "crw_td", name: "Test Driver", role: "driver", status: "Active", busId: "bus_10", bus: "BUS-10" },
+    { id: "crw_rv", name: "Ravi", role: "driver", status: "Active", busId: "bus_07", bus: "Bus 7" },
+    { id: "crw_sp", name: "Suresh", role: "driver", status: "Active" },
+    { id: "crw_al", name: "Away Too", role: "driver", status: "Active" },
+  ];
+  const sick = { id: "lv_td", crewId: "crw_td", name: "Test Driver", role: "driver", busId: "bus_10", type: "Sick", from: "2026-11-04", to: "2026-11-05", days: 2, reason: "Fever", status: "Pending" };
+  const away = { ...sick, id: "lv_al", crewId: "crw_al", name: "Away Too", status: "Approved" };
+
+  it("approve offers eligible drivers with their bus or Spare, warns about the bus left without a driver, and writes the cover", async () => {
+    seed({ tr_crew: drivers, tr_buses: buses, tr_crew_leaves: [sick, away] });
+    const { user } = renderUI(<LeavesPanel />);
+    expect(screen.getByText("Driver · BUS-10")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    const d = dialog("Approve leave");
+    const pick = field("Replacement driver (optional)", d) as unknown as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.text)).toEqual(["No replacement", "Suresh · Spare", "Ravi · Bus 7"]);
+    await user.selectOptions(pick, "crw_rv");
+    expect(within(d).getByText("Bus 7 will have no driver on these days.")).toBeInTheDocument();
+    await user.click(within(d).getByRole("button", { name: "Approve" }));
+    expect(getRow("tr_crew_leaves", "lv_td")).toMatchObject({ status: "Approved", decidedBy: "admin_uid" });
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ busId: "bus_10", bus: "BUS-10", role: "driver", coverCrewId: "crw_rv", coverPrevBusId: "bus_07", status: "scheduled" });
+  });
+
+  it("an approved leave shows its replacement and can change or remove it", async () => {
+    const cover = { id: "cov_lv_td", leaveId: "lv_td", busId: "bus_10", bus: "BUS-10", role: "driver", absentCrewId: "crw_td", absentName: "Test Driver", coverCrewId: "crw_sp", coverName: "Suresh",
+      coverPrevBusId: "", from: "2026-11-04", to: "2026-11-05", status: "scheduled", createdAt: "2026-11-03T05:00:00.000Z", createdBy: "admin_uid" };
+    seed({ tr_crew: drivers, tr_buses: buses, tr_crew_leaves: [{ ...sick, status: "Approved" }], tr_covers: [cover] });
+    const { user } = renderUI(<LeavesPanel />);
+    await user.click(screen.getByRole("tab", { name: /^Approved/ }));
+    expect(screen.getByText("Replacement: Suresh")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change replacement" }));
+    const d = dialog("Change replacement");
+    await user.selectOptions(field("Replacement driver", d), "crw_rv");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ coverCrewId: "crw_rv", coverName: "Ravi", status: "scheduled", createdAt: cover.createdAt });
+    expect(await screen.findByText("Replacement saved")).toBeInTheDocument();
+    seed({ tr_covers: [{ ...getRow<Record<string, unknown>>("tr_covers", "cov_lv_td")!, id: "cov_lv_td" }] });
+    await user.click(await screen.findByRole("button", { name: "Remove replacement" }));
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ status: "cancelled" });
+    expect(await screen.findByText("Replacement removed")).toBeInTheDocument();
+  });
+
+  it("an approved leave without a replacement offers Assign; reopening cancels a replacement", async () => {
+    seed({ tr_crew: drivers, tr_buses: buses, tr_crew_leaves: [{ ...sick, status: "Approved" }] });
+    const { user } = renderUI(<LeavesPanel />);
+    await user.click(screen.getByRole("tab", { name: /^Approved/ }));
+    await user.click(screen.getByRole("button", { name: "Assign replacement" }));
+    const d = dialog("Assign replacement");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    expect(within(d).getByText("Pick a replacement")).toBeInTheDocument();
+    await user.selectOptions(field("Replacement driver", d), "crw_sp");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ coverCrewId: "crw_sp", coverPrevBusId: "", status: "scheduled" });
+    seed({ tr_covers: [{ ...getRow<Record<string, unknown>>("tr_covers", "cov_lv_td")!, id: "cov_lv_td" }] });
+    expect(await screen.findByText("Replacement: Suresh")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reopen" }));
+    expect(getRow("tr_crew_leaves", "lv_td")).toMatchObject({ status: "Pending" });
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ status: "cancelled" });
+  });
+});

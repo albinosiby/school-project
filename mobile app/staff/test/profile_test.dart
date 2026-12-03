@@ -36,4 +36,11 @@ void main() {
     expect(p.address, '');
     expect(asked, 1);
   });
+
+  test('the office\'s photo from Staff & HR is on the profile', () async {
+    await schoolCol(db, 'staff_hr_photos').doc(staffId).set({'image': 'data:image/jpeg;base64,/9j/AA=='});
+    final repo = FirebaseProfileRepository(await fakeSession(db, uid: 'uid_meera', userDoc: officeUserDoc), buildStaffCard: () async {});
+    final p = await repo.watch().firstWhere((p) => p.photo != null);
+    expect(p.photo, 'data:image/jpeg;base64,/9j/AA==');
+  });
 }

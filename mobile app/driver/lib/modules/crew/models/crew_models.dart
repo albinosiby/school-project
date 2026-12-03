@@ -31,7 +31,30 @@ class CrewMember extends Equatable {
     this.emergencyPhone = '',
     this.photoUrl,
     this.bloodGroup = '',
+    this.photo,
+    this.terms = RoleTerms.none,
   });
+
+  /// The school's settings for this person's role (timing, leave quota, salary) from the `staff_self` card.
+  final RoleTerms terms;
+
+  /// The office's photo of this crew member (`staff_hr_photos/{staffId}.image`, a JPEG data URL), if any.
+  final String? photo;
+
+  CrewMember withPhoto(String? image) => image == null || image.isEmpty
+      ? this
+      : CrewMember(
+          id: id, name: name, role: role, empId: empId, phone: phone, email: email, status: status, busId: busId, bus: bus,
+          licenseNo: licenseNo, licenseExpiry: licenseExpiry, joined: joined, address: address, emergencyName: emergencyName,
+          emergencyPhone: emergencyPhone, photoUrl: photoUrl, bloodGroup: bloodGroup, photo: image, terms: terms,
+        );
+
+  /// This member with the role settings [t] (demo data; the Firebase build sets them from the HR card).
+  CrewMember withTerms(RoleTerms t) => CrewMember(
+    id: id, name: name, role: role, empId: empId, phone: phone, email: email, status: status, busId: busId, bus: bus,
+    licenseNo: licenseNo, licenseExpiry: licenseExpiry, joined: joined, address: address, emergencyName: emergencyName,
+    emergencyPhone: emergencyPhone, photoUrl: photoUrl, bloodGroup: bloodGroup, photo: photo, terms: t,
+  );
   final String id, name, empId, phone, email, status, address, emergencyName, emergencyPhone, bloodGroup;
   final CrewRole role;
   final String? busId, bus, licenseNo, licenseExpiry, joined, photoUrl;
@@ -73,6 +96,7 @@ class CrewMember extends Equatable {
       emergencyPhone: pick(emergencyPhone, t(emergency['mobile'])),
       photoUrl: photoUrl,
       bloodGroup: t(card['bloodGroup']),
+      terms: RoleTerms.fromCard(card),
     );
   }
   bool get hasBus => (busId ?? '').isNotEmpty;
@@ -141,6 +165,8 @@ class CrewMember extends Equatable {
     emergencyPhone: emergencyPhone ?? this.emergencyPhone,
     photoUrl: photoUrl,
     bloodGroup: bloodGroup,
+    photo: photo,
+    terms: terms,
   );
 
   @override
@@ -162,7 +188,74 @@ class CrewMember extends Equatable {
     emergencyPhone,
     photoUrl,
     bloodGroup,
+    photo,
+    terms,
   ];
+}
+
+/// The person's role settings the server copies into `staff_self/{staffId}` (card version 3): check-in / check-out
+/// times, leave quota per leave type and salary. A missing field (older card) means the role has no such setting.
+class RoleTerms extends Equatable {
+  const RoleTerms({this.checkIn = '', this.checkOut = '', this.leaveQuota = const {}, this.salary});
+  static const none = RoleTerms();
+
+  /// "HH:mm", or "" when the role has no timing.
+  final String checkIn, checkOut;
+
+  /// Days per year by leave type (crew: tr_crew_leaves.type names); empty = no quota.
+  final Map<String, int> leaveQuota;
+  final Salary? salary;
+
+  factory RoleTerms.fromCard(Map<String, dynamic>? card) {
+    if (card == null) return none;
+    final timing = card['timing'] is Map ? Map<String, dynamic>.from(card['timing'] as Map) : const <String, dynamic>{};
+    String time(Object? v) => v is String && RegExp(r'^\d{2}:\d{2}$').hasMatch(v.trim()) ? v.trim() : '';
+    final quota = <String, int>{
+      if (card['leaveQuota'] is Map)
+        for (final e in (card['leaveQuota'] as Map).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+    };
+    return RoleTerms(checkIn: time(timing['checkIn']), checkOut: time(timing['checkOut']), leaveQuota: quota, salary: Salary.fromJson(card['salary']));
+  }
+
+  /// The check-in deadline: the role's own time when set, else the school's crew policy ([policyCheckInBy]).
+  String effectiveCheckIn(String policyCheckInBy) => checkIn.isNotEmpty ? checkIn : policyCheckInBy;
+
+  /// Whether a check-out at [out] ("HH:mm") is before the role's check-out time (false when the role has none).
+  bool isEarlyOut(String out) => checkOut.isNotEmpty && out.compareTo(checkOut) < 0;
+
+  @override
+  List<Object?> get props => [checkIn, checkOut, leaveQuota, salary];
+}
+
+/// Monthly salary on the `staff_self` card; money is integer paise.
+class Salary extends Equatable {
+  const Salary({required this.monthlyPaise, this.asOf = '', this.lastIncrement});
+  final int monthlyPaise;
+  final String asOf;
+  final SalaryIncrement? lastIncrement;
+
+  static Salary? fromJson(Object? v) {
+    if (v is! Map || v['monthlyPaise'] is! num) return null;
+    return Salary(monthlyPaise: (v['monthlyPaise'] as num).toInt(), asOf: '${v['asOf'] ?? ''}', lastIncrement: SalaryIncrement.fromJson(v['lastIncrement']));
+  }
+
+  @override
+  List<Object?> get props => [monthlyPaise, asOf, lastIncrement];
+}
+
+class SalaryIncrement extends Equatable {
+  const SalaryIncrement({required this.amountPaise, this.effectiveFrom = ''});
+  final int amountPaise;
+  final String effectiveFrom;
+
+  static SalaryIncrement? fromJson(Object? v) {
+    if (v is! Map || v['amountPaise'] is! num) return null;
+    return SalaryIncrement(amountPaise: (v['amountPaise'] as num).toInt(), effectiveFrom: '${v['effectiveFrom'] ?? ''}');
+  }
+
+  @override
+  List<Object?> get props => [amountPaise, effectiveFrom];
 }
 
 String? _opt(Object? v) => v == null || '$v'.isEmpty ? null : '$v';

@@ -1,4 +1,4 @@
-import { Bell, BookMarked, BookOpenCheck, FileCheck2, FileQuestion, FolderOpen, HeartPulse, IdCard, Smile, TrendingUp, UsersRound, CalendarDays, ClipboardCheck, CalendarCheck, ClipboardList, GraduationCap, Home, MessagesSquare, Megaphone, Replace, UserRound, Users, Video, UserPlus, Shield } from "lucide-react";
+import { Bell, BookMarked, BookOpenCheck, FileCheck2, FileQuestion, FolderOpen, HeartPulse, IdCard, Smile, TrendingUp, UsersRound, CalendarDays, ClipboardCheck, CalendarCheck, ClipboardList, GraduationCap, Home, MessagesSquare, Megaphone, Replace, UserRound, Users, Video, UserPlus, Shield, Wrench } from "lucide-react";
 
 /** Sidebar sections, in order. */
 export const PORTAL_GROUPS = [
@@ -12,7 +12,7 @@ export type PortalGroup = (typeof PORTAL_GROUPS)[number]["id"];
 
 /** Staff portal navigation (docs/STAFF_PORTAL_CONTRACT.md §2). `teaching` links show for teacher accounts only;
  * `addStaff` shows when the signed-in designation may add staff (functions/staffRoles.json); `reviewer` for the principal,
- * vice principal and HODs. `group` places the link in a sidebar section. */
+ * vice principal and HODs; `nonTeaching` (staff tasks) for non-teaching staff. `group` places the link in a sidebar section. */
 export const PORTAL_NAV = [
   { href: "/me", label: "Home", icon: Home, group: "main" },
   { href: "/me/timetable", label: "My timetable", icon: CalendarDays, teaching: true, group: "teaching" },
@@ -33,6 +33,7 @@ export const PORTAL_NAV = [
   { href: "/me/substitutions", label: "Substitutions", icon: Replace, teaching: true, group: "duties" },
   { href: "/me/duties", label: "Exam duties", icon: Shield, teaching: true, group: "duties" },
   { href: "/me/lesson-plans", label: "Lesson plan reviews", icon: ClipboardCheck, reviewer: true, group: "duties" },
+  { href: "/me/tasks", label: "Tasks", icon: Wrench, nonTeaching: true, group: "duties" },
   { href: "/me/leave", label: "Leave & check-in", icon: BookOpenCheck, group: "me" },
   { href: "/me/notices", label: "Notices", icon: Megaphone, group: "me" },
   { href: "/me/notifications", label: "Notifications", icon: Bell, group: "me" },
@@ -44,7 +45,7 @@ export type PortalNavItem = (typeof PORTAL_NAV)[number];
 
 /** the links this account may open (crew: home only) */
 export function visibleLinks(p: { crew: boolean; teaching: boolean; canAddStaff: boolean; reviewer: boolean }): PortalNavItem[] {
-  return PORTAL_NAV.filter((item) => (p.crew ? item.href === "/me" : (!("teaching" in item) || p.teaching) && (!("addStaff" in item) || p.canAddStaff) && (!("reviewer" in item) || p.reviewer)));
+  return PORTAL_NAV.filter((item) => (p.crew ? item.href === "/me" : (!("teaching" in item) || p.teaching) && (!("addStaff" in item) || p.canAddStaff) && (!("reviewer" in item) || p.reviewer) && (!("nonTeaching" in item) || !p.teaching)));
 }
 
 /** the most specific link matching the path (/me/attendance/trends over /me/attendance) */

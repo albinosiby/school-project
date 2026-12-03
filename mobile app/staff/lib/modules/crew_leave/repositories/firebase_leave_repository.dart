@@ -15,6 +15,9 @@ class FirebaseLeaveRepository implements ILeaveRepository {
       ));
 
   @override
+  Stream<Map<String, int>> watchQuota() => _session.whenReady(() => _session.watchRoleSettings().map((r) => r.leaveQuota));
+
+  @override
   Future<CrewLeave> apply({required String type, required String from, required String to, required String reason}) async {
     if (to.compareTo(from) < 0) throw AppException(message: 'The end date is before the start date.');
     final me = _session.me;

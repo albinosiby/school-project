@@ -42,7 +42,7 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
   };
 
   const bodyFor = (status, name, after, mark, stops, student) => {
-    if (status === "boarded") return `${name} boarded ${after.bus || `Bus ${after.busId ?? ""}`.trim()}${istTime(mark.at) ? ` at ${istTime(mark.at)}` : ""}`;
+    if (status === "boarded") return `${name} boarded ${after.bus || "the bus"}${istTime(mark.at) ? ` at ${istTime(mark.at)}` : ""}`;
     if (status === "dropped") return `${name} got off at ${stopName(stops, mark, student, after.kind)}`;
     return `${name} was not at the bus stop`;
   };
@@ -133,19 +133,26 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
     await messaging().direct(e.params.sid, after.authUid, `crewbus:${e.params.crewId}:${after.busId || "none"}:${after.updatedAt ?? ""}`, message);
   }));
 
-  // Every 15 minutes in the morning: crew on a bus who have not checked in get one reminder in the 15 minutes before the
-  // school's transport check-in time (tr_settings/policy.checkInBy, default 06:30). Not on Sundays.
+  // Every 15 minutes in the morning: crew on a bus who have not checked in get one reminder in the 15 minutes before their
+  // check-in time: their role's (set_role_policies/driver | bus-attendant .checkIn, DATA_CONTRACT §19), else the school's
+  // transport check-in time (tr_settings/policy.checkInBy, default 06:30). Not on Sundays.
   const crewCheckInReminders = onSchedule({ schedule: "*/15 4-11 * * 1-6", timeZone: "Asia/Kolkata" }, async () => {
     const today = istToday();
     const now = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
     const schools = await db.collection("schools").listDocuments();
     let sent = 0;
     for (const school of schools) {
-      const policy = await school.collection("tr_settings").doc("policy").get();
-      const checkInBy = /^\d{2}:\d{2}$/.test(policy.get("checkInBy") ?? "") ? policy.get("checkInBy") : "06:30";
-      if (!crewNotices.reminderDue(now, checkInBy)) continue;
+      const roles = school.collection("set_role_policies");
+      const [policy, driverRole, attendantRole] = await Promise.all([
+        school.collection("tr_settings").doc("policy").get(), roles.doc("driver").get(), roles.doc("bus-attendant").get(),
+      ]);
+      const fallback = /^\d{2}:\d{2}$/.test(policy.get("checkInBy") ?? "") ? policy.get("checkInBy") : "06:30";
+      const checkInFor = (role) => crewNotices.crewCheckInBy(role, { driver: driverRole.data(), attendant: attendantRole.data() }, fallback);
+      if (!["driver", "attendant"].some((role) => crewNotices.reminderDue(now, checkInFor(role)))) continue;
       const crew = await school.collection("tr_crew").where("status", "==", "Active").get();
       for (const c of crew.docs) {
+        const checkInBy = checkInFor(c.get("role"));
+        if (!crewNotices.reminderDue(now, checkInBy)) continue;
         const day = await school.collection("tr_crew_attendance").doc(`${today}_${c.id}`).get();
         if (!crewNotices.needsCheckInReminder(c.data(), today, day.data())) continue;
         try {
@@ -210,7 +217,7 @@ module.exports = ({ db, notifyParents, guardiansOf, istToday, notifyAdmin, safe 
           return { status: t?.status ?? null, startedAt: iso(t?.startedAt), endedAt: iso(t?.endedAt), mark: m?.status ?? null, markAt: iso(m?.at) };
         };
         const doc = {
-          studentId: s.id, busId, bus: `Bus ${bus.number ?? ""}`.trim(), regNo: bus.regNo ?? "", routeName: bus.routeName ?? "", model: bus.model ?? "",
+          studentId: s.id, busId, bus: require("./crewNotices").busLabel(bus) === "your bus" ? "" : require("./crewNotices").busLabel(bus), regNo: bus.regNo ?? "", routeName: bus.routeName ?? "", model: bus.model ?? "",
           stopId: st.busStopId ?? "", stop: stop?.name ?? st.busStop ?? "", pickupTime: stop?.pickupTime ?? "", dropTime: stop?.dropTime ?? "",
           stops, driver: crewCard(crew[bus.driverId]), attendant: crewCard(crew[bus.attendantId]),
           today: { date: today, pickup: todayFor(0), drop: todayFor(1) },

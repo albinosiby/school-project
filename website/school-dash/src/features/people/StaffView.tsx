@@ -10,6 +10,7 @@ import { fmtDate } from "@/lib/format";
 import { localDate } from "./checkins";
 import { useNow } from "@/lib/useNow";
 import { type StaffLeave } from "./leaves";
+import type { CrewLeave } from "@/features/transport/types";
 import { effectiveStatus } from "./staffLogic";
 
 import { useAuth } from "@/lib/authContext";
@@ -59,7 +60,9 @@ export function StaffView() {
     }
     return { byStaff, pending };
   }, [leaves]);
-  const pendingLeaves = leaveIndex.pending;
+  // transport crew leave (tr_crew_leaves) is listed and decided in the same Leave requests tab
+  const pendingCrewLeaves = useCollection<CrewLeave>("tr_crew_leaves").rows.filter((l) => l.status === "Pending").length;
+  const pendingLeaves = leaveIndex.pending + pendingCrewLeaves;
   const now = useNow();
   const today = localDate(new Date(now));
 

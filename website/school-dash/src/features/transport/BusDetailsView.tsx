@@ -21,7 +21,8 @@ import { saveBusEdit } from "./busRecords";
 import { isActiveStudent, isIsoDate } from "./logic";
 import { applyAllot, busLabel, planAllot, schoolDoc, stamp, stopsOf } from "./shared";
 import { COMPLIANCE_FIELDS, EQUIPMENT_FIELDS, MAINTENANCE_FIELDS } from "./vehicleDetails";
-import type { Bus, Crew, CrewRole } from "./types";
+import type { Bus, Crew, CrewCover, CrewRole } from "./types";
+import { busCoverText } from "./crewLeaveLogic";
 
 type DetailsField = [string, ReactNode];
 
@@ -40,9 +41,10 @@ function DetailsCard({ title, fields, children, actions }: { title: string; fiel
 
 const dateValue = (value?: string) => value && isIsoDate(value) ? fmtDate(value) : value;
 
-function CrewCard({ title, member, id, name }: { title: string; member?: Crew; id?: string; name?: string }) {
+/** `cover` = "Ravi, covering for Test Driver until 5 Dec" while a replacement holds the seat (contract 14.12) */
+function CrewCard({ title, member, id, name, cover }: { title: string; member?: Crew; id?: string; name?: string; cover?: string }) {
   return <DetailsCard title={title} fields={member || id || name ? [
-    ["Name", member?.name || name || "Details unavailable"], ["Mobile number", member?.phone],
+    ["Name", cover || member?.name || name || "Details unavailable"], ["Mobile number", member?.phone],
   ] : undefined}>
     {!member && !id && !name && <p className="text-sm text-on-surface-variant">Not assigned.</p>}
   </DetailsCard>;
@@ -54,6 +56,7 @@ export function BusDetailsView({ busId }: { busId: string }) {
   const buses = useCollection<Bus>("tr_buses", canManage);
   const crew = useCollection<Crew>("tr_crew", canManage);
   const roster = useCollection<Student>("students", canManage);
+  const covers = useCollection<CrewCover>("tr_covers", canManage).rows;
   const fees = useCollection<StudentTransportFee>("student_transport_fees", canManage);
   const toast = useToast();
   const [editing, setEditing] = useState<"vehicle" | "operations" | "compliance" | "maintenance" | null>(null);
@@ -136,8 +139,8 @@ export function BusDetailsView({ busId }: { busId: string }) {
     <BusLiveLocation key={scope} bus={bus} />
 
     <div className="mb-5 grid min-w-0 items-start gap-4 xl:grid-cols-2">
-      <CrewCard title="Assigned driver" member={driver} id={bus.driverId} name={bus.driver} />
-      <CrewCard title="Assigned attendant" member={attendant} id={bus.attendantId} name={bus.attendant} />
+      <CrewCard title="Assigned driver" member={driver} id={bus.driverId} name={bus.driver} cover={busCoverText(bus.id, "driver", covers)} />
+      <CrewCard title="Assigned attendant" member={attendant} id={bus.attendantId} name={bus.attendant} cover={busCoverText(bus.id, "attendant", covers)} />
     </div>
 
     <div className="mb-5 grid gap-4 sm:grid-cols-3">

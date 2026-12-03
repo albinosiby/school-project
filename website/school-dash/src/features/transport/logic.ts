@@ -100,6 +100,8 @@ export const capacityError = (capacity: number, onBus: number, adding: number, b
 };
 
 // ---------- buses and stops ----------
+/** "Bus 14"; a number already reading "BUS-10" / "Bus 7" is kept as it is (same rule as functions/crewNotices.js busLabel) */
+export const busLabel = (b: { number?: string } | undefined | null) => { if (!b) return ""; const n = String(b.number ?? "").trim(); return /^bus\b/i.test(n) ? n : `Bus ${n}`; };
 /** Indian registration number: "DL-01-AB-4092" / "DL01AB4092" / "MH 12 DE 1433" / "KA-05-4092" / BH series "22-BH-1234-AA" */
 export const isRegNo = (v: string) => {
   const s = v.trim().toUpperCase();

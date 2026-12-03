@@ -30,6 +30,13 @@ bool isLate(String? time, String checkInBy) {
   return a != null && b != null && a > b;
 }
 
+/// A check-out before [checkOutBy] (the role's check-out time) is a "Left early" day; no time set or unparsable times
+/// are never early.
+bool isEarlyOut(String? time, String checkOutBy) {
+  final a = minutesOf(time), b = minutesOf(checkOutBy);
+  return a != null && b != null && a < b;
+}
+
 /// "06:45" -> "6:45 AM".
 String clock24(String? t) {
   final m = minutesOf(t);

@@ -43,3 +43,27 @@ String inr(num amount) => NumberFormat.currency(
   symbol: '₹',
   decimalDigits: 0,
 ).format(amount);
+
+/// Integer paise as rupees with Indian grouping: 1700000 -> "₹17,000", 1234567 -> "₹12,345.67", -200000 -> "−₹2,000".
+String rupees(int paise) {
+  final abs = paise.abs();
+  final text = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: abs % 100 == 0 ? 0 : 2).format(abs / 100);
+  return paise < 0 ? '−$text' : text;
+}
+
+/// A salary change with its sign: "+₹2,000" or "−₹2,000".
+String signedRupees(int paise) => paise < 0 ? rupees(paise) : '+${rupees(paise)}';
+
+/// "YYYY-MM-DD" -> "1 Dec 2026" (the input itself when it is not a date).
+String fmtDayMonthYear(String iso) {
+  final d = DateTime.tryParse(iso);
+  return d == null ? iso : DateFormat('d MMM yyyy').format(d);
+}
+
+/// The profile's salary lines: "Monthly salary ₹17,000" and, when known, "Last increment +₹2,000 from 1 Dec 2026".
+(String, String?) salaryLines(int monthlyPaise, {int? incrementPaise, String effectiveFrom = ''}) => (
+  'Monthly salary ${rupees(monthlyPaise)}',
+  incrementPaise == null
+      ? null
+      : 'Last increment ${signedRupees(incrementPaise)}${effectiveFrom.isEmpty ? '' : ' from ${fmtDayMonthYear(effectiveFrom)}'}',
+);

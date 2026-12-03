@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlarmClock, Asterisk, Banknote, CalendarClock, ClipboardList, Lock, ShoppingCart } from "lucide-react";
 import { Button, Field, Modal, Textarea, useToast } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
@@ -7,7 +7,9 @@ import { auth } from "@/lib/firebase";
 import { toLeaveStatus, useStaffLeaves, type StaffLeave } from "../people/leaves";
 import { useRegularizations } from "../people/checkins";
 import { errMsg, useApprovals, nowLocal, KIND_LABEL, type Approval } from "./data";
-import { leaveDecisionPatch, pendingOnly } from "./logic";
+import { leaveDecisionPatch, pendingOnly, withCrewLeaves } from "./logic";
+import { decideCrewLeave, useCrewLeaveData } from "@/features/transport/crewLeaves";
+import { CREW_SOURCE } from "@/features/transport/crewLeaveLogic";
 
 export const KIND_ICON = { leave: CalendarClock, attendance: AlarmClock, fee: Banknote, marks: Lock, pass: Asterisk, po: ShoppingCart } as const;
 export const KindIcon = ({ kind, size = 16 }: { kind: Approval["kind"]; size?: number }) => {
@@ -16,8 +18,20 @@ export const KindIcon = ({ kind, size = 16 }: { kind: Approval["kind"]; size?: n
 };
 export { KIND_LABEL };
 
+/** The inbox rows: stored approvals plus transport crew leave read from tr_crew_leaves (withCrewLeaves). */
+export function useApprovalRows() {
+  const approvals = useApprovals();
+  const crew = useCrewLeaveData();
+  const rows = useMemo(() => withCrewLeaves(approvals.rows, crew.leaves, crew.crew, crew.buses), [approvals.rows, crew.leaves, crew.crew, crew.buses]);
+  return { rows, update: approvals.update, crew };
+}
+
 export function useApprovalActions() {
-  const { rows, update } = useApprovals();
+  const { rows, update: updateMirror, crew } = useApprovalRows();
+  /** the crew leave behind an inbox row (rows with source tr_crew_leaves are not stored) */
+  const crewLeaveOf = (id: string) => { const r = rows.find((x) => x.id === id); return r?.source === CREW_SOURCE ? crew.leaves.find((l) => l.id === r.sourceId) : undefined; };
+  /** a crew leave row has no approvals doc: its decision is the leave itself, and it carries no clarification field */
+  const update = async (id: string, patch: Partial<Approval>) => { if (rows.find((x) => x.id === id)?.source === CREW_SOURCE) return; await updateMirror(id, patch); };
   const { rows: leaveRows, update: updateLeave } = useCollection<StaffLeave>("staff_leaves");
   useStaffLeaves(); // keeps the leave mirror rows in the queue
   const regs = useRegularizations(); // and the regularization mirror rows
@@ -29,6 +43,12 @@ export function useApprovalActions() {
    */
   const syncSource = async (id: string, status: Approval["status"], note = "") => {
     const r = rows.find((x) => x.id === id);
+    // transport crew leave: the shared decision of Transport > Leaves (crew status, replacement, decision fields)
+    if (r?.source === CREW_SOURCE) {
+      const l = crewLeaveOf(id);
+      if (l) await decideCrewLeave(l, toLeaveStatus(status), { note, ctx: crew });
+      return;
+    }
     if (r?.source === "staff_regularizations" && r.sourceId) {
       const reg = regs.regs.rows.find((x) => x.id === r.sourceId);
       if (reg) await regs.decide(reg, toLeaveStatus(status), note, { mirror: false });
@@ -57,7 +77,7 @@ export function useApprovalActions() {
     try { await syncSource(id, "pending"); await update(id, { status: "pending", reason: "", decidedAt: "" }); toast("Request moved back to pending"); }
     catch (e) { toast(errMsg(e, "Could not reopen"), "error"); }
   };
-  return { rows, approve, reject, reopen, update };
+  return { rows, approve, reject, reopen, update, crew, crewLeaveOf };
 }
 
 export function ReasonModal({ ids, title, label = "Reason for rejection", cta = "Reject", onClose, onSubmit }: {

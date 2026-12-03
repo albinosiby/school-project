@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/services/firebase/staff_session.dart';
+import '../../profile/models/profile_models.dart' show RoleSettings;
 import '../models/staff_leave_models.dart';
 import 'staff_leave_repository_interface.dart';
 
@@ -17,11 +18,11 @@ class FirebaseStaffLeaveRepository implements IStaffLeaveRepository {
       (q) => [for (final d in q.docs) StaffLeave.fromJson(d.data(), id: d.id, status: 'Cancelled')],
     );
     final policy = _session.col('set_leave_policy').doc('policy').snapshots().map((s) => LeavePolicy.fromJson(s.data()));
-    return combineLatestAll([live, withdrawn, policy]).map((v) {
+    return combineLatestAll([live, withdrawn, policy, _session.watchRoleSettings()]).map((v) {
       final l = v[0] as List<StaffLeave>;
       final ids = {for (final x in l) x.id};
       final all = [...l, for (final w in v[1] as List<StaffLeave>) if (!ids.contains(w.id)) w]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return LeaveOverview(policy: v[2] as LeavePolicy, leaves: all);
+      return LeaveOverview(policy: (v[2] as LeavePolicy).withQuota((v[3] as RoleSettings).leaveQuota), leaves: all);
     });
   });
 
@@ -29,7 +30,8 @@ class FirebaseStaffLeaveRepository implements IStaffLeaveRepository {
     final staffId = _session.staffId;
     final q = await _session.col('staff_leaves').where('staffId', isEqualTo: staffId).get();
     final p = await _session.col('set_leave_policy').doc('policy').get();
-    return LeaveOverview(policy: LeavePolicy.fromJson(p.data()), leaves: [for (final d in q.docs) StaffLeave.fromJson(d.data(), id: d.id)]);
+    final role = await _session.roleSettings();
+    return LeaveOverview(policy: LeavePolicy.fromJson(p.data()).withQuota(role.leaveQuota), leaves: [for (final d in q.docs) StaffLeave.fromJson(d.data(), id: d.id)]);
   }
 
   @override

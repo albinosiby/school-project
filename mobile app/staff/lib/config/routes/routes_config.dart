@@ -21,6 +21,8 @@ import '../../modules/staff_leave/screens/staff_apply_leave_screen.dart';
 import '../../modules/staff_leave/screens/staff_leave_screen.dart';
 import '../../modules/students/screens/stops_screen.dart';
 import '../../modules/students/screens/students_screen.dart';
+import '../../modules/tasks/screens/task_detail_screen.dart';
+import '../../modules/tasks/screens/tasks_screen.dart';
 import '../../modules/trips/screens/checklist_screen.dart';
 import '../../modules/trips/screens/trip_detail_screen.dart';
 import 'routes.dart';
@@ -109,6 +111,8 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
     GoRoute(path: '/notices/:id', builder: (_, s) => NoticeDetailScreen(id: s.pathParameters['id']!)),
     GoRoute(path: RoutePaths.notifications, builder: (_, _) => const NotificationsScreen()),
     GoRoute(path: RoutePaths.stops, builder: (_, _) => const StopsScreen()),
+    GoRoute(path: RoutePaths.tasks, builder: (_, _) => const TasksScreen()),
+    GoRoute(path: '/tasks/:id', builder: (_, s) => TaskDetailScreen(id: s.pathParameters['id']!)),
     GoRoute(path: '/bus/trips/:id', builder: (_, s) => TripDetailScreen(tripId: s.pathParameters['id']!)),
     GoRoute(path: '/bus/trips/:id/checklist', builder: (_, s) => ChecklistScreen(tripId: s.pathParameters['id']!)),
   ],

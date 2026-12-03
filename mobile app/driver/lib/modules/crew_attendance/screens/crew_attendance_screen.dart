@@ -50,6 +50,7 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
                     SizedBox(height: 6.h),
                     Row(children: [
                       Expanded(child: Text(today == null ? 'Not checked in' : today.punchedOut ? 'Shift complete' : 'On duty', style: T.h1)),
+                      if (today?.earlyOut ?? false) ...[const Pill('Left early', tone: Tone.warning), SizedBox(width: 6.w)],
                       if (today != null) Pill(today.status, tone: today.status == 'Present' ? Tone.success : today.status == 'Late' ? Tone.warning : Tone.danger),
                     ]),
                     SizedBox(height: 12.h),
@@ -95,7 +96,7 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
                       if (i > 0) const Divider(height: 1, color: C.border),
                       ListTile(
                         title: Text(fmtTripDate(d.date), style: T.bodyStrong),
-                        subtitle: Text('${clock24(d.inTime)} – ${clock24(d.outTime)}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}', style: T.small),
+                        subtitle: Text('${clock24(d.inTime)} – ${clock24(d.outTime)}${d.earlyOut ? ' · Left early' : ''}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}', style: T.small),
                         trailing: Pill(d.status, tone: d.status == 'Present' ? Tone.success : d.status == 'Late' ? Tone.warning : d.status == 'Leave' ? Tone.purple : Tone.danger),
                       ),
                     ],

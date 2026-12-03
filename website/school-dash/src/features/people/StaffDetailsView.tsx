@@ -23,6 +23,8 @@ import { StaffPortrait } from "./StaffPortrait";
 import { StaffTeachingAssignments } from "./StaffTeachingAssignments";
 import { StaffTimetable } from "./StaffTimetable";
 import { StaffPayrollCards } from "./StaffPayrollCards";
+import { StaffSalaryCard } from "./StaffSalaryCard";
+import { StaffTasksCard } from "@/features/tasks/StaffTasksCard";
 import { LegacyStaffForm } from "./LegacyStaffForm";
 import { StaffProfileForm } from "./StaffProfileForm";
 import type { Staff } from "./StaffView";
@@ -278,6 +280,7 @@ export function StaffDetailsView({ staffId }: { staffId: string }) {
         <StaffActivityCards key={scope} member={member} designation={designation} today={today}
           crewId={crewId} busId={crew?.busId} crewReady={crewRecords.ready} />
         {teaching && <StaffTeachingAssignments key={`${scope}:teaching`} staffId={staffId} />}
+        {!teaching && <StaffTasksCard key={`${scope}:tasks`} staffId={staffId} />}
         <DetailsCard title="Basic information" fields={[
           ["Employee ID", member.empId], ["Full name", member.name],
           ...(details ? ([
@@ -358,6 +361,7 @@ export function StaffDetailsView({ staffId }: { staffId: string }) {
           </div> : <p className="text-sm text-on-surface-variant">No qualifications recorded.</p>}
         </DetailsCard>}
         <StaffPayrollCards key={scope} staffId={staffId} today={today} />
+        <StaffSalaryCard key={`salary-${scope}`} staffId={staffId} />
         <Card className="p-5">
           <StaffDocumentsPanel key={scope} staffId={staffId} photo={photo} editing={!!editing} onPhotoBusy={setPhotoBusy}
             designation={designation} directoryRole={member.role} staffRole={member.staffRole}

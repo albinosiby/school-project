@@ -23,6 +23,8 @@ import '../modules/staff_leave/repositories/staff_leave_repository_interface.dar
 import '../modules/students/models/student_models.dart';
 import '../modules/students/repositories/firebase_student_repository.dart' show rosterOrder;
 import '../modules/students/repositories/student_repository_interface.dart';
+import '../modules/tasks/models/task_models.dart';
+import '../modules/tasks/repositories/task_repository_interface.dart';
 import '../modules/trips/models/trip_models.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
 import '../utils/exceptions/app_exception.dart';
@@ -42,6 +44,9 @@ class MockSession {
   String get crewId => user?.crewId ?? '';
   CrewMember get me => store.crew[crewId]!;
   String get busId => me.busId ?? '';
+
+  /// Own role settings from the demo `staff_self` card (none without a staffId or card).
+  RoleSettings get role => staffId.isEmpty ? RoleSettings.none : RoleSettings.fromCard(store.staffSelf[staffId]);
 }
 
 class MockAuthRepository implements IAuthRepository {
@@ -100,9 +105,10 @@ class MockProfileRepository implements IProfileRepository {
     fetch: () async {
       await MockLatency.wait();
       final u = _session.user!;
-      return u.isHelper
+      final p = u.isHelper
           ? StaffProfile.fromCrew(_session.me.toJson(), fallbackName: u.name, email: u.email, schoolName: DemoStore.schoolName)
           : StaffProfile.fromStaff(_session.store.staff[u.staffId], fallbackName: u.name, designation: u.designation, email: u.email, schoolName: DemoStore.schoolName);
+      return p.withStaffCard(_session.store.staffSelf[u.staffId]); // the demo card carries only the role fields
     },
   );
 }
@@ -161,7 +167,7 @@ class MockStaffAttendanceRepository implements IStaffAttendanceRepository {
   final MockSession _session;
   final CacheService _cache;
   DemoStore get _store => _session.store;
-  String get _checkInBy => LeavePolicy.fromJson(_store.leavePolicy).checkInBy;
+  String get _checkInBy => _session.role.checkInOr(LeavePolicy.fromJson(_store.leavePolicy).checkInBy);
 
   @override
   Stream<StaffAttendanceMonth> watch(String month) => cacheFirst(
@@ -178,7 +184,7 @@ class MockStaffAttendanceRepository implements IStaffAttendanceRepository {
         for (final e in _store.regularizations.entries)
           if (e.value['staffId'] == id) Regularization.fromJson(e.value, id: e.key),
       ]..sort((a, b) => b.at.compareTo(a.at));
-      return StaffAttendanceMonth(month: month, today: today == null ? null : StaffDay.fromJson(today), days: days, regularizations: regs, checkInBy: _checkInBy);
+      return StaffAttendanceMonth(month: month, today: today == null ? null : StaffDay.fromJson(today), days: days, regularizations: regs, checkInBy: _checkInBy, checkOutBy: _session.role.checkOut);
     },
   );
 
@@ -199,7 +205,7 @@ class MockStaffAttendanceRepository implements IStaffAttendanceRepository {
     final id = StaffDay.idFor(isoDay(now), _session.staffId);
     final cur = _store.staffDays[id];
     if (cur == null) throw AppException(message: 'Check in before checking out.');
-    _store.staffDays[id] = {...cur, ...checkOutPatch(staffId: _session.staffId, uid: _session.uid, time: hhmm(now))};
+    _store.staffDays[id] = {...cur, ...checkOutPatch(staffId: _session.staffId, uid: _session.uid, time: hhmm(now), checkOutBy: _session.role.checkOut)};
     _store.notify();
   }
 
@@ -238,7 +244,7 @@ class MockStaffLeaveRepository implements IStaffLeaveRepository {
       for (final e in _store.withdrawnLeaves.entries)
         if (e.value['teacherId'] == id && !ids.contains(e.key)) StaffLeave.fromJson(e.value, id: e.key, status: 'Cancelled'),
     ];
-    return LeaveOverview(policy: LeavePolicy.fromJson(_store.leavePolicy), leaves: [...live, ...gone]..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+    return LeaveOverview(policy: LeavePolicy.fromJson(_store.leavePolicy).withQuota(_session.role.leaveQuota), leaves: [...live, ...gone]..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
   }
 
   @override
@@ -422,7 +428,7 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
       await MockLatency.wait();
       final today = isoDay(Clock.now());
       final days = _store.crewDays.values.where((d) => d.crewId == _session.crewId && d.date.startsWith(month)).toList()..sort((a, b) => b.date.compareTo(a.date));
-      return CrewAttendance(today: _store.crewDays[CrewDay.idFor(today, _session.crewId)], month: days, checkInBy: _store.checkInBy);
+      return CrewAttendance(today: _store.crewDays[CrewDay.idFor(today, _session.crewId)], month: days, checkInBy: _session.role.checkInOr(_store.checkInBy), checkOutBy: _session.role.checkOut);
     },
   );
 
@@ -435,7 +441,7 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
     final me = _session.me;
     _store.crewDays[id] = CrewDay(
       crewId: me.id, name: me.name, role: me.role.code, busId: me.busId ?? '', date: isoDay(now), inTime: hhmm(now),
-      status: isLate(hhmm(now), _store.checkInBy) ? 'Late' : 'Present',
+      status: isLate(hhmm(now), _session.role.checkInOr(_store.checkInBy)) ? 'Late' : 'Present',
     );
     _store.notify();
   }
@@ -447,7 +453,8 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
     final id = CrewDay.idFor(isoDay(now), _session.crewId);
     final d = _store.crewDays[id];
     if (d == null) throw AppException(message: 'Check in before checking out.');
-    _store.crewDays[id] = CrewDay(crewId: d.crewId, name: d.name, role: d.role, busId: d.busId, date: d.date, inTime: d.inTime, outTime: hhmm(now), status: d.status, source: d.source, note: d.note);
+    _store.crewDays[id] = CrewDay(crewId: d.crewId, name: d.name, role: d.role, busId: d.busId, date: d.date, inTime: d.inTime, outTime: hhmm(now), status: d.status, source: d.source, note: d.note,
+        earlyOut: isEarlyOut(hhmm(now), _session.role.checkOut));
     _store.notify();
   }
 }
@@ -465,6 +472,15 @@ class MockCrewLeaveRepository implements ILeaveRepository {
       await MockLatency.wait();
       return _store.leaves.values.where((l) => l.crewId == _session.crewId).toList()
         ..sort((a, b) => (b.appliedAt ?? DateTime(0)).compareTo(a.appliedAt ?? DateTime(0)));
+    },
+  );
+
+  @override
+  Stream<Map<String, int>> watchQuota() => cacheFirst(
+    cache: _cache, key: 'leavequota:${_session.uid}', refreshOn: _store.changes,
+    fetch: () async {
+      await MockLatency.wait();
+      return _session.role.leaveQuota;
     },
   );
 
@@ -490,3 +506,51 @@ class MockCrewLeaveRepository implements ILeaveRepository {
   }
 }
 
+
+/// `stf_tasks` of the demo school: the same filter, order and status writes as the Firebase backend.
+class MockStaffTaskRepository implements IStaffTaskRepository {
+  MockStaffTaskRepository(this._session, this._cache);
+  final MockSession _session;
+  final CacheService _cache;
+  DemoStore get _store => _session.store;
+
+  @override
+  Stream<List<StaffTask>> watch() => cacheFirst(
+    cache: _cache,
+    key: 'tasks:${_session.staffId}',
+    refreshOn: _store.changes,
+    fetch: () async {
+      await MockLatency.wait();
+      return [
+        for (final e in _store.tasks.entries)
+          if (e.value['assigneeStaffId'] == _session.staffId) StaffTask.fromJson(e.value, id: e.key),
+      ]..sort(taskOrder);
+    },
+  );
+
+  StaffTask _mine(String id) {
+    final cur = _store.tasks[id];
+    if (cur == null) throw AppException(message: 'This task no longer exists.');
+    final t = StaffTask.fromJson(cur, id: id);
+    if (t.assigneeStaffId != _session.staffId) throw AppException(message: 'This task is assigned to someone else.', statusCode: 403);
+    return t;
+  }
+
+  @override
+  Future<void> start(String id) async {
+    await MockLatency.wait();
+    final t = _mine(id);
+    if (!t.canStart) throw AppException(message: 'This task is already ${t.status.toLowerCase()}.');
+    _store.tasks[id] = {..._store.tasks[id]!, ...startTaskPatch(uid: _session.uid, at: nowUtc())};
+    _store.notify();
+  }
+
+  @override
+  Future<void> complete(String id, {String note = ''}) async {
+    await MockLatency.wait();
+    final t = _mine(id);
+    if (!t.canComplete) throw AppException(message: 'This task is already ${t.status.toLowerCase()}.');
+    _store.tasks[id] = {..._store.tasks[id]!, ...doneTaskPatch(uid: _session.uid, at: nowUtc(), note: note)};
+    _store.notify();
+  }
+}

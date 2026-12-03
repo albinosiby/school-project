@@ -5,13 +5,13 @@ import { auth, db } from "@/lib/firebase";
 import { currentSchoolId, useCollection } from "@/lib/useCollection";
 import type { Student } from "@/features/people/StudentsView";
 import type { Bus, BusStop, Crew, CrewRole, TransportSettings, TripKind } from "./types";
-import { DEFAULT_CHECK_IN_BY, isActiveStudent, isHHmm, licenseStatus } from "./logic";
+import { DEFAULT_CHECK_IN_BY, busLabel, isActiveStudent, isHHmm, licenseStatus } from "./logic";
 export { DEFAULT_CHECK_IN_BY } from "./logic";
 
 /** contract section 2: every write carries updatedAt + updatedBy */
 export const stamp = () => ({ updatedAt: new Date().toISOString(), updatedBy: auth.currentUser?.uid ?? "" });
 export const schoolDoc = (col: string, id: string) => { const sid = currentSchoolId(); if (!sid) throw new Error("Not signed in"); return doc(db, "schools", sid, col, id); };
-export const busLabel = (b: Pick<Bus, "number"> | undefined | null) => (b ? `Bus ${b.number}` : "");
+export { busLabel } from "./logic";
 export const tripId = (date: string, busId: string, kind: TripKind) => `${date}_${busId}_${kind}`;
 export const crewAttId = (date: string, crewId: string) => `${date}_${crewId}`;
 export const ROLE_LABEL: Record<CrewRole, string> = { driver: "Driver", attendant: "Bus staff" };

@@ -1,8 +1,9 @@
 import 'dart:async';
 import '../../../constants/app_constants.dart';
 import '../../../utils/exceptions/app_exception.dart';
-import '../../../utils/helpers/clock.dart' show isLate;
+import '../../../utils/helpers/clock.dart' show isLate, isEarlyOut;
 import '../../../utils/services/firebase/staff_session.dart';
+import '../../profile/models/profile_models.dart' show RoleSettings;
 import '../models/crew_attendance_models.dart';
 import 'crew_attendance_repository_interface.dart';
 
@@ -22,13 +23,15 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
             .snapshots()
             .map((q) => [for (final d in q.docs) CrewDay.fromJson(d.data())]..sort((a, b) => b.date.compareTo(a.date)));
         final policy = _session.col('tr_settings').doc('policy').snapshots().map((s) => '${s.data()?['checkInBy'] ?? AppConstants.defaultCrewCheckInBy}');
+        final roleStream = _session.watchRoleSettings();
         late StreamController<CrewAttendance> out;
         final subs = <StreamSubscription<void>>[];
         CrewDay? t;
         List<CrewDay>? m;
         String? p;
+        RoleSettings? r;
         void push() {
-          if (m != null && p != null) out.add(CrewAttendance(today: t, month: m!, checkInBy: p!));
+          if (m != null && p != null && r != null) out.add(CrewAttendance(today: t, month: m!, checkInBy: r!.checkInOr(p!), checkOutBy: r!.checkOut));
         }
         var seenToday = false;
         out = StreamController(
@@ -36,6 +39,7 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
             subs.add(todayStream.listen((v) { t = v; seenToday = true; push(); }, onError: out.addError));
             subs.add(monthStream.listen((v) { m = v; if (seenToday) push(); }, onError: out.addError));
             subs.add(policy.listen((v) { p = v; if (seenToday) push(); }, onError: out.addError));
+            subs.add(roleStream.listen((v) { r = v; if (seenToday) push(); }, onError: out.addError));
           },
           onCancel: () async {
             for (final s in subs) {
@@ -53,7 +57,8 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
     final ref = _session.col('tr_crew_attendance').doc(CrewDay.idFor(date, _session.crewId));
     if ((await ref.get()).exists) throw AppException(message: 'You already checked in today.');
     final policy = await _session.col('tr_settings').doc('policy').get();
-    final by = '${policy.data()?['checkInBy'] ?? AppConstants.defaultCrewCheckInBy}';
+    final role = await _session.roleSettings();
+    final by = role.checkInOr('${policy.data()?['checkInBy'] ?? AppConstants.defaultCrewCheckInBy}');
     final me = _session.me;
     await ref.set({
       ...CrewDay(
@@ -69,6 +74,7 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
     final now = Clock.now();
     final ref = _session.col('tr_crew_attendance').doc(CrewDay.idFor(isoDay(now), _session.crewId));
     if (!(await ref.get()).exists) throw AppException(message: 'Check in before checking out.');
-    await ref.update({'out': hhmm(now), 'updatedAt': nowUtc(), 'updatedBy': _session.uid});
+    final role = await _session.roleSettings();
+    await ref.update({'out': hhmm(now), if (isEarlyOut(hhmm(now), role.checkOut)) 'earlyOut': true, 'updatedAt': nowUtc(), 'updatedBy': _session.uid});
   }
 }

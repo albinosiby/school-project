@@ -227,7 +227,11 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
       await MockLatency.wait();
       final today = isoDay(DateTime.now());
       final days = _store.crewDays.values.where((d) => d.crewId == _session.crewId && d.date.startsWith(month)).toList()..sort((a, b) => b.date.compareTo(a.date));
-      return CrewAttendance(today: _store.crewDays[CrewDay.idFor(today, _session.crewId)], month: days, checkInBy: _store.checkInBy);
+      final terms = _session.me.terms;
+      return CrewAttendance(
+        today: _store.crewDays[CrewDay.idFor(today, _session.crewId)], month: days,
+        checkInBy: terms.effectiveCheckIn(_store.checkInBy), checkOutAt: terms.checkOut,
+      );
     },
   );
 
@@ -240,7 +244,7 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
     final me = _session.me;
     _store.crewDays[id] = CrewDay(
       crewId: me.id, name: me.name, role: me.role.code, busId: me.busId ?? '', date: isoDay(now), inTime: hhmm(now),
-      status: hhmm(now).compareTo(_store.checkInBy) > 0 ? 'Late' : 'Present',
+      status: checkInStatus(hhmm(now), me.terms.effectiveCheckIn(_store.checkInBy)),
     );
     _store.notify();
   }
@@ -252,7 +256,11 @@ class MockCrewAttendanceRepository implements ICrewAttendanceRepository {
     final id = CrewDay.idFor(isoDay(now), _session.crewId);
     final d = _store.crewDays[id];
     if (d == null) throw AppException(message: 'Check in before checking out.');
-    _store.crewDays[id] = CrewDay(crewId: d.crewId, name: d.name, role: d.role, busId: d.busId, date: d.date, inTime: d.inTime, outTime: hhmm(now), status: d.status, source: d.source, note: d.note);
+    final out = hhmm(now);
+    _store.crewDays[id] = CrewDay(
+      crewId: d.crewId, name: d.name, role: d.role, busId: d.busId, date: d.date, inTime: d.inTime, outTime: out, status: d.status,
+      source: d.source, note: d.note, earlyOut: _session.me.terms.isEarlyOut(out),
+    );
     _store.notify();
   }
 }

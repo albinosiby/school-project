@@ -1,6 +1,7 @@
 import 'package:school_sync/school_sync.dart';
 import 'dart:convert';
 import '../data_store.dart';
+import '../../helpers/role_settings.dart';
 import '../../helpers/staff_profile_sections.dart';
 
 /// Per-collection adapters between the teacher app's local collections and the shared Firestore
@@ -438,6 +439,8 @@ class ProfileAdapter extends StoreAdapter {
         'bank': profileBankOf(self),
         'payments': profilePaymentsOf(self),
         'hrUpdatedAt': '${self['updatedAt'] ?? ''}',
+        // the person's own monthly salary from their role (card v3); null = none set
+        'salary': StaffSalary.fromCard(self)?.toJson(),
       },
     ];
   }
@@ -1332,6 +1335,20 @@ String checkInBy(Remote remote) {
   return RegExp(r'^\d{1,2}:\d{2}$').hasMatch(v) ? v : kCheckInBy;
 }
 
+/// The signed-in person's own card `staff_self/{staffId}` (null until it arrives).
+Rec? selfCardOf(AdapterContext ctx, Remote remote) => _byId(remote, 'staff_self', ctx.staffId);
+
+RemoteQuery selfCardQuery(AdapterContext ctx) => RemoteQuery('staff_self', eq: {'__name__': ctx.staffId});
+
+/// This person's check-in cut-off: their role's `timing.checkIn`, else the policy's [checkInBy].
+String myCheckInBy(AdapterContext ctx, Remote remote) => effectiveCheckInBy(selfCardOf(ctx, remote), checkInBy(remote));
+
+/// [leavePolicy] with this person's per-role quota (`staff_self.leaveQuota[typeId]`) replacing each type's total.
+List<({String id, String name, String type, int total})> myLeavePolicy(AdapterContext ctx, Remote remote) {
+  final self = selfCardOf(ctx, remote);
+  return [for (final p in leavePolicy(remote)) (id: p.id, name: p.name, type: p.type, total: leaveTotalFor(self, p.id, p.total))];
+}
+
 int _mins(String hhmm) {
   final p = hhmm.split(':');
   return (int.tryParse(p.first) ?? 0) * 60 + (p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0);
@@ -1350,15 +1367,16 @@ class LeaveQuotaAdapter extends StoreAdapter {
   @override
   bool get readOnly => true;
   @override
-  Set<String> get sources => {'staff_leaves', 'set_leave_policy'};
+  Set<String> get sources => {'staff_leaves', 'set_leave_policy', 'staff_self'};
   @override
   List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
     RemoteQuery('staff_leaves', eq: {'staffId': ctx.staffId}),
     policyQuery,
+    selfCardQuery(ctx),
   ];
   @override
   List<Rec> build(AdapterContext ctx, Remote remote) => [
-    for (final p in leavePolicy(remote).take(3))
+    for (final p in myLeavePolicy(ctx, remote).take(3))
       {'id': p.id, 'name': p.name, 'short': p.type, 'total': p.total, 'used': usedLeave(ctx, remote, p.type).ceil()},
   ];
 }
@@ -1369,31 +1387,33 @@ class LeaveBalanceAdapter extends StoreAdapter {
   @override
   bool get readOnly => true;
   @override
-  Set<String> get sources => {'set_leave_policy'};
+  Set<String> get sources => {'set_leave_policy', 'staff_self'};
   @override
-  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => const [policyQuery];
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [policyQuery, selfCardQuery(ctx)];
   @override
   List<Rec> build(AdapterContext ctx, Remote remote) => [
-    for (final p in leavePolicy(remote))
+    for (final p in myLeavePolicy(ctx, remote))
       if (p.id != 'DL') {'id': 'lb_${p.id}', 'type': p.type, 'total': p.total},
   ];
 }
 
 /// `att_staff` <-> `staff_attendance/{date}_{staffId}` (§12.1): one doc per day, whatever local id the punch-in used.
-/// The first write of a day (punch in) sends in/status (Late after the policy's `checkInBy`); later writes (punch out)
-/// send `out`, and `in`/`status` only when the check-in time itself changed, so an admin correction is kept.
+/// The first write of a day (punch in) sends in/status (Late after the role's `timing.checkIn`, else the policy's
+/// `checkInBy`); later writes (punch out) send `out` (+ `earlyOut: true` before the role's `timing.checkOut`), and
+/// `in`/`status` only when the check-in time itself changed, so an admin correction is kept.
 class StaffAttendanceAdapter extends StoreAdapter {
   const StaffAttendanceAdapter() : super('att_staff');
 
   static String remoteId(String date, String staffId) => '${date}_$staffId';
 
   @override
-  Set<String> get sources => {'staff_attendance', 'set_leave_policy'};
+  Set<String> get sources => {'staff_attendance', 'set_leave_policy', 'staff_self'};
 
   @override
   List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
     RemoteQuery('staff_attendance', eq: {'staffId': ctx.staffId}),
     policyQuery,
+    selfCardQuery(ctx),
   ];
 
   @override
@@ -1409,6 +1429,7 @@ class StaffAttendanceAdapter extends StoreAdapter {
           'in': d['in'],
           'out': d['out'],
           'status': d['status'] ?? 'Present',
+          'earlyOut': d['earlyOut'] == true,
           'note': d['note'] ?? '',
           'source': d['source'] ?? 'app',
         },
@@ -1421,15 +1442,37 @@ class StaffAttendanceAdapter extends StoreAdapter {
     final cur = _byId(remote, 'staff_attendance', id);
     final inT = row['in'] as String?;
     var status = '${row['status'] ?? 'Present'}';
-    if (inT != null && (status == 'Present' || status == 'Late')) status = _mins(inT) > _mins(checkInBy(remote)) ? 'Late' : 'Present';
+    if (inT != null && (status == 'Present' || status == 'Late')) status = checkInStatus(inT, myCheckInBy(ctx, remote));
+    final out = row['out'] as String?;
+    // no fallback check-out time exists: only a role's `timing.checkOut` makes a check-out early
+    final early = isEarlyOut(out, roleTimingOf(selfCardOf(ctx, remote)).checkOut);
     final data = cur == null
-        ? {'staffId': ctx.staffId, 'date': date, 'in': inT, 'out': row['out'], 'status': status, 'note': row['note'] ?? '', 'source': 'app'}
+        ? {
+            'staffId': ctx.staffId, 'date': date, 'in': inT, 'out': out, 'status': status, 'note': row['note'] ?? '', 'source': 'app',
+            if (early) 'earlyOut': true,
+          }
         : {
-            'out': row['out'],
+            'out': out,
+            if (early) 'earlyOut': true,
             if (inT != cur['in']) ...{'in': inT, 'status': status},
           };
     return [RemoteWrite('staff_attendance', id, stamp(ctx, data))];
   }
+}
+
+/// `att_timing`: this person's check-in cut-off (role timing, else the policy) and role check-out time (`''` = none).
+class StaffTimingAdapter extends StoreAdapter {
+  const StaffTimingAdapter() : super('att_timing');
+  @override
+  bool get readOnly => true;
+  @override
+  Set<String> get sources => {'set_leave_policy', 'staff_self'};
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [policyQuery, selfCardQuery(ctx)];
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) => [
+    {'id': 'timing', 'checkIn': myCheckInBy(ctx, remote), 'checkOut': roleTimingOf(selfCardOf(ctx, remote)).checkOut},
+  ];
 }
 
 /// `att_regs` <-> `staff_regularizations` (§12.1). The teacher creates Pending requests and may edit them only while
@@ -2740,6 +2783,7 @@ List<StoreAdapter> defaultAdapters() => const [
   StaffLeavesAdapter(),
   StaffLeavesAdapter('att_leaves'),
   StaffAttendanceAdapter(),
+  StaffTimingAdapter(),
   RegularizationsAdapter(),
   ExamDutiesAdapter(),
   ExamCandidatesAdapter(),

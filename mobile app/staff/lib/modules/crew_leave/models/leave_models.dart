@@ -47,3 +47,29 @@ class CrewLeave extends Equatable {
   @override
   List<Object?> get props => [id, crewId, type, from, to, reason, name, role, busId, status, appliedAt, decidedBy, decidedAt, decisionNote];
 }
+
+/// Days of one crew leave type taken this year against the role's quota (`staff_self.leaveQuota`).
+class CrewLeaveBalance extends Equatable {
+  const CrewLeaveBalance({required this.type, required this.used, required this.quota});
+  final String type;
+  final int used, quota;
+  int get left => quota - used < 0 ? 0 : quota - used;
+  @override
+  List<Object?> get props => [type, used, quota];
+}
+
+/// One row per crew leave type that has a quota (in [CrewLeave.types] order, then any other quota keys): used = days of
+/// Approved leaves of that type starting in [year]. Empty when the role sets no quota.
+List<CrewLeaveBalance> crewLeaveBalance(Map<String, int> quota, List<CrewLeave> leaves, {required int year}) {
+  final order = [...CrewLeave.types.where(quota.containsKey), ...quota.keys.where((k) => !CrewLeave.types.contains(k))];
+  return [
+    for (final type in order)
+      CrewLeaveBalance(
+        type: type,
+        quota: quota[type]!,
+        used: leaves
+            .where((l) => l.status == 'Approved' && l.type == type && l.from.startsWith('$year-'))
+            .fold<int>(0, (a, l) => a + (l.days < 0 ? 0 : l.days)),
+      ),
+  ];
+}

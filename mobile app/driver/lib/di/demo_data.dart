@@ -77,6 +77,13 @@ class DemoStore {
       address: 'H-42, Sector 21, Gurugram',
       emergencyName: 'Meena Kumar',
       emergencyPhone: '+91 98765 11111',
+      // the Driver role's settings as the server copies them into staff_self (card version 3)
+      terms: RoleTerms(
+        checkIn: '06:30',
+        checkOut: '16:00',
+        leaveQuota: {'Casual': 12, 'Sick': 8},
+        salary: Salary(monthlyPaise: 1700000, asOf: '2026-12-01', lastIncrement: SalaryIncrement(amountPaise: 200000, effectiveFrom: '2026-12-01')),
+      ),
     );
     crew['crw_002'] = const CrewMember(
       id: 'crw_002',
@@ -220,7 +227,8 @@ class DemoStore {
           busId: 'bus_01',
           date: isoDay(day),
           inTime: late ? '06:41' : '06:1${d % 10}',
-          outTime: '16:0${d % 10}',
+          outTime: d == 4 ? '15:20' : '16:0${d % 10}',
+          earlyOut: d == 4,
           status: d == 9
               ? 'Leave'
               : late

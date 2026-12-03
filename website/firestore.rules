@@ -334,7 +334,19 @@ service cloud.firestore {
             : !d.diff(resource.data).affectedKeys().hasAny(['paid', 'balance', 'status', 'statusOverride', 'statusRevision'])))
         && (col != 'fee_claims' || request.method == 'delete' || d.get('status', '') != 'Verified')
         && (col != 'classes' || (request.method == 'create' ? d.get('classTeacherId', '') == ''
-            : request.method == 'delete' || !d.diff(resource.data).affectedKeys().hasAny(['classTeacherId', 'classTeacher'])));
+            : request.method == 'delete' || !d.diff(resource.data).affectedKeys().hasAny(['classTeacherId', 'classTeacher'])))
+        && (col != 'stf_tasks' || request.method == 'delete' || staffTaskOk(d))
+        && (col != 'set_role_policies' || request.method == 'delete' || rolePolicyOk(d));
+    }
+
+    // set_role_policies/{slug} (contract 19): check-in / check-out per designation and leave quota per leave type id.
+    // Admins write it; staff never read it (each person gets their own role fields in staff_self from the server).
+    function rolePolicyOk(d) {
+      return d.keys().hasOnly(['designation', 'checkIn', 'checkOut', 'leaveQuota', 'updatedAt', 'updatedBy', '_o'])
+        && reqText(d, 'designation', 1, 100)
+        && (d.get('checkIn', '') == '' || (d.checkIn is string && d.checkIn.matches('([01][0-9]|2[0-3]):[0-5][0-9]')))
+        && (d.get('checkOut', '') == '' || (d.checkOut is string && d.checkOut.matches('([01][0-9]|2[0-3]):[0-5][0-9]')))
+        && d.get('leaveQuota', {}) is map && d.get('leaveQuota', {}).size() <= 40;
     }
 
     // a parent's leave request: own child, own uid, the child's current class
@@ -582,6 +594,55 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.get('crewId', '') == myCrewId() && d.get('status', '') == 'Pending'
         && !d.keys().hasAny(['decidedBy', 'decidedAt', 'decisionNote']);
+    }
+
+    // ---------- staff tasks (contract 18): stf_tasks/{id}, jobs the office assigns to non-teaching staff ----------
+    // One profile lookup per statement (profile()); the role / staffRole checks come before the session and suspension lookups.
+    function staffTaskOk(d) {
+      return reqText(d, 'title', 1, 120) && reqText(d, 'details', 0, 1000) && reqText(d, 'location', 0, 120)
+        && d.get('priority', '') in ['Low', 'Normal', 'High', 'Urgent'] && isoDay(d.get('dueDate', ''))
+        && (d.get('dueTime', '') == '' || (d.dueTime is string && d.dueTime.matches('[0-2][0-9]:[0-5][0-9]')))
+        && reqText(d, 'assigneeStaffId', 1, 150)
+        && d.get('status', '') in ['Open', 'In progress', 'Done', 'Cancelled']
+        && optionalText(d, 'doneNote', 500) && optionalText(d, 'cancelReason', 500);
+    }
+    // the principal, vice principal and office administrator assign tasks from the staff portal (role staff)
+    function taskAssignerRole(p) { return p.get('role', '') == 'staff' && p.get('staffRole', '') in ['principal', 'vice_principal', 'office_administrator']; }
+    function taskSession(sid, p) { return p.get('schoolId', '') == sid && p.get('staffId', '') != '' && validSession(p) && schoolActiveFor(sid, p); }
+    function staffTaskRead(sid) {
+      let p = profile();
+      return (taskAssignerRole(p) || (p.get('role', '') in ['staff', 'attendant'] && resource.data.get('assigneeStaffId', '') == p.get('staffId', '')))
+        && taskSession(sid, p);
+    }
+    function staffTaskCreate(sid, docId) {
+      let p = profile();
+      let d = request.resource.data;
+      return taskAssignerRole(p) && docId.matches('tsk_[0-9]+_[a-z0-9]+') && staffTaskOk(d) && d.status == 'Open'
+        && d.get('createdBy', '') == request.auth.uid && d.get('updatedBy', '') == request.auth.uid
+        && !d.keys().hasAny(['startedAt', 'doneAt', 'doneNote', 'cancelledAt', 'cancelReason'])
+        && taskSession(sid, p);
+    }
+    // edit, reassign or cancel (with a reason) while the task is Open or In progress; created* never change
+    function staffTaskManage(sid) {
+      let p = profile();
+      let d = request.resource.data;
+      return taskAssignerRole(p) && resource.data.get('status', '') in ['Open', 'In progress'] && staffTaskOk(d)
+        && d.get('createdBy', '') == resource.data.get('createdBy', '') && d.get('createdAt', '') == resource.data.get('createdAt', '')
+        && d.get('updatedBy', '') == request.auth.uid
+        && (d.status != 'Cancelled' || reqText(d, 'cancelReason', 1, 500))
+        && taskSession(sid, p);
+    }
+    // the assignee (Staff app / portal) only moves their own task forward: Open → In progress, Open / In progress → Done
+    function staffTaskProgress(sid) {
+      let p = profile();
+      let d = request.resource.data;
+      let was = resource.data.get('status', '');
+      return p.get('role', '') in ['staff', 'attendant'] && resource.data.get('assigneeStaffId', '') == p.get('staffId', '')
+        && d.diff(resource.data).affectedKeys().hasOnly(['status', 'startedAt', 'doneAt', 'doneNote', 'updatedAt', 'updatedBy'])
+        && d.get('updatedBy', '') == request.auth.uid
+        && ((was == 'Open' && d.get('status', '') == 'In progress' && reqText(d, 'startedAt', 1, 40))
+          || (was in ['Open', 'In progress'] && d.get('status', '') == 'Done' && reqText(d, 'doneAt', 1, 40) && optionalText(d, 'doneNote', 500)))
+        && taskSession(sid, p);
     }
 
     // Staff roles managed by the provisioning function live on users/{uid}. Legacy teacher,
@@ -873,6 +934,12 @@ service cloud.firestore {
           && (isStaffMember(sid) || (hasRole('attendant') && isCrew(sid)))
           && onlyKeys(['read', 'updatedAt', 'updatedBy']) && request.resource.data.read == true;
 
+        // staff tasks (contract 18): assigners (principal, vice principal, office administrator) read all and create / manage;
+        // the assignee (role staff or attendant) reads own tasks and only starts / completes them. Admins: generic rule above.
+        allow read: if col == 'stf_tasks' && signedIn() && staffTaskRead(sid);
+        allow create: if col == 'stf_tasks' && signedIn() && staffTaskCreate(sid, docId);
+        allow update: if col == 'stf_tasks' && signedIn() && (staffTaskManage(sid) || staffTaskProgress(sid));
+
         // bus crew (driver / attendant, contract 14.7): own bus only
         allow read: if isCrew(sid) && (
           // the school, every crew member (the partner card) and the transport settings
@@ -890,8 +957,9 @@ service cloud.firestore {
           || (col == 'tr_crew_attendance' && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myCrewId()))
           || (col == 'tr_crew_leaves' && resource.data.get('crewId', '') == myCrewId())
           || (col == 'com_notices' && resource.data.get('status', '') == 'Published')
-          // own HR card built by the server from Staff & HR (functions/staffSelf.js): profile, licence, emergency contact
-          || (col == 'staff_self' && docId == me().get('staffId', '') && docId != ''));
+          // own HR card built by the server from Staff & HR (functions/staffSelf.js): profile, licence, emergency contact;
+          // own profile photo (staff_hr_photos/{staffId}.image, uploaded by the office)
+          || (col in ['staff_self', 'staff_hr_photos'] && docId == me().get('staffId', '') && docId != ''));
         allow create: if isCrew(sid) && (
           (col in ['tr_trips', 'tr_attendance'] && myBusRecordOk(sid, docId))
           || (col == 'tr_live' && myLiveOk(sid, docId))

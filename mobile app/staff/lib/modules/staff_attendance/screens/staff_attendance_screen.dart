@@ -64,6 +64,7 @@ class _Body extends StatelessWidget {
         outTime: t?.outTime,
         status: t?.status,
         checkInBy: data.checkInBy,
+        earlyOut: t?.earlyOut ?? false,
         busy: action.state.busy,
         onCheckIn: () => action.add(const StaffCheckIn()),
         onCheckOut: () => action.add(const StaffCheckOut()),
@@ -103,7 +104,7 @@ class _Body extends StatelessWidget {
               ListTile(
                 title: Text(fmtIsoDay(d.date), style: T.bodyStrong),
                 subtitle: Text(
-                  '${clock24(d.inTime)} – ${clock24(d.outTime)}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}',
+                  '${clock24(d.inTime)} – ${clock24(d.outTime)}${d.earlyOut ? ' · $kLeftEarly' : ''}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}',
                   style: T.small,
                 ),
                 trailing: Pill(d.status, tone: dayTone(d.status)),

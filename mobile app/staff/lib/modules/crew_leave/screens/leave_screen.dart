@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../config/routes/routes.dart';
+import '../../../core/bloc/data_bloc.dart';
 import '../../../core/widgets/data_view.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../../utils/helpers/clock.dart' show Clock;
 import '../../shared/widgets/crew_widgets.dart';
 import '../../trips/screens/widgets/trip_card.dart';
 import '../bloc/leave_bloc.dart';
@@ -26,13 +28,15 @@ class LeaveScreen extends StatelessWidget {
         fab: FloatingActionButton.extended(onPressed: () => context.push(RoutePaths.applyLeave), backgroundColor: C.primary, foregroundColor: Colors.white, icon: const Icon(Icons.add_rounded), label: const Text('Apply')),
         body: DataView<LeavesBloc, List<CrewLeave>>(
           create: () => getIt<LeavesBloc>(),
-          isEmpty: (l) => l.isEmpty,
-          emptyTitle: 'No leave requests',
-          emptyHint: 'Tap Apply to request leave. The transport office approves it.',
-          emptyIcon: Icons.event_busy_rounded,
           builder: (context, leaves) => ListView(
             padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 90.h),
             children: [
+              _QuotaBalance(leaves: leaves),
+              if (leaves.isEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: 40.h),
+                  child: const AppEmptyState('No leave requests', hint: 'Tap Apply to request leave. The transport office approves it.', icon: Icons.event_busy_rounded),
+                ),
               for (final l in leaves)
                 AppEntryCard(
                   icon: l.type == 'Sick' ? Icons.medical_services_rounded : l.type == 'Emergency' ? Icons.warning_rounded : Icons.beach_access_rounded,
@@ -56,6 +60,43 @@ class LeaveScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// This year's days taken against the role's leave quota, per crew leave type that has one; nothing without a quota.
+class _QuotaBalance extends StatelessWidget {
+  const _QuotaBalance({required this.leaves});
+  final List<CrewLeave> leaves;
+
+  @override
+  Widget build(BuildContext context) => BlocProvider<CrewLeaveQuotaBloc>(
+    create: (_) => getIt<CrewLeaveQuotaBloc>()..add(const LoadData()),
+    child: BlocBuilder<CrewLeaveQuotaBloc, DataState<Map<String, int>>>(
+      builder: (context, s) {
+        final rows = crewLeaveBalance(s.data ?? const {}, leaves, year: Clock.now().year);
+        if (rows.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(bottom: 16.h),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('LEAVE BALANCE ${Clock.now().year}', style: T.capsMuted),
+            SizedBox(height: 8.h),
+            Wrap(spacing: 8.w, runSpacing: 8.h, children: [
+              for (final b in rows)
+                SizedBox(
+                  width: 104.w,
+                  child: StatTile(
+                    key: Key('quota_${b.type}'),
+                    label: b.type,
+                    value: '${b.used}/${b.quota}',
+                    sub: 'used',
+                    tone: b.left == 0 ? Tone.danger : Tone.success,
+                  ),
+                ),
+            ]),
+          ]),
+        );
+      },
     ),
   );
 }

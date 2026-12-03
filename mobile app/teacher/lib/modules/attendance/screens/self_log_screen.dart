@@ -39,7 +39,7 @@ class _SelfLogView extends StatelessWidget {
         children: [
           _TodayCard(s: s),
           SizedBox(height: 14.h),
-          const _TimingsCard(),
+          _TimingsCard(checkInBy: s.checkInBy),
           SizedBox(height: 14.h),
           _MonthCard(s: s),
           SizedBox(height: 14.h),
@@ -72,11 +72,11 @@ class _TodayCard extends StatelessWidget {
     final now = nowHm();
     final logged = inT == null ? 0 : (mins(outT ?? now) - mins(inT)).clamp(0, 24 * 60);
     final pct = (logged / shiftMinutes).clamp(0, 1).toDouble();
-    final onTime = inT != null && mins(inT) <= mins(onTimeBy);
+    final onTime = inT != null && mins(inT) <= mins(s.checkInBy);
     final early = mins(now) < mins(unlockAt);
 
     final (headline, tone, icon) = outT != null
-        ? ('Day complete', Tone.success, Icons.check_circle_rounded)
+        ? (row!.earlyOut ? ('Day complete • Left early', Tone.warning, Icons.check_circle_rounded) : ('Day complete', Tone.success, Icons.check_circle_rounded))
         : inT != null
             ? (onTime ? 'Checked in • On time' : 'Checked in • Late', onTime ? Tone.success : Tone.warning, Icons.fingerprint_rounded)
             : ('Not checked in yet', Tone.neutral, Icons.fingerprint_rounded);
@@ -84,7 +84,7 @@ class _TodayCard extends StatelessWidget {
         ? 'You logged ${_hm(logged)} today.'
         : inT != null
             ? (early ? 'Check-out opens at ${t12(unlockAt)}. Shift ends ${t12(shiftEnd)}.' : 'Check-out is open. Shift ends ${t12(shiftEnd)}.')
-            : 'Check in by ${t12(onTimeBy)} to be on time.';
+            : 'Check in by ${t12(s.checkInBy)} to be on time.';
 
     return PanelCard(
       padding: EdgeInsets.all(16.r),
@@ -159,7 +159,12 @@ class _TodayCard extends StatelessWidget {
                 children: [
                   Icon(Icons.check_rounded, size: 18.r, color: C.successDark),
                   SizedBox(width: 8.w),
-                  Expanded(child: Text('Checked out at ${t12(outT)}. See you tomorrow.', style: T.smallStrong.copyWith(color: C.successDark))),
+                  Expanded(
+                    child: Text(
+                      row!.earlyOut ? 'Checked out at ${t12(outT)} • Left early.' : 'Checked out at ${t12(outT)}. See you tomorrow.',
+                      style: T.smallStrong.copyWith(color: C.successDark),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -216,7 +221,8 @@ class _Connector extends StatelessWidget {
 
 /// The shift window and cut-offs every check-in is judged against.
 class _TimingsCard extends StatelessWidget {
-  const _TimingsCard();
+  const _TimingsCard({required this.checkInBy});
+  final String checkInBy;
   @override
   Widget build(BuildContext context) {
     final total = mins(shiftEnd) - mins(shiftStart);
@@ -258,7 +264,7 @@ class _TimingsCard extends StatelessWidget {
                   ),
                   Positioned(
                     left: 0,
-                    width: box.maxWidth * at(onTimeBy),
+                    width: box.maxWidth * at(checkInBy),
                     top: 12.h,
                     child: Container(height: 8.h, decoration: BoxDecoration(color: C.success, borderRadius: BorderRadius.horizontal(left: Radius.circular(R.pill)))),
                   ),
@@ -268,7 +274,7 @@ class _TimingsCard extends StatelessWidget {
                     top: 12.h,
                     child: Container(height: 8.h, decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.horizontal(right: Radius.circular(R.pill)))),
                   ),
-                  for (final (hm, color) in [(onTimeBy, C.success), (unlockAt, C.primary)])
+                  for (final (hm, color) in [(checkInBy, C.success), (unlockAt, C.primary)])
                     Positioned(
                       left: box.maxWidth * at(hm) - 7.r,
                       top: 9.h,
@@ -287,7 +293,7 @@ class _TimingsCard extends StatelessWidget {
             children: [
               _Timing('Shift starts', t12(shiftStart), Tone.neutral),
               SizedBox(width: 8.w),
-              _Timing('On time until', t12(onTimeBy), Tone.success),
+              _Timing('On time until', t12(checkInBy), Tone.success),
               SizedBox(width: 8.w),
               _Timing('Check-out from', t12(unlockAt), Tone.brand),
               SizedBox(width: 8.w),
@@ -295,7 +301,7 @@ class _TimingsCard extends StatelessWidget {
             ],
           ),
           SizedBox(height: 10.h),
-          Text('Check in after ${t12(onTimeBy)} counts as late. Checking out before ${t12(unlockAt)} is logged as a short day.', style: T.small),
+          Text('Check in after ${t12(checkInBy)} counts as late. Checking out before ${t12(unlockAt)} is logged as a short day.', style: T.small),
           SizedBox(height: 14.h),
           const Divider(height: 1, color: C.border),
           SizedBox(height: 12.h),
@@ -591,8 +597,10 @@ class _DayRow extends StatelessWidget {
                 Text(times, style: T.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
                 SizedBox(height: 2.h),
                 Text(
-                  total != null ? '${_hm(total)} logged' : (isToday && inT != null ? 'Ongoing' : r.status == 'Leave' ? fmtKey(r.date, 'MMM d, yyyy') : 'Incomplete day'),
-                  style: T.small,
+                  total != null
+                      ? '${_hm(total)} logged${r.earlyOut ? ' • Left early' : ''}'
+                      : (isToday && inT != null ? 'Ongoing' : r.status == 'Leave' ? fmtKey(r.date, 'MMM d, yyyy') : 'Incomplete day'),
+                  style: r.earlyOut ? T.small.copyWith(color: C.warningDark) : T.small,
                 ),
               ],
             ),

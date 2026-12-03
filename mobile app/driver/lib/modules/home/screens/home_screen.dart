@@ -261,7 +261,7 @@ class _CheckInCard extends StatelessWidget {
             final (icon, tone, title, caption) = today == null
                 ? (Icons.login_rounded, Tone.warning, 'Not checked in', 'Check in by ${clock24(state.data?.checkInBy)} to be on time')
                 : today.punchedOut
-                ? (Icons.task_alt_rounded, Tone.success, 'Shift complete', 'In ${clock24(today.inTime)} • Out ${clock24(today.outTime)}')
+                ? (Icons.task_alt_rounded, Tone.success, 'Shift complete', 'In ${clock24(today.inTime)} • Out ${clock24(today.outTime)}${today.earlyOut ? ' • Left early' : ''}')
                 : (Icons.badge_rounded, Tone.success, 'On duty since ${clock24(today.inTime)}', today.status == 'Late' ? 'Marked late today' : 'Marked present');
             return AppCard(
               radius: R.xl,

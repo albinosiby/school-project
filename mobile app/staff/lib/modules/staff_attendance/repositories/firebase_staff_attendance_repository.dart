@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/services/firebase/staff_session.dart';
+import '../../profile/models/profile_models.dart' show RoleSettings;
 import '../../staff_leave/models/staff_leave_models.dart' show LeavePolicy;
 import '../models/staff_attendance_models.dart';
 import 'staff_attendance_repository_interface.dart';
@@ -23,14 +24,16 @@ class FirebaseStaffAttendanceRepository implements IStaffAttendanceRepository {
       (q) => [for (final d in q.docs) Regularization.fromJson(d.data(), id: d.id)]..sort((a, b) => b.at.compareTo(a.at)),
     );
     final policy = _session.col('set_leave_policy').doc('policy').snapshots().map((s) => LeavePolicy.fromJson(s.data()).checkInBy);
-    return combineLatestAll([todayDoc, days, regs, policy]).map((v) {
+    return combineLatestAll([todayDoc, days, regs, policy, _session.watchRoleSettings()]).map((v) {
       final all = v[1] as List<StaffDay>;
+      final role = v[4] as RoleSettings;
       return StaffAttendanceMonth(
         month: month,
         today: v[0] as StaffDay?,
         days: [for (final d in all) if (d.date.startsWith(month)) d],
         regularizations: v[2] as List<Regularization>,
-        checkInBy: v[3] as String,
+        checkInBy: role.checkInOr(v[3] as String),
+        checkOutBy: role.checkOut,
       );
     });
   });
@@ -43,7 +46,9 @@ class FirebaseStaffAttendanceRepository implements IStaffAttendanceRepository {
     final cur = await ref.get();
     if (cur.exists && '${cur.data()?['in'] ?? ''}'.isNotEmpty) throw AppException(message: 'You already checked in today.');
     final policy = await _session.col('set_leave_policy').doc('policy').get();
-    await ref.set(checkInDoc(staffId: _session.staffId, uid: _session.uid, date: date, time: hhmm(now), checkInBy: LeavePolicy.fromJson(policy.data()).checkInBy));
+    final role = await _session.roleSettings();
+    final by = role.checkInOr(LeavePolicy.fromJson(policy.data()).checkInBy);
+    await ref.set(checkInDoc(staffId: _session.staffId, uid: _session.uid, date: date, time: hhmm(now), checkInBy: by));
   }
 
   @override
@@ -51,7 +56,8 @@ class FirebaseStaffAttendanceRepository implements IStaffAttendanceRepository {
     final now = Clock.now();
     final ref = _session.col('staff_attendance').doc(StaffDay.idFor(isoDay(now), _session.staffId));
     if (!(await ref.get()).exists) throw AppException(message: 'Check in before checking out.');
-    await ref.update(checkOutPatch(staffId: _session.staffId, uid: _session.uid, time: hhmm(now)));
+    final role = await _session.roleSettings();
+    await ref.update(checkOutPatch(staffId: _session.staffId, uid: _session.uid, time: hhmm(now), checkOutBy: role.checkOut));
   }
 
   @override

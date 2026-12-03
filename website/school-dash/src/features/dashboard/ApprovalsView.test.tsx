@@ -126,3 +126,49 @@ describe("Approvals: batch, clarification and routing policies", () => {
     expect(writesTo("approval_policies")).toEqual([expect.objectContaining({ op: "update", id: "pol_1", data: expect.objectContaining({ enabled: false }) })]);
   });
 });
+
+describe("Approvals: transport crew leave (read from tr_crew_leaves, contract 14.12)", () => {
+  const crewSeed = {
+    tr_crew: [{ id: "crw_td", name: "Test Driver", role: "driver", status: "Active", busId: "bus_10", bus: "BUS-10" }, { id: "crw_sp", name: "Suresh", role: "driver", status: "Active" }],
+    tr_buses: [{ id: "bus_10", number: "BUS-10", driverId: "crw_td", driver: "Test Driver" }],
+    tr_crew_leaves: [{ id: "lv_td", crewId: "crw_td", name: "Test Driver", role: "driver", busId: "bus_10", type: "Sick", from: "2099-12-04", to: "2099-12-05", days: 2, reason: "Fever",
+      status: "Pending", appliedAt: "2099-12-03T04:00:00.000Z" }],
+  };
+
+  it("shows the driver's request labelled as transport leave and counts it as pending", () => {
+    setup(crewSeed);
+    const row = rowOf("Test Driver");
+    expect(within(row).getByText("Transport leave · Sick")).toBeInTheDocument();
+    expect(within(row).getByText("Driver · BUS-10 · 2 days · 2099-12-04 to 2099-12-05")).toBeInTheDocument();
+    // DashHeader counter + the All tab: staff leave mirror, fee, crew leave
+    expect(screen.getByText("3 Pending")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /All Approvals.*3/ })).toBeInTheDocument();
+  });
+
+  it("Authorize opens the crew approval with the replacement picker and writes through the shared decision", async () => {
+    const { user } = setup(crewSeed);
+    await user.click(within(rowOf("Test Driver")).getByRole("button", { name: "Authorize" }));
+    const d = dialog("Approve leave");
+    await user.selectOptions(field("Replacement driver (optional)", d), "crw_sp");
+    await user.click(within(d).getByRole("button", { name: "Approve" }));
+    expect(getRow("tr_crew_leaves", "lv_td")).toMatchObject({ status: "Approved", decidedBy: ADMIN_UID });
+    expect(getRow("tr_covers", "cov_lv_td")).toMatchObject({ coverCrewId: "crw_sp", status: "scheduled" });
+    expect(writesTo("approvals")).toHaveLength(0);
+  });
+
+  it("Reject stores the reason on the crew leave; Reopen clears the decision", async () => {
+    const { user } = setup(crewSeed);
+    await user.click(within(rowOf("Test Driver")).getByRole("button", { name: "Reject" }));
+    const d = dialog("Reject request");
+    await user.type(field("Reason for rejection", d), "No spare driver");
+    await user.click(within(d).getByRole("button", { name: "Reject" }));
+    expect(getRow("tr_crew_leaves", "lv_td")).toMatchObject({ status: "Rejected", decisionNote: "No spare driver" });
+    expect(writesTo("approvals")).toHaveLength(0);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "rejected");
+    await user.click(within(rowOf("Test Driver")).getByRole("button", { name: "Reopen" }));
+    const l = getRow<Record<string, unknown>>("tr_crew_leaves", "lv_td")!;
+    expect(l.status).toBe("Pending");
+    expect(l).not.toHaveProperty("decidedBy");
+  });
+});
+

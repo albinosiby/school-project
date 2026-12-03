@@ -2,6 +2,8 @@
 // every function takes the rows the screens already read and returns what they show, so it can be unit tested.
 import { inr } from "@/lib/format";
 import { addDays, CATS, parse, toIso, type Alert, type Approval, type CalEvent, type CatId, type Notif } from "./data";
+import { CREW_SOURCE, crewApprovalRow } from "@/features/transport/crewLeaveLogic";
+import type { Bus, Crew, CrewLeave } from "@/features/transport/types";
 
 /* ---------- timestamps ---------- */
 /** updatedAt / createdAt may be an ISO string, epoch ms or a Firestore Timestamp; 0 when unknown */
@@ -117,6 +119,13 @@ export const turnaround = (r: Pick<Approval, "submitted" | "decidedAt">) => {
 };
 export const fmtHrs = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} hrs`);
 export const avg = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
+/**
+ * The inbox: the stored approvals rows plus one row per transport crew leave, read from tr_crew_leaves (contract 14.12; no
+ * mirror is stored, so withdrawn or deleted crew requests simply disappear). Counters count pending rows of this list.
+ */
+export const withCrewLeaves = (approvals: Approval[], crewLeaves: CrewLeave[], crew: Crew[], buses: Bus[]): Approval[] =>
+  [...approvals.filter((a) => a.source !== CREW_SOURCE), ...crewLeaves.map((l) => crewApprovalRow(l, crew, buses))];
+export const pendingCount = (rows: Pick<Approval, "status">[]) => rows.filter((r) => r.status === "pending").length;
 /** the ids of `ids` that are still pending (a decision never touches an already decided row) */
 export const pendingOnly = (rows: Approval[], ids: string[]) => ids.filter((id) => rows.find((r) => r.id === id)?.status === "pending");
 /** the staff_leaves patch written when an approval mirror is decided (contract 9); reopening clears the decision */

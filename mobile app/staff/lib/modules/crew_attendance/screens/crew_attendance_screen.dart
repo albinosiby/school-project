@@ -6,6 +6,7 @@ import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../../utils/helpers/clock.dart' show Clock, isoMonth;
+import '../../shared/widgets/check_in_card.dart' show kLeftEarly;
 import '../../shared/widgets/crew_widgets.dart';
 import '../../trips/screens/widgets/trip_card.dart';
 import '../bloc/crew_attendance_bloc.dart';
@@ -50,6 +51,7 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
                     Row(children: [
                       Expanded(child: Text(today == null ? 'Not checked in' : today.punchedOut ? 'Shift complete' : 'On duty', style: T.h1)),
                       if (today != null) Pill(today.status, tone: today.status == 'Present' ? Tone.success : today.status == 'Late' ? Tone.warning : Tone.danger),
+                      if (today != null && today.punchedOut && today.earlyOut) ...[SizedBox(width: 6.w), const Pill(kLeftEarly, tone: Tone.warning)],
                     ]),
                     SizedBox(height: 12.h),
                     Row(children: [
@@ -93,7 +95,7 @@ class _CrewAttendanceScreenState extends State<CrewAttendanceScreen> {
                       if (i > 0) const Divider(height: 1, color: C.border),
                       ListTile(
                         title: Text(fmtTripDate(d.date), style: T.bodyStrong),
-                        subtitle: Text('${clock24(d.inTime)} – ${clock24(d.outTime)}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}', style: T.small),
+                        subtitle: Text('${clock24(d.inTime)} – ${clock24(d.outTime)}${d.earlyOut ? ' · $kLeftEarly' : ''}${d.source == 'admin' ? ' · corrected by office' : ''}${d.note.isEmpty ? '' : ' · ${d.note}'}', style: T.small),
                         trailing: Pill(d.status, tone: d.status == 'Present' ? Tone.success : d.status == 'Late' ? Tone.warning : d.status == 'Leave' ? Tone.purple : Tone.danger),
                       ),
                     ],

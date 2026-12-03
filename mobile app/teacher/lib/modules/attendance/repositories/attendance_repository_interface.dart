@@ -10,7 +10,10 @@ abstract class IAttendanceRepository {
 
   Future<List<StaffLog>> getStaffLogs();
   Future<void> punchIn(StaffLog log);
+  /// Records the check-out; flags `earlyOut` when [time] is before the role's check-out time.
   Future<void> punchOut(String id, String time);
+  /// This person's check-in cut-off and role check-out time.
+  Future<StaffTiming> getTiming();
   Future<List<Regularization>> getRegularizations();
   Future<void> addRegularization(Regularization r);
 

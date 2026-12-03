@@ -238,3 +238,25 @@ describe("Bus detail: students and crew", () => {
     expect(await screen.findByText("Suresh Yadav removed from Bus 14")).toBeInTheDocument();
   });
 });
+
+describe("Replacement crew on the bus (contract 14.12)", () => {
+  const cover = { id: "cov_lv1", leaveId: "lv1", busId: "bus_02", bus: "Bus 15", role: "driver", absentCrewId: "crw_003", absentName: "Vijay Singh", coverCrewId: "crw_009", coverName: "Ravi",
+    coverPrevBusId: "", from: "2026-12-04", to: "2026-12-05", status: "active" };
+  it("the bus list and the bus details show who is covering, for whom and until when", () => {
+    seed({ tr_buses: [bus14, { ...bus15, number: "BUS-15", driverId: "crw_009", driver: "Ravi" }], tr_crew: crew, students: kids, tr_covers: [cover] });
+    renderUI(<BusesPanel />);
+    expect(screen.getByText("Ravi, covering for Vijay Singh until 5 Dec")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "BUS-15" })).toBeInTheDocument();
+  });
+  it("a scheduled or ended cover is not shown on the bus", () => {
+    seed({ tr_buses: [bus14, bus15], tr_crew: crew, students: kids, tr_covers: [{ ...cover, status: "scheduled" }] });
+    renderUI(<BusesPanel />);
+    expect(screen.queryByText(/covering for/)).not.toBeInTheDocument();
+    expect(screen.getByText("Vijay Singh")).toBeInTheDocument();
+  });
+  it("bus details name the cover in the driver card", () => {
+    seed({ tr_buses: [bus14, { ...bus15, driverId: "crw_009", driver: "Ravi" }], tr_crew: crew, students: kids, tr_covers: [cover] });
+    renderUI(<BusDetailsView busId="bus_02" />);
+    expect(screen.getByText("Ravi, covering for Vijay Singh until 5 Dec")).toBeInTheDocument();
+  });
+});

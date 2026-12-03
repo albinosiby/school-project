@@ -22,13 +22,20 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
             .snapshots()
             .map((q) => [for (final d in q.docs) CrewDay.fromJson(d.data())]..sort((a, b) => b.date.compareTo(a.date)));
         final policy = _session.col('tr_settings').doc('policy').snapshots().map((s) => '${s.data()?['checkInBy'] ?? AppConstants.defaultCheckInBy}');
+        final self = _session.staffSelfDoc;
+        // the role's timing from the own HR card; no card (older login, rules, offline) = the school's policy alone
+        final termsStream = self == null
+            ? Stream.value(RoleTerms.none)
+            : self.snapshots().map((s) => RoleTerms.fromCard(s.data())).transform(
+                StreamTransformer<RoleTerms, RoleTerms>.fromHandlers(handleError: (_, _, sink) => sink.add(RoleTerms.none)));
         late StreamController<CrewAttendance> out;
         final subs = <StreamSubscription<void>>[];
         CrewDay? t;
         List<CrewDay>? m;
         String? p;
+        RoleTerms? r;
         void push() {
-          if (m != null && p != null) out.add(CrewAttendance(today: t, month: m!, checkInBy: p!));
+          if (m != null && p != null && r != null) out.add(CrewAttendance(today: t, month: m!, checkInBy: r!.effectiveCheckIn(p!), checkOutAt: r!.checkOut));
         }
         var seenToday = false;
         out = StreamController(
@@ -36,6 +43,7 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
             subs.add(todayStream.listen((v) { t = v; seenToday = true; push(); }, onError: out.addError));
             subs.add(monthStream.listen((v) { m = v; if (seenToday) push(); }, onError: out.addError));
             subs.add(policy.listen((v) { p = v; if (seenToday) push(); }, onError: out.addError));
+            subs.add(termsStream.listen((v) { r = v; if (seenToday) push(); }));
           },
           onCancel: () async {
             for (final s in subs) {
@@ -53,12 +61,12 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
     final ref = _session.col('tr_crew_attendance').doc(CrewDay.idFor(date, _session.crewId));
     if ((await ref.get()).exists) throw AppException(message: 'You already checked in today.');
     final policy = await _session.col('tr_settings').doc('policy').get();
-    final by = '${policy.data()?['checkInBy'] ?? AppConstants.defaultCheckInBy}';
+    final by = (await _terms()).effectiveCheckIn('${policy.data()?['checkInBy'] ?? AppConstants.defaultCheckInBy}');
     final me = _session.me;
     await ref.set({
       ...CrewDay(
         crewId: _session.crewId, name: me?.name ?? _session.user?.name ?? '', role: _session.role.code, busId: _session.busId,
-        date: date, inTime: hhmm(now), status: hhmm(now).compareTo(by) > 0 ? 'Late' : 'Present', source: 'app',
+        date: date, inTime: hhmm(now), status: checkInStatus(hhmm(now), by), source: 'app',
       ).toJson(),
       'updatedAt': nowUtc(), 'updatedBy': _session.uid,
     });
@@ -69,6 +77,19 @@ class FirebaseCrewAttendanceRepository implements ICrewAttendanceRepository {
     final now = DateTime.now();
     final ref = _session.col('tr_crew_attendance').doc(CrewDay.idFor(isoDay(now), _session.crewId));
     if (!(await ref.get()).exists) throw AppException(message: 'Check in before checking out.');
-    await ref.update({'out': hhmm(now), 'updatedAt': nowUtc(), 'updatedBy': _session.uid});
+    final out = hhmm(now);
+    final early = (await _terms()).isEarlyOut(out);
+    await ref.update({'out': out, if (early) 'earlyOut': true, 'updatedAt': nowUtc(), 'updatedBy': _session.uid});
+  }
+
+  /// The role's settings from the own `staff_self` card, read once; none when there is no card or it cannot be read.
+  Future<RoleTerms> _terms() async {
+    final self = _session.staffSelfDoc;
+    if (self == null) return RoleTerms.none;
+    try {
+      return RoleTerms.fromCard((await self.get()).data());
+    } catch (_) {
+      return RoleTerms.none;
+    }
   }
 }

@@ -25,6 +25,8 @@ import '../modules/staff_leave/repositories/firebase_staff_leave_repository.dart
 import '../modules/staff_leave/repositories/staff_leave_repository_interface.dart';
 import '../modules/students/repositories/firebase_student_repository.dart';
 import '../modules/students/repositories/student_repository_interface.dart';
+import '../modules/tasks/repositories/firebase_task_repository.dart';
+import '../modules/tasks/repositories/task_repository_interface.dart';
 import '../modules/trips/repositories/firebase_trip_repository.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
 import '../utils/services/firebase/push_notification_service.dart';
@@ -61,4 +63,5 @@ void registerFirebaseRepositories(GetIt getIt, {StaffSession? session, PushNotif
   getIt.registerLazySingleton<IAttendanceRepository>(() => FirebaseAttendanceRepository(s));
   getIt.registerLazySingleton<ICrewAttendanceRepository>(() => FirebaseCrewAttendanceRepository(s));
   getIt.registerLazySingleton<ILeaveRepository>(() => FirebaseLeaveRepository(s));
+  getIt.registerLazySingleton<IStaffTaskRepository>(() => FirebaseStaffTaskRepository(s));
 }

@@ -594,7 +594,7 @@ transport record. Everything is under `schools/{sid}`; ids and stamps follow §2
 ### 14.1 Accounts and crew
 - `tr_crew/{id}` (id `crw_001`…): `{name, role: "driver"|"attendant", empId ("TR-1001"), phone, email, authUid?, status:
   "Active"|"On leave"|"Inactive", busId?: string, bus?: string (display "Bus 14", kept by the admin web), licenseNo?,
-  licenseExpiry? (YYYY-MM-DD), joined?, address?, emergencyName?, emergencyPhone?, photoUrl?, leaveFrom?, leaveTo?, leaveReason?}`.
+  licenseExpiry? (YYYY-MM-DD), joined?, address?, emergencyName?, emergencyPhone?, photoUrl?, leaveFrom?, leaveTo?, leaveReason?}, coverFor?, coverUntil?}` (`coverFor`/`coverUntil`: only while covering another bus, written by functions, §14.12).
 - Admin web > Transport > Drivers / Bus staff adds a crew member with a required unique email → the admin web creates the
   Auth login exactly like a staff login (§1: secondary app, random password, password-reset invite), writes
   `users/{uid} = {schoolId, role: "driver"|"attendant", crewId, email, name, createdAt}` and stores `authUid` on the crew doc.
@@ -679,7 +679,8 @@ transport record. Everything is under `schools/{sid}`; ids and stamps follow §2
   crew member and may correct a day (`source: "admin"`).
 - `tr_crew_leaves/{id}`: `{crewId, name, role, busId, type ("Casual"|"Sick"|"Emergency"|"Other"), from, to, days, reason,
   status: "Pending"|"Approved"|"Rejected", appliedAt, decidedBy?, decidedAt?, decisionNote?}`. Crew create and edit/withdraw
-  while Pending; admin decides in Transport > Leaves. Function `onCrewLeaveRequested` adds an admin bell row
+  while Pending; admin decides in Transport > Leaves, Staff & HR > Leave requests or the Approvals inbox (all three read
+  `tr_crew_leaves` directly and share one decision function, §14.12). Function `onCrewLeaveRequested` adds an admin bell row
   (`category: "approvals"`, href `/transport?tab=leaves`).
 
 ### 14.6 Notices
@@ -774,10 +775,53 @@ The crew's phone shares the bus's GPS while a trip runs; guardians see it on Tra
 Drivers (Driver app, token `app: "driver"`) and bus helpers (Edvio Staff app, `app: "staff"`, also an `stf_notifications` row, §17)
 get a push for: a published notice whose audience passes the crew test of §14.6 (route `/notices/{id}`); a `tr_crew_leaves`
 decision (`onCrewLeaveDecided`; driver `/profile/leave`, helper `/leave`); being allotted to, moved between or taken off a bus
-(`onCrewBusChanged` on `tr_crew.busId`; driver `/home`, helper `/bus`); and a check-in reminder in the 15 minutes before
+(`onCrewBusChanged` on `tr_crew.busId`; driver `/home`, helper `/bus`; "Covering BUS-10 until 5 Dec" while `coverFor` is set, nothing
+when a cover ends); being assigned as a replacement (§14.12); and a check-in reminder in the 15 minutes before
 `tr_settings/policy.checkInBy` (default 06:30) for Active crew on a bus who have not checked in and are not on leave
 (`crewCheckInReminders`, every 15 minutes 04:00–11:45 IST, Monday–Saturday, one per crew member per day). Texts and routes:
 `functions/crewNotices.js` and `functions/staffInbox.js`; delivery: `appMessaging().direct()`.
+
+### 14.12 Crew leave everywhere the office decides leave; replacement (cover) crew (2026-12-03)
+**Where crew leave shows.** `tr_crew_leaves` (§14.5) is listed, Pending and decided, in Transport > Leaves, Staff & HR > Leave
+requests (labelled Transport, "Driver · BUS-10" / "Bus helper · BUS-10") and the Approvals inbox (row id `crl_{leaveId}`, `kind:
+"leave"`, `dept: "Transport"`, `source: "tr_crew_leaves"`, `sourceId`). The admin web reads `tr_crew_leaves` on the client; no
+`approvals` mirror is stored, so a withdrawn (deleted) request simply disappears and needs no cleanup. Pending crew leave counts in
+every pending-approval counter (Approvals chip, dashboard KPI, Staff & HR tab). Approve, Reject and Reopen from any of the three
+places run the same function (`school-dash/src/features/transport/crewLeaves.ts decideCrewLeave`), so each writes exactly what
+Transport > Leaves writes: `status`, `decidedBy`, `decidedAt`, `decisionNote` (removed, never "", when empty or reopened),
+`tr_crew.status = "On leave"` + `leaveFrom/leaveTo/leaveReason` when the approved leave includes today (undone on reject / reopen),
+and the replacement below. A rejection needs a reason of 5+ characters.
+
+**Replacement.** `tr_covers/{id}`, id `cov_{leaveId}`:
+`{leaveId, busId, bus (label, "BUS-10" kept as is, else "Bus 14"), role: "driver"|"attendant", absentCrewId, absentName, coverCrewId,
+coverName, coverPrevBusId ("" if the cover had no bus), from, to (YYYY-MM-DD, the leave's dates), status:
+"scheduled"|"active"|"ended"|"cancelled", createdAt, createdBy, updatedAt, updatedBy, activatedAt?, endedAt?}`.
+- Admin web: approving a crew leave (any of the three places) offers an optional "Replacement driver" / "Replacement helper";
+  an approved leave whose dates are not over has Assign / Change / Remove replacement. Candidates: Active crew of the same role,
+  not the absent person, not on Approved leave overlapping the dates, not covering overlapping dates; each shows their own bus
+  or "Spare", and choosing one with a bus warns "BUS-7 will have no driver on these days." Assign / Change writes the whole doc
+  with `status: "scheduled"` (`createdAt/createdBy` kept); Remove, Reject and Reopen set `status: "cancelled"` (the doc stays).
+  The leave row shows "Replacement: X"; Buses and Bus details show an active cover as "X, covering for Y until 5 Dec".
+- Rules: the generic school rules (admin, product owner) only; crew, staff, teachers and parents neither read nor write it
+  (`tools/rules_test/busCovers.mjs`). No rule change.
+- Functions (`functions/busCovers.js`, pure planners unit tested in `busCovers.test.js`):
+  - **Activate** when today (IST) is within from..to: the cover's `tr_crew` gets `busId` = busId, `bus` = label, `coverFor` =
+    absentCrewId, `coverUntil` = to; `tr_buses/{busId}.{driverId,driver}` (or `{attendantId,attendant}`) = the cover; if the cover
+    came from another bus, that bus's seat is cleared for the period (`coverPrevBusId` is refreshed from the cover's own busId at
+    first activation); `status: "active"`, `activatedAt`. The absent person's `tr_crew.busId` never changes.
+  - **End** (today > to, or cancelled / changed / deleted while active): the cover's `busId`/`bus` go back to `coverPrevBusId` when
+    that bus's seat is still free (else no bus), `coverFor`/`coverUntil` are removed; the bus's seat goes back to the absent
+    person if their `busId` is still that bus (else it is cleared); the previous bus gets the cover back; `status: "ended"`
+    (or stays `"cancelled"`), `endedAt`. A scheduled cover whose dates passed without running becomes `"ended"`.
+  - `onBusCoverWritten` (`onDocumentWritten` on `tr_covers`) applies a write at once; `busCoversDaily` (00:10 Asia/Kolkata) activates
+    and ends covers for the day (query `status in [scheduled, active]`, single-field index). Both run in transactions, write only
+    changed fields (stamped `updatedBy: "functions"`) and are safe to re-run.
+  - Push: the cover gets one notice when assigned (new doc, another person, or re-assigned after a cancel; not when it activates):
+    "Cover duty" / "You're covering BUS-10 · 4–5 Dec · for Test Driver", driver route `/home`, helper `/bus`, dedupe source
+    `cover:{coverId}:{coverCrewId}`. `onCrewBusChanged` then says "Covering BUS-10 until 5 Dec" when the bus changes with
+    `coverFor` set, and nothing when a cover ends.
+- Driver and Staff apps: no change. Their rules derive the bus from `tr_crew.busId` (§14.7), so the cover gets that bus's trips,
+  students, check-in and live location for the period, and their own bus back afterwards.
 
 ## 15. Scheduled circulars (2026-11-04)
 - `com_notices` with `status: "Scheduled"` and `sentAt` (ISO publish time) are published by the function
@@ -852,3 +896,79 @@ everyone else signs in here with the email and password from Staff & HR (`setSta
   `app == "staff"` tokens (`appFor` in appMessaging.js). Data `{type, route}`; routes `/home`, `/attendance`, `/leave`, `/notices`,
   `/notices/{id}`, `/notifications`, `/bus`, `/bus/trips/{id}`.
 
+
+## 18. Staff tasks (2026-12-03)
+
+Jobs the office gives non-teaching staff (electrician, plumber, cleaner, housekeeping…): assigned on the web, done in the
+Edvio Staff app (§17).
+
+- **Doc** `schools/{sid}/stf_tasks/{id}`, id `tsk_{ms}_{rand}`:
+  `{title (1–120), details (≤1000), location (≤120), priority: "Low"|"Normal"|"High"|"Urgent", dueDate: "YYYY-MM-DD",
+  dueTime?: "HH:mm" (absent or "" = no time; overdue then means after the end of dueDate), assigneeStaffId, assigneeName,
+  assigneeDesignation, status: "Open"|"In progress"|"Done"|"Cancelled", createdAt, createdBy (uid), createdByName,
+  startedAt?, doneAt?, doneNote? (≤500), cancelledAt?, cancelReason? (≤500), updatedAt, updatedBy}`. Timestamps are ISO
+  strings (§2). Overdue = Open / In progress past dueDate (+dueTime), judged on the school clock.
+- **Assigners:** school admins on the dashboard (`/tasks`, nav "Staff Tasks"; `?id=` opens a task) and staff with
+  `users.role == "staff"` and `staffRole` in `principal | vice_principal | office_administrator` in the staff portal
+  (`/me/tasks`). They read every task, create (status `Open`, `createdBy == auth uid`, no progress fields), and while the
+  task is Open / In progress edit, reassign or cancel it (`Cancelled` needs `cancelReason`); `createdAt` / `createdBy` never
+  change. Only admins delete.
+- **Assignees:** active non-teaching staff with a Staff app login: the staff record has `authUid` and a `staffRole` of
+  `principal | vice_principal | accountant | office_administrator | office_staff | general_staff | helper` (users.role `staff`
+  or `attendant`); never teachers / HODs / drivers. The picker shows the designation and filters by it
+  (`staffProfileOptions.json` `nonTeachingDesignations`). The assignee reads tasks where `assigneeStaffId == users.staffId`
+  (Staff app, and `/me/tasks` for role staff) and may change only `status`, `startedAt`, `doneAt`, `doneNote`, `updatedAt`,
+  `updatedBy` (`updatedBy == auth uid`):
+  Start `Open → In progress` `{status, startedAt}`; Mark done `Open | In progress → Done` `{status, doneAt, doneNote?}`.
+  They never reassign, edit the text or cancel.
+- **Notifications** (`functions/staffTasks.js`, trigger `onStaffTaskWritten`): a new active task, or one reassigned to a new
+  person, pushes the assignee's Staff app login(s) (users where `schoolId == sid && staffId == assigneeStaffId`, role
+  staff / attendant) through `appMessaging().direct()` (also writes their `stf_notifications` row):
+  `{type: "general", title: "New task: <title>", body: "<location> · due <5 Dec 4:30 PM> · <priority>", route: "/tasks/<id>"}`.
+  Moving to Done adds an admin bell row (`notifications`, category `ops`): "Task done: <title>", body "by <name> · <location>
+  · “<note>”", href `/tasks?id=<id>`.
+- **Staff app routes:** `/tasks` (my tasks: Open / In progress first by due date, overdue marked) and `/tasks/{id}` (detail
+  with Start / Mark done); `/tasks/{id}` is accepted as a push route.
+- **Indexes:** `stf_tasks (assigneeStaffId ASC, dueDate ASC|DESC)`. Rules tests: `tools/rules_test/staffTasks.mjs`.
+
+## 19. Role policies and salary (2026-12-03)
+
+A **role** is a staff member's designation as stored on the staff profile (`staff.designation`, legacy fallback `staff.role`;
+e.g. "Electrician", "Teacher", "Driver", "Bus Attendant"). Its doc id is the **slug**: lower case, every run of
+non-letters/digits → `-`, trimmed (`"Bus Attendant"` → `bus-attendant`). Same function in `functions/rolePolicies.js`
+(`roleSlug`) and `school-dash/src/features/settings/rolePolicies.ts`.
+
+- **`schools/{sid}/set_role_policies/{slug}`** = `{designation, checkIn: "HH:mm"|"", checkOut: "HH:mm"|"",
+  leaveQuota: {[leaveTypeId]: 0–365}, updatedAt, updatedBy}`. Written by admins (Settings → Role Policies); rules check the
+  shape (`rolePolicyOk`). **Not readable by staff, teachers or crew.** Leave type ids: office/teaching roles use
+  `set_leave_policy/policy.types[].id` (`CL`, `ML`…); crew roles (Driver, Bus Attendant) use the crew leave types
+  `Casual`, `Sick`, `Emergency`, `Other` (`tr_crew_leaves.type`).
+- **`staff_payroll/{sid}/roles/{slug}`** = `{designation, baseSalaryPaise, updatedAt, updatedBy}`: monthly base salary in
+  integer paise (the payroll area already uses paise). Server only, through `manageStaffPayroll`
+  (`listRoleSalaries`, `saveRoleSalaries` with `roles: [{designation, baseSalary: "15000"|""}]`; "" removes the base).
+- **`staff_payroll/{sid}/employees/{staffId}`** gains `increments: [{id, amountPaise, effectiveFrom: "YYYY-MM-DD", note, by,
+  byName, at, cancelled?, cancelledBy?, cancelledByName?, cancelledAt?}]` and `nextIncrementOn` (earliest future, not
+  cancelled `effectiveFrom`, or absent). Only from the staff details page (Staff & HR → staff → Salary) through
+  `manageStaffPayroll` actions `salary`, `addIncrement {amount, effectiveFrom, note, requestId}` (amount in rupees, may be
+  negative for a correction) and `cancelIncrement {incrementId}`. History is never deleted: an increment can be cancelled
+  only while its `effectiveFrom` is after today (IST); otherwise a correcting entry is added.
+- **Current monthly salary** = role `baseSalaryPaise` + Σ `amountPaise` of the person's non-cancelled increments with
+  `effectiveFrom` ≤ today. Raising a role base raises everyone in the role; each keeps their own increments on top. No
+  salary is shown while the role has no base.
+- **`staff_self/{staffId}`** (version 3) gains, for that person only:
+  `timing: {checkIn, checkOut}` (their role's times, "" when unset), `leaveQuota` (their role's quota map, `{}` when unset),
+  `salary: null | {monthlyPaise, asOf, lastIncrement: null | {amountPaise, effectiveFrom}}` (last increment in effect).
+  Never the role base table, future increments, or anyone else's data. Rebuilt when the HR record, the employee payroll doc
+  (bank account, increments) or the role's policy / base salary changes (`onRolePolicyWritten`, `onRoleSalaryWritten`
+  refresh every staff doc of that designation), and daily at 00:20 IST (`applySalaryIncrements`: employees with
+  `nextIncrementOn` ≤ today get it moved on, which rebuilds their card).
+- **Apps:** Late = check-in after `timing.checkIn`, else `set_leave_policy/policy.checkInBy` (teachers, office staff) or
+  `tr_settings/policy.checkInBy` (crew). Status stays `Present` / `Late`. On check-out before `timing.checkOut` the day doc
+  (`staff_attendance` / `tr_crew_attendance`) gets `earlyOut: true` (no fallback check-out time). Leave balances use
+  `leaveQuota[typeId]` when present, else the policy total. The profile shows the person's own monthly salary and last
+  increment.
+- **Crew check-in reminder** (`crewCheckInReminders`): 15 minutes before the crew member's role check-in time
+  (`set_role_policies/driver` or `/bus-attendant` `.checkIn`), else `tr_settings/policy.checkInBy`.
+- **Dashboard:** Settings → Role Policies (timings, quotas, base salary — salary column only via the admin callable);
+  Staff → Check-ins and Transport → Crew attendance judge Late / Left early with the role timing when one exists.
+  Rules tests: `tools/rules_test/rolePolicies.mjs`.

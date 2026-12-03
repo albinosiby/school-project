@@ -5,6 +5,8 @@ import { Avatar, Badge, Button, Card, DataTable, Field, Modal, ProgressBar, Sele
 import { useCollection } from "@/lib/useCollection";
 import { DashHeader } from "./DashHeader";
 import { KindIcon, KIND_LABEL, ReasonModal, useApprovalActions } from "./approvals-shared";
+import { CrewDecideModal } from "@/features/transport/CrewLeaveDecision";
+import type { CrewLeave } from "@/features/transport/types";
 import { errMsg, fmtSubmitted, KIND_ORDER, MONTHS, type Approval, type Notif, type Policy, nowLocal } from "./data";
 
 import { avg, fmtHrs, turnaround } from "./logic";
@@ -12,7 +14,10 @@ import { avg, fmtHrs, turnaround } from "./logic";
 type Me = { id: string; name: string; title?: string };
 
 export function ApprovalsView() {
-  const { rows, approve, reject, reopen, update } = useApprovalActions();
+  const { rows, approve, reject, reopen, update, crew, crewLeaveOf } = useApprovalActions();
+  // a transport crew leave is approved in its own dialog (optional replacement driver / helper, contract 14.12)
+  const [crewApprove, setCrewApprove] = useState<CrewLeave | null>(null);
+  const authorize = (id: string) => { const l = crewLeaveOf(id); if (l) setCrewApprove(l); else void approve([id]); };
   const { rows: policies, update: updPolicy } = useCollection<Policy>("approval_policies");
   const { rows: me } = useCollection<Me>("me");
   const { create: notify } = useCollection<Notif>("notifications");
@@ -43,7 +48,7 @@ export function ApprovalsView() {
   const statusBadge = (r: Approval) => r.status === "approved" ? <Badge tone="success">Authorized</Badge> : r.status === "rejected" ? <Badge tone="danger">Rejected</Badge>
     : <><Badge tone={r.tone}>{r.urgency}</Badge>{r.clarification && <p className="mt-1 text-[11px] text-warning">Clarification requested</p>}</>;
   const actions = (r: Approval) => r.status === "pending" ? (
-    <div className="flex gap-2"><Button size="sm" onClick={() => approve([r.id])}>Authorize</Button><Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}>Reject</Button></div>
+    <div className="flex gap-2"><Button size="sm" onClick={() => authorize(r.id)}>Authorize</Button><Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}>Reject</Button></div>
   ) : <Button size="sm" variant="ghost" onClick={() => reopen(r.id)}>Reopen</Button>;
 
   const columns: Column<Approval>[] = [
@@ -103,6 +108,7 @@ export function ApprovalsView() {
         </aside>
       </div>
 
+      {crewApprove && <CrewDecideModal leave={crewApprove} to="Approved" data={crew} onClose={() => setCrewApprove(null)} />}
       <ReasonModal ids={rejecting} title={rejecting && rejecting.length > 1 ? "Batch reject requests" : "Reject request"} onClose={() => setRejecting(null)} onSubmit={async (ids, reason) => { await reject(ids, reason); setSel([]); }} />
       <Modal open={!!clar} onClose={() => setClar(null)} title="Request clarification" subtitle={clar ? `${clar.length} request${clar.length > 1 ? "s" : ""} — requesters are notified` : undefined}
         footer={<><Button variant="outline" onClick={() => setClar(null)}>Cancel</Button><Button disabled={clarMsg.trim().length < 5 || clarBusy} onClick={async () => {
@@ -117,7 +123,7 @@ export function ApprovalsView() {
         <Field label="Message to requester(s)" required hint="At least 5 characters"><Textarea value={clarMsg} onChange={(e) => setClarMsg(e.target.value)} autoFocus /></Field></Modal>
 
       <SlideOver open={!!detailRow} onClose={() => setDetail(null)} title={detailRow?.title ?? ""} subtitle={detailRow ? `${detailRow.requester} · ${detailRow.ref}` : undefined}
-        footer={detailRow ? (detailRow.status === "pending" ? <><Button variant="outline" className="!text-error" onClick={() => { setRejecting([detailRow.id]); }}>Reject</Button><Button onClick={() => approve([detailRow.id])}>Authorize</Button></> : <Button variant="outline" onClick={() => reopen(detailRow.id)}>Move back to pending</Button>) : undefined}>
+        footer={detailRow ? (detailRow.status === "pending" ? <><Button variant="outline" className="!text-error" onClick={() => { setRejecting([detailRow.id]); }}>Reject</Button><Button onClick={() => authorize(detailRow.id)}>Authorize</Button></> : <Button variant="outline" onClick={() => reopen(detailRow.id)}>Move back to pending</Button>) : undefined}>
         {detailRow && <div className="space-y-5">
           <div className="flex flex-wrap gap-2"><Badge tone={detailRow.status === "approved" ? "success" : detailRow.status === "rejected" ? "danger" : "warning"}>{detailRow.status === "approved" ? "Authorized" : detailRow.status === "rejected" ? "Rejected" : "Pending"}</Badge><Badge tone={detailRow.tone}>{detailRow.urgency}</Badge><Badge>{detailRow.dept}</Badge></div>
           {[["Scope & impact", detailRow.detail], ["Remarks & justification", detailRow.remark], ["Submitted", fmtSubmitted(detailRow.submitted)]].map(([k, v]) => <div key={k}><p className="text-xs font-semibold text-on-surface-variant">{k}</p><p className="mt-1">{v}</p></div>)}

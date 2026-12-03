@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../modules/auth/models/auth_models.dart';
 import '../../../modules/crew/models/crew_models.dart';
+import '../../../modules/profile/models/profile_models.dart' show RoleSettings;
 import '../../exceptions/app_exception.dart';
 import '../../helpers/clock.dart';
 
@@ -73,6 +74,23 @@ class StaffSession {
     if (d == null) throw AppException(message: 'Your crew profile was removed. Contact the transport office.', statusCode: 403);
     return _me = CrewMember.fromJson(d, id: crewId);
   });
+
+  /// Own role settings (check-in / check-out time, leave quota, salary) from `staff_self/{staffId}`; [RoleSettings.none]
+  /// when there is no staffId (some bus helpers) or the card is missing or unreadable.
+  Future<RoleSettings> roleSettings() async {
+    if (staffId.isEmpty) return RoleSettings.none;
+    try {
+      return RoleSettings.fromCard((await col('staff_self').doc(staffId).get()).data());
+    } catch (_) {
+      return RoleSettings.none;
+    }
+  }
+
+  /// [roleSettings] as it changes.
+  Stream<RoleSettings> watchRoleSettings() => staffId.isEmpty
+      ? Stream.value(RoleSettings.none)
+      : col('staff_self').doc(staffId).snapshots().map((s) => RoleSettings.fromCard(s.data()))
+          .transform(StreamTransformer<RoleSettings, RoleSettings>.fromHandlers(handleError: (_, _, sink) => sink.add(RoleSettings.none)));
 
   /// `updatedAt` / `updatedBy` of every write (contract section 2).
   Json stamp() => {'updatedAt': nowUtc(), 'updatedBy': uid};

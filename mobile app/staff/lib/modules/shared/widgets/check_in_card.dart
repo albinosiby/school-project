@@ -13,6 +13,9 @@ Tone dayTone(String status) => switch (status) {
   _ => Tone.danger,
 };
 
+/// Label of a day checked out before the role's check-out time (`earlyOut`).
+const kLeftEarly = 'Left early';
+
 /// Today's check-in card (office `staff_attendance` and helper `tr_crew_attendance` alike): the state, in / out times,
 /// the deadline and one big action.
 class CheckInCard extends StatelessWidget {
@@ -25,11 +28,15 @@ class CheckInCard extends StatelessWidget {
     required this.busy,
     required this.onCheckIn,
     required this.onCheckOut,
+    this.earlyOut = false,
     this.doneNote = 'Have a good evening. The office sees your day in its attendance register.',
   });
   final String? inTime, outTime, status;
   final String checkInBy, doneNote;
   final bool busy;
+
+  /// Checked out before the role's check-out time.
+  final bool earlyOut;
   final VoidCallback onCheckIn, onCheckOut;
 
   bool get _in => (inTime ?? '').isNotEmpty;
@@ -47,6 +54,7 @@ class CheckInCard extends StatelessWidget {
       Row(children: [
         Expanded(child: Text(!_in ? 'Not checked in' : _out ? 'Day complete' : 'On duty', style: T.h1)),
         if (_in && status != null) Pill(status!, tone: dayTone(status!)),
+        if (_out && earlyOut) ...[SizedBox(width: 6.w), const Pill(kLeftEarly, tone: Tone.warning)],
       ]),
       SizedBox(height: 12.h),
       Row(children: [

@@ -1,3 +1,4 @@
+import '../../../utils/helpers/role_settings.dart';
 import '../../../utils/services/data_store.dart';
 import '../models/attendance_models.dart';
 import 'attendance_repository_interface.dart';
@@ -12,7 +13,8 @@ class LocalAttendanceRepository implements IAttendanceRepository {
       notices = 'att_notices',
       sched = 'att_sched',
       slips = 'att_slips',
-      medical = 'att_medical';
+      medical = 'att_medical',
+      timing = 'att_timing';
 
   @override
   Future<List<AttendanceRecord>> getRecords({String? classId}) async => [
@@ -53,7 +55,14 @@ class LocalAttendanceRepository implements IAttendanceRepository {
   }
 
   @override
-  Future<void> punchOut(String id, String time) async => _db.update(staff, id, {'out': time});
+  Future<void> punchOut(String id, String time) async {
+    final early = isEarlyOut(time, (await getTiming()).checkOut);
+    _db.update(staff, id, {'out': time, if (early) 'earlyOut': true});
+  }
+
+  /// `att_timing/timing`; without it (local demo data) the built-in [kDefaultCheckInBy] and no check-out time.
+  @override
+  Future<StaffTiming> getTiming() async => StaffTiming.fromJson(_db.byId(timing, 'timing') ?? const {}, fallbackCheckIn: kDefaultCheckInBy);
 
   @override
   Future<List<Regularization>> getRegularizations() async => [for (final r in _db.list(regs)) Regularization.fromJson(r)];
@@ -95,5 +104,5 @@ class LocalAttendanceRepository implements IAttendanceRepository {
   }
 
   @override
-  Stream<void> watch() => _db.watch({records, staff, regs, notices, sched, slips, medical, 'school'});
+  Stream<void> watch() => _db.watch({records, staff, regs, notices, sched, slips, medical, timing, 'school'});
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../utils/helpers/role_settings.dart';
 import '../models/attendance_models.dart';
 import '../repositories/attendance_repository_interface.dart';
 import '../repositories/leave_repository_interface.dart';
@@ -14,11 +15,12 @@ class SelfLogBloc extends Bloc<SelfLogEvent, SelfLogState> {
       if (state.status == LoadStatus.initial) emit(state.copyWith(status: LoadStatus.loading));
       emit(state.copyWith(
         status: LoadStatus.loaded, logs: await _repo.getStaffLogs(), regs: await _repo.getRegularizations(), quota: await _leave.getQuota(),
+        timing: await _repo.getTiming(),
       ));
     });
     on<SelfLogPunchedIn>((e, _) => _repo.punchIn(StaffLog(
           id: 'sl_${dkey(todayDate())}', date: dkey(todayDate()), inTime: e.time,
-          status: mins(e.time) <= mins(onTimeBy) ? 'Present' : 'Late', note: 'Campus Main Gate (Verified)',
+          status: checkInStatus(e.time, state.checkInBy), note: 'Campus Main Gate (Verified)',
         )));
     on<SelfLogPunchedOut>((e, _) async {
       final t = state.today;

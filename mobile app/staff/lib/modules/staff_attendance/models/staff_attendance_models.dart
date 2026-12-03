@@ -3,9 +3,12 @@ import '../../../utils/helpers/clock.dart';
 
 /// `staff_attendance/{date}_{staffId}` (contract 12.1): one office check-in day.
 class StaffDay extends Equatable {
-  const StaffDay({required this.staffId, required this.date, this.inTime, this.outTime, this.status = 'Present', this.note = '', this.source = 'app'});
+  const StaffDay({required this.staffId, required this.date, this.inTime, this.outTime, this.status = 'Present', this.note = '', this.source = 'app', this.earlyOut = false});
   final String staffId, date, status, note, source;
   final String? inTime, outTime;
+
+  /// Checked out before the role's check-out time (`earlyOut: true`).
+  final bool earlyOut;
 
   static String idFor(String date, String staffId) => '${date}_$staffId';
   String get id => idFor(date, staffId);
@@ -20,10 +23,11 @@ class StaffDay extends Equatable {
     status: '${j['status'] ?? 'Present'}',
     note: '${j['note'] ?? ''}',
     source: '${j['source'] ?? 'app'}',
+    earlyOut: j['earlyOut'] == true,
   );
 
   @override
-  List<Object?> get props => [staffId, date, inTime, outTime, status, note, source];
+  List<Object?> get props => [staffId, date, inTime, outTime, status, note, source, earlyOut];
 }
 
 String? _opt(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
@@ -31,7 +35,8 @@ String? _opt(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
 /// The writer's stamp of every staff record (STAFF_PORTAL_CONTRACT.md section 3): `teacherId` is the staff id.
 Map<String, dynamic> staffStamp(String staffId, String uid) => {'teacherId': staffId, 'updatedAt': nowUtc(), 'updatedBy': uid};
 
-/// Status of a check-in at [time]: Late after the leave policy's `checkInBy` (default 08:15), else Present.
+/// Status of a check-in at [time]: Late after [checkInBy] (the role's check-in time, else the leave policy's
+/// `checkInBy`, default 08:15), else Present.
 String checkInStatus(String time, String checkInBy) => isLate(time, checkInBy) ? 'Late' : 'Present';
 
 /// `staff_attendance/{date}_{staffId}` on the first punch of the day (portal `checkInDoc`, `source: "app"`).
@@ -47,8 +52,13 @@ Map<String, dynamic> checkInDoc({required String staffId, required String uid, r
   ...staffStamp(staffId, uid),
 };
 
-/// The punch-out patch: only `out` changes, so an admin correction of the check-in is kept.
-Map<String, dynamic> checkOutPatch({required String staffId, required String uid, required String time}) => {'out': time, ...staffStamp(staffId, uid)};
+/// The punch-out patch: only `out` changes, so an admin correction of the check-in is kept; `earlyOut: true` when [time]
+/// is before the role's check-out time [checkOutBy] ('' = the role has none).
+Map<String, dynamic> checkOutPatch({required String staffId, required String uid, required String time, String checkOutBy = ''}) => {
+  'out': time,
+  if (isEarlyOut(time, checkOutBy)) 'earlyOut': true,
+  ...staffStamp(staffId, uid),
+};
 
 /// Which punch a regularization corrects (portal `REG_TYPES`).
 const kRegularizationTypes = ['Check-in', 'Check-out', 'Both Punches'];
@@ -122,17 +132,19 @@ Map<String, dynamic> regularizationDoc({required String id, required Regularizat
 
 /// Today's day, the month's days and the regularization requests of the signed-in staff member.
 class StaffAttendanceMonth extends Equatable {
-  const StaffAttendanceMonth({this.today, this.days = const [], this.regularizations = const [], this.checkInBy = '08:15', required this.month});
+  const StaffAttendanceMonth({this.today, this.days = const [], this.regularizations = const [], this.checkInBy = '08:15', this.checkOutBy = '', required this.month});
   final StaffDay? today;
   final List<StaffDay> days;
   final List<Regularization> regularizations;
-  final String checkInBy, month;
+
+  /// The effective check-in time (role timing, else the policy) and the role's check-out time ('' = none).
+  final String checkInBy, checkOutBy, month;
 
   int count(String status) => days.where((d) => d.status == status).length;
   StaffDay? on(String date) => days.where((d) => d.date == date).firstOrNull;
 
   @override
-  List<Object?> get props => [today, days, regularizations, checkInBy, month];
+  List<Object?> get props => [today, days, regularizations, checkInBy, checkOutBy, month];
 }
 
 String newRegularizationId() => 'rg_${Clock.now().microsecondsSinceEpoch.toRadixString(36)}';

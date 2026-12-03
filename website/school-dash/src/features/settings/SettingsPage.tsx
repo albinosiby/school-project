@@ -16,6 +16,7 @@ import { SchoolAddressFields, useAddressLocations } from "@/features/onboarding/
 import { PaymentSettings } from "./PaymentSettings";
 import { AttendancePolicySettings } from "./AttendancePolicySettings";
 import { LeavePolicyEditor } from "./LeavePolicyEditor";
+import { RolePolicySettings } from "./RolePolicySettings";
 import { AdmissionNumberSettings } from "./AdmissionNumberSettings";
 import { EmployeeNumberSettings } from "./EmployeeNumberSettings";
 import { AdmissionSeatSettings } from "./AdmissionSeatSettings";
@@ -54,7 +55,7 @@ const DEF_BELL: Bell = { id: "bell", gates: "", classes: "", periods: "", recess
 const errText = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/^Firebase:\s*/, "") : "Unknown error");
 
 const SECTIONS = [
-  { id: "profile", label: "School Profile" }, { id: "year", label: "Academic Year" }, { id: "capacity", label: "Classes & Sections" }, { id: "timetable", label: "Timetable" }, { id: "payments", label: "Payments" }, { id: "admissions", label: "Admissions" }, { id: "staff-numbering", label: "Employee IDs" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Assessment Scheme" }, { id: "leave", label: "Leave Policy" },
+  { id: "profile", label: "School Profile" }, { id: "year", label: "Academic Year" }, { id: "capacity", label: "Classes & Sections" }, { id: "timetable", label: "Timetable" }, { id: "payments", label: "Payments" }, { id: "admissions", label: "Admissions" }, { id: "staff-numbering", label: "Employee IDs" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Assessment Scheme" }, { id: "leave", label: "Leave Policy" }, { id: "role-policies", label: "Role Policies" },
   { id: "roles", label: "Roles & Permissions" }, { id: "integrations", label: "Integrations" }, { id: "regional", label: "Localization" }, { id: "rollover", label: "Year-End Rollover" }, { id: "audit", label: "Audit Log" },
 ];
 const ALL_PERMS = ["Master Timetable", "Marks & Grades Entry", "Daily Attendance", "Homework Broadcast"];
@@ -339,6 +340,12 @@ export function SettingsPage() {
         {opened.has("leave") && <div hidden={active !== "leave"}>
           <Section id="leave" icon={<CalendarClock size={20} />} title="Leave Policy & Check-in Time" desc="Yearly leave entitlement per type and the check-in time after which teachers are marked late (teacher app quotas use these)">
             <LeavePolicyEditor onSaved={(d) => { void log("Updated leave policy", d); }} />
+          </Section>
+        </div>}
+
+        {opened.has("role-policies") && <div hidden={active !== "role-policies"}>
+          <Section id="role-policies" icon={<Briefcase size={20} />} title="Role Policies" desc="Check-in and check-out time, leave days and monthly base salary per designation. The apps mark Late and Left early with the role's times.">
+            <RolePolicySettings onSaved={(d) => { void log("Updated role policies", d); }} />
           </Section>
         </div>}
 

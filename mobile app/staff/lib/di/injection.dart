@@ -22,6 +22,8 @@ import '../modules/staff_leave/bloc/staff_leave_bloc.dart';
 import '../modules/staff_leave/repositories/staff_leave_repository_interface.dart';
 import '../modules/students/bloc/roster_bloc.dart';
 import '../modules/students/repositories/student_repository_interface.dart';
+import '../modules/tasks/bloc/tasks_bloc.dart';
+import '../modules/tasks/repositories/task_repository_interface.dart';
 import '../modules/trips/bloc/trips_bloc.dart';
 import '../modules/trips/models/trip_models.dart';
 import '../modules/trips/repositories/trip_repository_interface.dart';
@@ -65,6 +67,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
     getIt.registerLazySingleton<IAttendanceRepository>(() => MockAttendanceRepository(session, getIt()));
     getIt.registerLazySingleton<ICrewAttendanceRepository>(() => MockCrewAttendanceRepository(session, getIt()));
     getIt.registerLazySingleton<ILeaveRepository>(() => MockCrewLeaveRepository(session, getIt()));
+    getIt.registerLazySingleton<IStaffTaskRepository>(() => MockStaffTaskRepository(session, getIt()));
   }
 
   // BLoCs: global singletons (auth, profile, notifications, the helper's bus context) and screen-scoped factories
@@ -77,6 +80,8 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
   getIt.registerFactory<StaffLeaveFormBloc>(() => StaffLeaveFormBloc(getIt()));
   // both
   getIt.registerFactory<NoticesBloc>(() => NoticesBloc(getIt()));
+  getIt.registerFactory<TasksBloc>(() => TasksBloc(getIt()));
+  getIt.registerFactory<TaskActionBloc>(() => TaskActionBloc(getIt()));
   // bus helpers
   getIt.registerFactory<RosterBloc>(() => RosterBloc(getIt()));
   getIt.registerFactory<DayTripsBloc>(() => DayTripsBloc(getIt()));
@@ -87,6 +92,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
   getIt.registerFactory<CrewAttendanceBloc>(() => CrewAttendanceBloc(getIt()));
   getIt.registerFactory<PunchBloc>(() => PunchBloc(getIt()));
   getIt.registerFactory<LeavesBloc>(() => LeavesBloc(getIt()));
+  getIt.registerFactory<CrewLeaveQuotaBloc>(() => CrewLeaveQuotaBloc(getIt()));
   getIt.registerFactory<LeaveFormBloc>(() => LeaveFormBloc(getIt()));
 }
 

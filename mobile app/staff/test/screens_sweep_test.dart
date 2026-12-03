@@ -4,10 +4,10 @@ import 'helpers/test_app.dart';
 
 /// Opens every screen of both roles on the demo backend; any exception other than a test-font overflow fails.
 void main() {
-  const office = ['/home', '/attendance', '/leave', '/profile', '/leave/apply', '/notices', '/notices/ntc_5', '/notifications'];
+  const office = ['/home', '/attendance', '/leave', '/profile', '/leave/apply', '/notices', '/notices/ntc_5', '/notifications', '/tasks', '/tasks/tsk_demo_1', '/tasks/tsk_demo_3'];
   const helper = [
     '/home', '/bus', '/students', '/students/stops', '/profile', '/attendance', '/leave', '/leave/apply', '/notices', '/notices/ntc_1',
-    '/notifications', '/bus/trips/2026-12-02_bus_01_pickup', '/bus/trips/2026-12-02_bus_01_pickup/checklist', '/bus/trips/2026-11-30_bus_01_drop',
+    '/notifications', '/tasks', '/tasks/tsk_demo_4', '/bus/trips/2026-12-02_bus_01_pickup', '/bus/trips/2026-12-02_bus_01_pickup/checklist', '/bus/trips/2026-11-30_bus_01_drop',
   ];
   for (final (uid, routes) in [('uid_meera', office), ('uid_sunita', helper)]) {
     for (final r in routes) {

@@ -41,6 +41,15 @@ class LeavePolicy extends Equatable {
     return LeavePolicy(types: types.isEmpty ? kDefaultLeaveTypes : types, checkInBy: minutesOf(by) == null ? '08:15' : by);
   }
 
+  /// The person's own entitlement: their role's quota for a type id (`staff_self.leaveQuota`) replaces that type's
+  /// `total` (functions/rolePolicies.js `effectiveLeaveTotal`); types without an override keep the policy total.
+  LeavePolicy withQuota(Map<String, int> quota) => quota.isEmpty
+      ? this
+      : LeavePolicy(
+          checkInBy: checkInBy,
+          types: [for (final t in types) quota[t.id] == null ? t : LeaveType(id: t.id, name: t.name, type: t.type, total: quota[t.id]!)],
+        );
+
   @override
   List<Object?> get props => [types, checkInBy];
 }

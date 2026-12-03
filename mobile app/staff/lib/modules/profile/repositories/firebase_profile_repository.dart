@@ -30,13 +30,17 @@ class FirebaseProfileRepository implements IProfileRepository {
     final u = _session.user!;
     final school = _session.col('school').doc('school').snapshots().map((s) => '${s.data()?['name'] ?? ''}');
     final record = u.isHelper ? _session.crewDoc.snapshots() : _session.col('staff').doc(u.staffId).snapshots();
-    return combineLatestAll([record.map((s) => s.data()), school, _card(u.staffId)]).map((v) {
+    final photo = u.staffId.isEmpty
+        ? Stream<String?>.value(null)
+        : _session.col('staff_hr_photos').doc(u.staffId).snapshots().map<String?>((s) => s.data()?['image'] as String?)
+            .transform(StreamTransformer<String?, String?>.fromHandlers(handleError: (_, _, sink) => sink.add(null)));
+    return combineLatestAll([record.map((s) => s.data()), school, _card(u.staffId), photo]).map((v) {
       final data = v[0] as Map<String, dynamic>?;
       final name = v[1] as String;
       final profile = u.isHelper
           ? StaffProfile.fromCrew(data, fallbackName: u.name, email: u.email, schoolName: name)
           : StaffProfile.fromStaff(data, fallbackName: u.name, designation: u.designation, email: u.email, schoolName: name);
-      return profile.withStaffCard(v[2] as Map<String, dynamic>?);
+      return profile.withStaffCard(v[2] as Map<String, dynamic>?).withPhoto(v[3] as String?);
     });
   });
 }

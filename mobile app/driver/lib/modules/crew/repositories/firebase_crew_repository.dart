@@ -15,16 +15,28 @@ class FirebaseCrewRepository implements ICrewRepository {
 
   /// `tr_crew/{me}` with the office's Staff & HR details merged in (`staff_self/{staffId}`).
   Stream<CrewMember> _watchMeWithHr() {
-    final self = _session.staffSelfDoc;
-    if (self == null) return _session.watchMe();
-    final card = self.snapshots().map((s) {
-      if (!s.exists && !_askedForCard && _buildStaffCard != null) {
-        _askedForCard = true;
-        _buildStaffCard().catchError((_) {}); // best effort: the snapshot listener picks the card up when it lands
-      }
-      return s.data();
-    }).handleError((_) {}); // no HR card (rules, offline): the profile shows the crew record alone
-    return switchSchoolStream(_session.watchMe(), (me) => card.map((c) => me.withStaffCard(c)).transform(_startWith(me)));
+    final self = _session.staffSelfDoc, photoDoc = _session.staffPhotoDoc;
+    if (self == null || photoDoc == null) return _session.watchMe();
+    // fresh listeners per crew-record change (Firestore snapshot streams are single-subscription)
+    Stream<Map<String, dynamic>?> card() => self.snapshots().map((s) {
+          if (!s.exists && !_askedForCard && _buildStaffCard != null) {
+            _askedForCard = true;
+            _buildStaffCard().catchError((_) {}); // best effort: the snapshot listener picks the card up when it lands
+          }
+          return s.data();
+        }).transform(StreamTransformer<Map<String, dynamic>?, Map<String, dynamic>?>.fromHandlers(handleError: (_, _, sink) => sink.add(null)));
+    Stream<String?> photo() => photoDoc
+        .snapshots()
+        .map<String?>((s) => s.data()?['image'] as String?)
+        .transform(StreamTransformer<String?, String?>.fromHandlers(handleError: (_, _, sink) => sink.add(null)));
+    // the crew record shows at once; the HR card and the photo fill in as they arrive (no card / photo: crew record alone)
+    return switchSchoolStream(
+      _session.watchMe(),
+      (me) => switchSchoolStream(card().transform(_startWith<Map<String, dynamic>?>(null)), (c) {
+        final merged = me.withStaffCard(c);
+        return photo().map(merged.withPhoto).transform(_startWith(merged));
+      }),
+    );
   }
 
   @override

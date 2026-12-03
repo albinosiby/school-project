@@ -6,6 +6,7 @@ import '../../../config/app_config.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../../utils/helpers/date_helper.dart' show salaryLines;
 import '../../auth/bloc/auth_bloc.dart';
 import '../../crew/models/crew_models.dart';
 import '../../shared/widgets/crew_widgets.dart';
@@ -27,6 +28,8 @@ class ProfileScreen extends StatelessWidget {
         final helper = ctx.partner;
         final expiry = me.licenseExpiry == null ? null : DateTime.tryParse(me.licenseExpiry!);
         final licenseSoon = expiry != null && expiry.difference(DateTime.now()).inDays < 30;
+        final salary = me.terms.salary, inc = salary?.lastIncrement;
+        final pay = salary == null ? null : salaryLines(salary.monthlyPaise, incrementPaise: inc?.amountPaise, effectiveFrom: inc?.effectiveFrom ?? '');
         final identity = <Widget>[
           AppCard(
             radius: R.xl,
@@ -38,7 +41,7 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Avatar(me.name, size: 64),
+                    Avatar(me.name, size: 64, image: me.photo),
                     SizedBox(width: 14.w),
                     Expanded(
                       child: Column(
@@ -126,6 +129,11 @@ class ProfileScreen extends StatelessWidget {
               onTap: () => context.push(RoutePaths.editProfile),
             ),
           ]),
+          // the role's salary from the staff_self card (hidden when the school has not set one)
+          if (pay != null) ...[
+            const SectionHeader('Pay', icon: Icons.payments_outlined),
+            AppSettingsGroup([AppSettingsRow(icon: Icons.currency_rupee_rounded, title: pay.$1, subtitle: pay.$2)]),
+          ],
         ];
         final work = <Widget>[
           const SectionHeader('Work', icon: Icons.work_outline_rounded),

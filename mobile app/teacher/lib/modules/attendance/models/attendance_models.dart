@@ -208,11 +208,13 @@ class ScheduleSlot extends Equatable {
   List<Object?> get props => [id, classId, period];
 }
 
-/// Teacher's own daily punch log. status: Present | Late | Leave | Irregular.
+/// Teacher's own daily punch log. status: Present | Late | Leave | Irregular. [earlyOut]: checked out before the
+/// role's check-out time ("Left early").
 class StaffLog extends Equatable {
-  const StaffLog({required this.id, required this.date, this.inTime, this.outTime, required this.status, this.note = ''});
+  const StaffLog({required this.id, required this.date, this.inTime, this.outTime, required this.status, this.note = '', this.earlyOut = false});
   final String id, date, status, note;
   final String? inTime, outTime;
+  final bool earlyOut;
   factory StaffLog.fromJson(Map<String, dynamic> j) => StaffLog(
     id: j['id'] as String? ?? '',
     date: j['date'] as String? ?? '',
@@ -220,12 +222,29 @@ class StaffLog extends Equatable {
     outTime: j['out'] as String?,
     status: j['status'] as String? ?? 'Present',
     note: j['note'] as String? ?? '',
+    earlyOut: j['earlyOut'] == true,
   );
-  Map<String, dynamic> toJson() => {'id': id, 'date': date, 'in': inTime, 'out': outTime, 'status': status, 'note': note};
-  StaffLog copyWith({String? outTime}) =>
-      StaffLog(id: id, date: date, inTime: inTime, outTime: outTime ?? this.outTime, status: status, note: note);
+  Map<String, dynamic> toJson() => {'id': id, 'date': date, 'in': inTime, 'out': outTime, 'status': status, 'note': note, if (earlyOut) 'earlyOut': true};
+  StaffLog copyWith({String? outTime, bool? earlyOut}) =>
+      StaffLog(id: id, date: date, inTime: inTime, outTime: outTime ?? this.outTime, status: status, note: note, earlyOut: earlyOut ?? this.earlyOut);
   @override
-  List<Object?> get props => [id, date, inTime, outTime, status, note];
+  List<Object?> get props => [id, date, inTime, outTime, status, note, earlyOut];
+}
+
+/// Built-in check-in cut-off when no role or school timing reaches the app (local demo data).
+const kDefaultCheckInBy = '08:30';
+
+/// This person's attendance timing (`att_timing`): the check-in cut-off (their role's, else the school policy's)
+/// and the role's check-out time (`''` = none, so no check-out is ever early).
+class StaffTiming extends Equatable {
+  const StaffTiming({required this.checkIn, this.checkOut = ''});
+  final String checkIn, checkOut;
+  factory StaffTiming.fromJson(Map<String, dynamic> j, {required String fallbackCheckIn}) {
+    final c = '${j['checkIn'] ?? ''}';
+    return StaffTiming(checkIn: c.isEmpty ? fallbackCheckIn : c, checkOut: '${j['checkOut'] ?? ''}');
+  }
+  @override
+  List<Object?> get props => [checkIn, checkOut];
 }
 
 class Regularization extends Equatable {

@@ -483,6 +483,10 @@ Object.assign(exports, require("./leaveExcuse")({ db }));
 // Transport (DATA_CONTRACT section 14): bus attendance alerts to parents, crew leave requests in the admin bell. See transport.js.
 // ---------------------------------------------------------------------------
 Object.assign(exports, require("./transport")({ db, notifyAdmin, ...shared }));
+// Replacement (cover) crew while a driver / helper is on leave (DATA_CONTRACT 14.12). See busCovers.js.
+Object.assign(exports, require("./busCovers")({ db, ...shared }));
+// Staff tasks (DATA_CONTRACT 18): assignee push in the Staff app, admin bell on Done. See staffTasks.js.
+Object.assign(exports, require("./staffTasks")({ db, notifyAdmin }));
 
 // ---------------------------------------------------------------------------
 // Owner console (DATA_CONTRACT section 16): callable actions for product owners. See owner.js.
@@ -501,8 +505,8 @@ Object.assign(exports, require("./feePayments"));
 Object.assign(exports, require("./feeInvoiceStatus"));
 Object.assign(exports, require("./teachingAccess"));
 {
-  const { onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten } = require("./staffSelf");
-  Object.assign(exports, { onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten });
+  const { onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten, onRolePolicyWritten, onRoleSalaryWritten, applySalaryIncrements } = require("./staffSelf");
+  Object.assign(exports, { onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten, onRolePolicyWritten, onRoleSalaryWritten, applySalaryIncrements });
 }
 
 exports.onAppPushQueued = require("./appMessaging").onAppPushQueued;

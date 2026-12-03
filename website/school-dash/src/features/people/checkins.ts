@@ -7,7 +7,7 @@ import { nowLocal, type Approval } from "@/features/dashboard/data";
 
 export type PunchStatus = "Present" | "Late" | "Leave" | "Irregular";
 /** staff_attendance/{date}_{staffId} */
-export type StaffAttendance = { id: string; staffId: string; teacherId: string; date: string; in: string | null; out: string | null; status: PunchStatus; note?: string; source: "app" | "admin" };
+export type StaffAttendance = { id: string; staffId: string; teacherId: string; date: string; in: string | null; out: string | null; status: PunchStatus; note?: string; source: "app" | "admin"; earlyOut?: boolean };
 export type RegStatus = "Pending" | "Approved" | "Rejected";
 /** staff_regularizations/{id}; type is "Check-in" | "Check-out" | "Both Punches" (teacher app) */
 export type Regularization = { id: string; staffId: string; teacherId: string; date: string; type: string; time: string; reason: string; note?: string; status: RegStatus; at?: string; decidedBy?: string; decidedAt?: string; decisionNote?: string };

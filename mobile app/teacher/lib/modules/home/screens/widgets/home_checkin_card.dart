@@ -34,9 +34,9 @@ class _CheckInView extends StatelessWidget {
     final inT = row?.inTime, outT = row?.outTime;
     final loading = s.status != LoadStatus.loaded;
     final logged = inT == null ? 0 : (mins(outT ?? nowHm()) - mins(inT)).clamp(0, 24 * 60);
-    final onTime = inT != null && mins(inT) <= mins(onTimeBy);
+    final onTime = inT != null && mins(inT) <= mins(s.checkInBy);
     final (label, tone) = outT != null
-        ? ('Day complete', Tone.success)
+        ? (row!.earlyOut ? ('Day complete • Left early', Tone.warning) : ('Day complete', Tone.success))
         : inT != null
             ? (onTime ? 'Checked in • On time' : 'Checked in • Late', onTime ? Tone.success : Tone.warning)
             : ('Not checked in', Tone.neutral);
@@ -83,7 +83,10 @@ class _CheckInView extends StatelessWidget {
             toast(context, 'Checked out at ${t12(now)}');
           })
         else
-          Text('Checked out at ${t12(outT)} • ${logged ~/ 60}h ${logged % 60}m logged today', style: T.small.copyWith(color: C.successDark)),
+          Text(
+            'Checked out at ${t12(outT)}${row!.earlyOut ? ' (left early)' : ''} • ${logged ~/ 60}h ${logged % 60}m logged today',
+            style: T.small.copyWith(color: row.earlyOut ? C.warningDark : C.successDark),
+          ),
       ]),
     );
   }

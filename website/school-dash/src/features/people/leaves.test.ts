@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  adminLeaveId, approvedLeaveOn, covers, decisionPatch, findMirror, leaveBalance, leaveDays, mirrorId, mirrorRow, overlappingLeave, recordedLeave,
+  adminLeaveId, approvedLeaveOn, covers, decisionPatch, findMirror, leaveBalance, leaveDays, mergeLeaveRows, mirrorId, mirrorRow, overlappingLeave, recordedLeave,
   toApprovalStatus, toLeaveStatus, validateRecordLeave, type StaffLeave,
 } from "./leaves";
 import { DEFAULT_LEAVE_TYPES } from "./checkins";
@@ -96,3 +96,17 @@ describe("office-recorded leave", () => {
     expect(adminLeaveId("stf_1", "2026-01-01")).toBe("sl_stf_1_2026-01-01");
   });
 });
+
+describe("mergeLeaveRows: staff and transport crew leave in one list", () => {
+  it("labels crew leave with role and bus, newest first", () => {
+    const crewLeave = { id: "lv_td", crewId: "crw_td", name: "", role: "attendant" as const, busId: "bus_10", type: "Sick", from: "2026-12-04", to: "2026-12-05", days: 2, reason: "Fever", status: "Pending" as const };
+    const rows = mergeLeaveRows([leave()], [{ id: "stf_025", name: "Mrs. Anita Sharma", department: "Mathematics" }], [crewLeave],
+      [{ id: "crw_td", name: "Sunita", busId: "bus_10" } as never], [{ id: "bus_10", number: "BUS-10" } as never]);
+    expect(rows.map((r) => [r.id, r.kind, r.who, r.sub])).toEqual([
+      ["crw:lv_td", "transport", "Sunita", "Bus helper · BUS-10"],
+      ["stf:lv9xk2", "staff", "Mrs. Anita Sharma", "Mathematics"],
+    ]);
+    expect(rows[0]).toMatchObject({ type: "Sick", days: 2, status: "Pending" });
+  });
+});
+

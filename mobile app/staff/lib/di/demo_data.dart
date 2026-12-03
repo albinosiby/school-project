@@ -53,8 +53,14 @@ class DemoStore {
     'checkInBy': '08:15',
   };
 
+  /// `staff_self/{staffId}`: the server-built own card; here only its role fields (timing, leaveQuota, salary; version 3).
+  final staffSelf = <String, Map<String, dynamic>>{};
+
   /// `stf_notifications/{id}`.
   final notifications = <String, Map<String, dynamic>>{};
+
+  /// `stf_tasks/{id}` (DATA_CONTRACT §18), stored exactly as the dashboard writes them.
+  final tasks = <String, Map<String, dynamic>>{};
 
   final crew = <String, CrewMember>{};
   final buses = <String, Bus>{};
@@ -372,6 +378,19 @@ class DemoStore {
     users['uid_parent'] = {'schoolId': schoolId, 'role': 'parent', 'name': 'Rahul Sharma', 'email': parentEmail};
     users['uid_admin'] = {'schoolId': schoolId, 'role': 'admin', 'name': 'School Admin', 'email': adminEmail};
 
+    staffSelf[officeStaffId] = {
+      'version': 3,
+      'timing': {'checkIn': '', 'checkOut': '16:30'},
+      'leaveQuota': {'CL': 14},
+      'salary': {'monthlyPaise': 1900000, 'asOf': today, 'lastIncrement': {'amountPaise': 200000, 'effectiveFrom': '${now.year}-04-01'}},
+    };
+    staffSelf[helperStaffId] = {
+      'version': 3,
+      'timing': {'checkIn': '', 'checkOut': '15:30'},
+      'leaveQuota': {'Casual': 8, 'Sick': 6},
+      'salary': null, // the transport role has no base salary set yet
+    };
+
     staff[officeStaffId] = {
       'name': 'Meera Nair', 'empId': 'GIS-E-1041', 'department': 'Administration', 'role': 'Office Staff', 'designation': 'Office Staff',
       'status': 'Active', 'phone': '+91 98111 20441', 'email': officeEmail, 'authUid': 'uid_meera', 'joined': '2019-06-03',
@@ -437,6 +456,28 @@ class DemoStore {
       targetStaffIds: const [officeStaffId],
       body: 'During the term exams the fee counter is open 8:30 AM to 12:30 PM only. Please inform parents who call.',
     ));
+
+    Map<String, dynamic> task(String id, String staffId, String name, String designation, String title, String location, String priority,
+        DateTime due, String status, {String details = '', String? time, String? doneNote, Duration assignedAgo = const Duration(days: 1)}) {
+      final created = iso(now.subtract(assignedAgo));
+      return {
+        'title': title, 'details': details, 'location': location, 'priority': priority, 'dueDate': isoDay(due), 'dueTime': ?time,
+        'assigneeStaffId': staffId, 'assigneeName': name, 'assigneeDesignation': designation, 'status': status,
+        'createdAt': created, 'createdBy': 'uid_admin', 'createdByName': 'Principal',
+        if (status != 'Open') 'startedAt': iso(now.subtract(const Duration(hours: 20))),
+        if (status == 'Done') ...{'doneAt': iso(now.subtract(const Duration(hours: 18))), 'doneNote': ?doneNote},
+        'updatedAt': created, 'updatedBy': 'uid_admin',
+      };
+    }
+
+    tasks['tsk_demo_1'] = task('tsk_demo_1', officeStaffId, 'Meera Nair', 'Office Staff', 'Print Class 10 admit cards', 'Front office', 'High', now, 'Open',
+        details: 'Print and sign the admit cards for 10A and 10B before the parents meeting.', time: '15:00');
+    tasks['tsk_demo_2'] = task('tsk_demo_2', officeStaffId, 'Meera Nair', 'Office Staff', 'File the fee receipts of November', 'Accounts room', 'Normal',
+        now.subtract(const Duration(days: 1)), 'In progress', assignedAgo: const Duration(days: 3));
+    tasks['tsk_demo_3'] = task('tsk_demo_3', officeStaffId, 'Meera Nair', 'Office Staff', 'Order printer toner', 'Front office', 'Low',
+        now.subtract(const Duration(days: 4)), 'Done', doneNote: 'Ordered two cartridges.', assignedAgo: const Duration(days: 6));
+    tasks['tsk_demo_4'] = task('tsk_demo_4', helperStaffId, 'Sunita Devi', 'Bus Attendant', 'Check the first-aid kit on Bus 14', 'Transport yard', 'Urgent',
+        now.add(const Duration(days: 1)), 'Open', details: 'Replace anything expired and note what is missing.');
 
     void note(String id, String uid, String type, String title, String body, String route, Duration ago, {bool read = false}) =>
         notifications[id] = {'uid': uid, 'type': type, 'title': title, 'body': body, 'route': route, 'read': read, 'at': iso(now.subtract(ago))};

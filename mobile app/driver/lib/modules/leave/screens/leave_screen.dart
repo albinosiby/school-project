@@ -5,6 +5,7 @@ import '../../../config/routes/routes.dart';
 import '../../../core/widgets/data_view.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
+import '../../crew/bloc/crew_bloc.dart';
 import '../../shared/widgets/crew_widgets.dart';
 import '../../trips/screens/widgets/trip_card.dart';
 import '../bloc/leave_bloc.dart';
@@ -15,7 +16,10 @@ class LeaveScreen extends StatelessWidget {
   const LeaveScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => BlocProvider<LeaveFormBloc>(
+  Widget build(BuildContext context) {
+    // the role's yearly leave quota from the own staff_self card (empty: no quota, no balance shown)
+    final quota = context.select<CrewBloc, Map<String, int>>((b) => b.state.data?.me.terms.leaveQuota ?? const {});
+    return BlocProvider<LeaveFormBloc>(
     create: (_) => getIt<LeaveFormBloc>(),
     child: BlocListener<LeaveFormBloc, LeaveFormState>(
       listenWhen: (a, b) => b.error != null,
@@ -27,7 +31,7 @@ class LeaveScreen extends StatelessWidget {
         bottom: AppButton('Apply for leave', icon: Icons.add_rounded, onPressed: () => context.push(RoutePaths.applyLeave)),
         body: DataView<LeavesBloc, List<CrewLeave>>(
           create: () => getIt<LeavesBloc>(),
-          isEmpty: (l) => l.isEmpty,
+          isEmpty: (l) => l.isEmpty && quota.isEmpty,
           emptyTitle: 'No leave requests',
           emptyHint: 'Tap "Apply for leave" to request leave. The transport office approves it.',
           emptyIcon: Icons.event_busy_rounded,
@@ -35,8 +39,13 @@ class LeaveScreen extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(S.page, 16.h, S.page, 24.h),
             children: [
               _Summary(leaves: leaves),
+              if (LeaveBalance.compute(quota, leaves, DateTime.now().year) case final balances when balances.isNotEmpty) ...[
+                SizedBox(height: 12.h),
+                LeaveBalanceCard(balances: balances, year: DateTime.now().year),
+              ],
               SizedBox(height: 8.h),
               const SectionHeader('Requests', icon: Icons.event_note_outlined),
+              if (leaves.isEmpty) const AppEmptyState('No leave requests', hint: 'Tap "Apply for leave" to request leave.', icon: Icons.event_busy_rounded),
               for (final l in leaves)
                 Padding(
                   padding: EdgeInsets.only(bottom: 10.h),
@@ -63,6 +72,39 @@ class LeaveScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
+  );
+  }
+}
+
+/// Days left this year per leave type with a quota: "Casual · 1 of 12 used" and "11 left".
+class LeaveBalanceCard extends StatelessWidget {
+  const LeaveBalanceCard({super.key, required this.balances, required this.year});
+  final List<LeaveBalance> balances;
+  final int year;
+
+  @override
+  Widget build(BuildContext context) => PanelCard(
+    padding: EdgeInsets.all(16.r),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('LEAVE BALANCE $year', style: T.capsMuted),
+        for (final b in balances) ...[
+          SizedBox(height: 10.h),
+          Row(
+            children: [
+              Expanded(child: Text('${b.type} · ${b.used} of ${b.quota} used', style: T.bodyStrong)),
+              Text(
+                b.remaining < 0 ? '${-b.remaining} over' : '${b.remaining} left',
+                style: T.bodyStrong.copyWith(color: b.remaining <= 0 ? C.danger : C.successDark),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          AppProgress(b.quota == 0 ? 0 : (b.used / b.quota).clamp(0, 1).toDouble(), tone: b.remaining <= 0 ? Tone.danger : Tone.success, height: 6),
+        ],
+      ],
     ),
   );
 }

@@ -9,6 +9,11 @@ class LeavesBloc extends DataBloc<List<CrewLeave>> {
   LeavesBloc(ILeaveRepository repo) : super((_) => repo.watch());
 }
 
+/// The role's crew leave quota (empty = no balance to show).
+class CrewLeaveQuotaBloc extends DataBloc<Map<String, int>> {
+  CrewLeaveQuotaBloc(ILeaveRepository repo) : super((_) => repo.watchQuota());
+}
+
 class LeaveFormState extends Equatable {
   const LeaveFormState({this.busy = false, this.error, this.saved});
   final bool busy;

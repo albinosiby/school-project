@@ -11,7 +11,8 @@ import { db } from "@/lib/firebase";
 import type { Student } from "@/features/people/StudentsView";
 import { busLabel, schoolDoc, stamp, stopsOf } from "./shared";
 import { isActiveStudent, nextBusId } from "./logic";
-import type { Bus, BusStatus } from "./types";
+import type { Bus, BusStatus, CrewCover } from "./types";
+import { busCoverText } from "./crewLeaveLogic";
 import { busDetailsHref } from "./busRecords";
 import { VehicleForm } from "./VehicleForm";
 
@@ -22,6 +23,7 @@ export function BusesPanel() {
   const toast = useToast();
   const buses = useCollection<Bus>("tr_buses");
   const roster = useCollection<Student>("students");
+  const covers = useCollection<CrewCover>("tr_covers").rows;
   const students = roster.rows.filter(isActiveStudent);
   const [adding, setAdding] = useState(false);
   const onBus = (busId: string) => students.filter((student) => student.busId === busId);
@@ -32,8 +34,8 @@ export function BusesPanel() {
     { key: "route", header: "Route", sortValue: (b) => b.endPoint || b.routeName, render: (b) => <div>{b.endPoint || b.routeName}
       {stopsOf(b).length > 0 && <div className="t-caption text-outline">{stopsOf(b).length} stops</div>}</div> },
     { key: "capacity", header: "Capacity", sortValue: (b) => b.capacity, render: (b) => b.capacity },
-    { key: "driver", header: "Driver", sortValue: (b) => b.driver ?? "", render: (b) => b.driver || <span className="text-outline">Unassigned</span> },
-    { key: "attendant", header: "Attendant", sortValue: (b) => b.attendant ?? "", render: (b) => b.attendant || <span className="text-outline">Unassigned</span> },
+    { key: "driver", header: "Driver", sortValue: (b) => b.driver ?? "", render: (b) => busCoverText(b.id, "driver", covers) || b.driver || <span className="text-outline">Unassigned</span> },
+    { key: "attendant", header: "Attendant", sortValue: (b) => b.attendant ?? "", render: (b) => busCoverText(b.id, "attendant", covers) || b.attendant || <span className="text-outline">Unassigned</span> },
     { key: "students", header: "Students", sortValue: (b) => onBus(b.id).length, render: (b) => { const n = onBus(b.id).length; return <span className={n > b.capacity ? "font-semibold text-error" : ""}>{n}{b.capacity ? ` / ${b.capacity}` : ""}</span>; } },
     { key: "status", header: "Status", sortValue: (b) => b.status, render: (b) => <Badge tone={statusTone[b.status] ?? "neutral"}>{b.status}</Badge> },
   ];

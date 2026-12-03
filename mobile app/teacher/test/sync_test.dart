@@ -417,7 +417,7 @@ void main() {
         {'id': 'l3', 'staffId': 'stf_025', 'type': 'Earned Leave', 'days': 1, 'status': 'Pending'},
       ];
       expect(const LeaveQuotaAdapter().queries(ctx, const {}).map((q) => q.collection), contains('set_leave_policy'));
-      expect(const LeaveBalanceAdapter().queries(ctx, const {}).single.eq, {'__name__': 'policy'});
+      expect(const LeaveBalanceAdapter().queries(ctx, const {}).first.eq, {'__name__': 'policy'});
       final none = {'staff_leaves': leaves};
       expect(const LeaveQuotaAdapter().build(ctx, none).map((q) => q['id']), ['CL', 'ML', 'DL']);
       expect(const LeaveBalanceAdapter().build(ctx, none).length, kLeavePolicy.length - 1);

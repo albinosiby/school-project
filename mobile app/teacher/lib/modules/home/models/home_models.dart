@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../../utils/helpers/role_settings.dart';
 
 /// A pending action card on the Home tab (collection `hm_pending`).
 class PendingTask extends Equatable {
@@ -131,7 +132,7 @@ class FacultyProfile extends Equatable {
     this.department = '', this.bloodGroup = '', this.emergency = '', this.validThrough = '', this.token = '', this.cardNo = '', this.desk = '',
     this.attendancePct = 0, this.experience = 0, this.qualifications = const [],
     this.sections = const [], this.documents = const [], this.bank = const [], this.payments = const [], this.hrUpdatedAt = '',
-    this.schoolLine = '', this.emergencyPhone = '',
+    this.schoolLine = '', this.emergencyPhone = '', this.salary,
   });
   final String department, bloodGroup, emergency, validThrough, token, cardNo, desk, hrUpdatedAt, schoolLine, emergencyPhone;
   final double attendancePct;
@@ -141,6 +142,8 @@ class FacultyProfile extends Equatable {
   final List<StaffDocumentRow> documents;
   final List<ProfileField> bank;
   final List<PayrollPayment> payments;
+  /// The person's own monthly salary from their role; null = none set (the row is hidden).
+  final StaffSalary? salary;
   /// True once the office's HR card has reached the app (otherwise the sections are placeholders).
   bool get hasHrCard => hrUpdatedAt.isNotEmpty;
 
@@ -154,16 +157,17 @@ class FacultyProfile extends Equatable {
         bank: [for (final f in (j['bank'] as List? ?? const [])) ProfileField.fromJson(Map<String, dynamic>.from(f as Map))],
         payments: [for (final p in (j['payments'] as List? ?? const [])) PayrollPayment.fromJson(Map<String, dynamic>.from(p as Map))],
         hrUpdatedAt: j['hrUpdatedAt'] as String? ?? '', schoolLine: j['schoolLine'] as String? ?? '', emergencyPhone: j['emergencyPhone'] as String? ?? '',
+        salary: StaffSalary.fromJson(j['salary']),
       );
   Map<String, dynamic> toJson() => {
         'department': department, 'bloodGroup': bloodGroup, 'emergency': emergency, 'validThrough': validThrough, 'token': token, 'cardNo': cardNo,
         'desk': desk, 'attendancePct': attendancePct, 'experience': experience, 'qualifications': [for (final q in qualifications) q.toJson()],
         'sections': [for (final s in sections) s.toJson()], 'documents': [for (final d in documents) d.toJson()],
         'bank': [for (final f in bank) f.toJson()], 'payments': [for (final p in payments) p.toJson()], 'hrUpdatedAt': hrUpdatedAt,
-        'schoolLine': schoolLine, 'emergencyPhone': emergencyPhone,
+        'schoolLine': schoolLine, 'emergencyPhone': emergencyPhone, 'salary': salary?.toJson(),
       };
   FacultyProfile copyWith({String? desk, String? emergency}) => FacultyProfile.fromJson({...toJson(), 'desk': ?desk, 'emergency': ?emergency});
 
   @override
-  List<Object?> get props => [department, bloodGroup, emergency, validThrough, token, cardNo, desk, attendancePct, experience, qualifications, sections, documents, bank, payments, hrUpdatedAt, schoolLine, emergencyPhone];
+  List<Object?> get props => [department, bloodGroup, emergency, validThrough, token, cardNo, desk, attendancePct, experience, qualifications, sections, documents, bank, payments, hrUpdatedAt, schoolLine, emergencyPhone, salary];
 }

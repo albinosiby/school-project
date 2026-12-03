@@ -10,9 +10,11 @@ import { useCollection } from "@/lib/useCollection";
 import type { StaffLeave } from "./leaves";
 import { attId, dayStatus, isLate, localToday, t12, useLeavePolicy, useRegularizations, validateCorrection, type DayStatus, type PunchStatus, type Regularization, type RegStatus, type StaffAttendance } from "./checkins";
 import { approvedLeaveOn } from "./leaves";
+import { designationOf, effectiveCheckIn, isEarlyOut, useRoleTimings, type RoleTiming } from "@/features/settings/rolePolicies";
 
-type S = { id: string; name: string; department: string; empId?: string };
-type Row = { id: string; staff: S; rec?: StaffAttendance; status: DayStatus };
+type S = { id: string; name: string; department: string; empId?: string; designation?: string; role?: string };
+/** checkInBy / timing: the staff member's role times (Settings › Role policies), else the leave policy's check-in time */
+type Row = { id: string; staff: S; rec?: StaffAttendance; status: DayStatus; checkInBy: string; timing?: RoleTiming };
 
 const statusTone: Record<DayStatus, Tone> = { Present: "success", Late: "warning", Leave: "info", "On leave": "info", Irregular: "danger", "Not checked in": "neutral" };
 const regTone: Record<RegStatus, Tone> = { Pending: "warning", Approved: "success", Rejected: "danger" };
@@ -23,6 +25,7 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
   const { regs, att, saveDay, decide: decideReg } = useRegularizations();
   const leaves = useCollection<StaffLeave>("staff_leaves").rows;
   const policy = useLeavePolicy();
+  const roles = useRoleTimings();
   const [date, setDate] = useState(localToday);
   const [edit, setEdit] = useState<Row | null>(null);
   const [deciding, setDeciding] = useState<{ r: Regularization; to: "Approved" | "Rejected" } | null>(null);
@@ -32,8 +35,10 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
 
   const rows: Row[] = useMemo(() => teaching.map((s) => {
     const rec = att.rows.find((a) => a.id === attId(date, s.id)) ?? att.rows.find((a) => a.staffId === s.id && a.date === date);
-    return { id: s.id, staff: s, rec, status: dayStatus(rec, !!approvedLeaveOn(leaves, s.id, date), policy.checkInBy) };
-  }), [teaching, att.rows, date, policy.checkInBy, leaves]);
+    const timing = roles.timingFor(designationOf(s));
+    const checkInBy = effectiveCheckIn(timing, policy.checkInBy);
+    return { id: s.id, staff: s, rec, status: dayStatus(rec, !!approvedLeaveOn(leaves, s.id, date), checkInBy), checkInBy, timing };
+  }), [teaching, att.rows, date, policy.checkInBy, leaves, roles]);
 
   const count = (...st: DayStatus[]) => rows.filter((r) => st.includes(r.status)).length;
 
@@ -41,8 +46,9 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
   const cols: Column<Row>[] = [
     { key: "who", header: "Staff member", sortValue: (r) => r.staff.name, render: (r) => (
       <div className="flex items-center gap-3"><Avatar name={plain(r.staff.name)} /><div><div className="font-semibold">{r.staff.name}</div><div className="t-caption text-outline">{r.staff.department}</div></div></div>) },
-    { key: "in", header: "Check-in", sortValue: (r) => r.rec?.in ?? "99", render: (r) => <span className={isLate(r.rec?.in, policy.checkInBy) ? "font-mono text-warning" : "font-mono"}>{t12(r.rec?.in)}</span> },
-    { key: "out", header: "Check-out", sortValue: (r) => r.rec?.out ?? "99", render: (r) => <span className="font-mono">{t12(r.rec?.out)}</span> },
+    { key: "in", header: "Check-in", sortValue: (r) => r.rec?.in ?? "99", render: (r) => <span className={isLate(r.rec?.in, r.checkInBy) ? "font-mono text-warning" : "font-mono"}>{t12(r.rec?.in)}</span> },
+    { key: "out", header: "Check-out", sortValue: (r) => r.rec?.out ?? "99", render: (r) => <div><span className="font-mono">{t12(r.rec?.out)}</span>
+      {r.rec?.out && isEarlyOut(r.rec.out, r.timing, r.rec.earlyOut) && <div><Badge tone="warning">Left early</Badge></div>}</div> },
     { key: "status", header: "Status", sortValue: (r) => r.status, render: (r) => (
       <div><Badge tone={statusTone[r.status]}>{r.status}</Badge>
         {r.rec && <div className="t-caption mt-0.5 text-outline">{r.rec.source === "admin" ? "Corrected by admin" : "Teacher app"}{r.rec.note ? ` · ${r.rec.note}` : ""}</div>}</div>) },
@@ -79,7 +85,7 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Present" value={count("Present", "Irregular")} icon={<UserCheck size={16} />} />
-        <Stat label="Late" value={count("Late")} sub={`after ${t12(policy.checkInBy)}`} subTone="warning" icon={<AlarmClock size={16} />} />
+        <Stat label="Late" value={count("Late")} sub={`after ${t12(policy.checkInBy)} or role time`} subTone="warning" icon={<AlarmClock size={16} />} />
         <Stat label="Not checked in" value={count("Not checked in")} icon={<UserX size={16} />} />
         <Stat label="On leave" value={count("On leave", "Leave")} icon={<CalendarOff size={16} />} />
       </div>
@@ -87,7 +93,7 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
         <ListToolbar className="mb-3 px-5"
           filters={<Field label="Date"><Input type="date" value={date} max={localToday()} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field>}
           actions={date !== localToday() && <Button variant="ghost" onClick={() => setDate(localToday())}>Today</Button>} />
-        <p className="px-5 pb-3 text-xs text-outline">Teachers check in from the mobile app. Late = check-in after {t12(policy.checkInBy)} (Settings › Leave policy).</p>
+        <p className="px-5 pb-3 text-xs text-outline">Teachers check in from the mobile app. Late = check-in after the role&apos;s check-in time (Settings › Role policies), else {t12(policy.checkInBy)} (Settings › Leave policy). Left early = check-out before the role&apos;s check-out time.</p>
         {!att.ready ? <LoadingSkeleton variant="table" label="Loading check-ins…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={rows} columns={cols} pageSize={12} searchText={(r) => `${r.staff.name} ${r.staff.department} ${r.status}`}
           empty={<EmptyState title="No teaching staff" hint="Add teachers in the Directory tab." />} />}
       </Card>
@@ -100,7 +106,7 @@ export function CheckinsPanel({ staff }: { staff: S[] }) {
         {!regs.ready ? <LoadingSkeleton variant="table" label="Loading requests…" className="px-5 pb-5 text-on-surface-variant" /> : <DataTable rows={regView} columns={regCols} pageSize={8} empty={<EmptyState title="No regularization requests" hint="Requests raised by teachers in the mobile app show up here." />} />}
       </Card>
 
-      {edit && <CorrectModal row={edit} date={date} checkInBy={policy.checkInBy} onClose={() => setEdit(null)}
+      {edit && <CorrectModal row={edit} date={date} checkInBy={edit.checkInBy} onClose={() => setEdit(null)}
         onSave={async (v) => { try { await saveDay(edit.staff.id, date, v); toast("Check-in corrected"); setEdit(null); } catch { toast("Could not save the correction", "error"); } }} />}
       {deciding && <DecideModal r={deciding.r} to={deciding.to} name={who(deciding.r.staffId)?.name ?? deciding.r.staffId} onClose={() => setDeciding(null)}
         onSubmit={async (note) => { if (await decide(deciding.r, deciding.to, note)) setDeciding(null); }} />}

@@ -3,13 +3,18 @@
 // documents (names only, never the files), the payroll bank account with a masked number, and the payroll history.
 // Built on the server from staff_hr, staff, staff_payroll and Storage; never from the client, and it never carries the
 // sealed app password, the login lock or the full account number. Rules let only that staff member read it.
-const { getFirestore } = require("firebase-admin/firestore");
+// Since version 3 it also carries the person's role timing, leave quota and their own current salary (DATA_CONTRACT §19),
+// never the role table or anyone else's salary.
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { logger } = require("firebase-functions/v2");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const documentTypes = require("./staffDocumentTypes.json");
+const { roleSlug, designationOf, selfRoleFields, salaryState } = require("./rolePolicies");
 
 /** Bump when the card's shape changes: an older card is rebuilt the next time the staff member signs in. */
-const STAFF_SELF_VERSION = 2;
+const STAFF_SELF_VERSION = 3;
+const istToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const text = (value, max = 160) => (typeof value === "string" ? value.trim().slice(0, max) : typeof value === "number" ? String(value) : "");
 const list = (value, max, each) => (Array.isArray(value) ? value.slice(0, max).map(each) : []);
 const address = (a) => ({
@@ -17,7 +22,7 @@ const address = (a) => ({
   state: text(a?.state, 120), country: text(a?.country, 80), pin: text(a?.pin, 20),
 });
 
-function staffSelfCard(details, { name = "", empId = "", status = "", documents = [], payroll = null, now = new Date().toISOString() } = {}) {
+function staffSelfCard(details, { name = "", empId = "", status = "", documents = [], payroll = null, role = null, now = new Date().toISOString() } = {}) {
   const d = details && typeof details === "object" ? details : {};
   const payments = list(payroll?.payments, 36, (p) => ({
     month: text(p?.month, 7), paidOn: text(p?.paidOn, 10), grossPaise: Number(p?.grossPaise) || 0,
@@ -67,6 +72,7 @@ function staffSelfCard(details, { name = "", empId = "", status = "", documents 
       name: text(f?.name, 255), uploadedAt: text(f?.uploadedAt, 40),
     })),
     payroll: { account, payments },
+    ...selfRoleFields({ ...(role ?? {}), today: role?.today ?? istToday() }),
     updatedAt: now,
   };
 }
@@ -86,6 +92,7 @@ async function refreshStaffSelf(sid, staffId, { listDocuments } = {}) {
     employee.collection("payments").orderBy("month", "desc").limit(36).get(),
   ]);
   if (!member.exists || member.get("deleted") === true) { await self.delete(); return null; }
+  const role = await roleInputs(db, sid, member.data(), account);
   let documents = [];
   try {
     documents = await (listDocuments || require("./staffDocuments").listStaffDocuments)(staffRef);
@@ -99,9 +106,25 @@ async function refreshStaffSelf(sid, staffId, { listDocuments } = {}) {
       account: bank ? { ...bank, lastFour: String(bank.accountNumber || "").slice(-4) } : null,
       payments: payments.docs.map((doc) => doc.data()),
     },
+    role,
   });
   await self.set(card);
   return card;
+}
+
+/** The person's role policy, role base salary and own increments (inputs of selfRoleFields). */
+async function roleInputs(db, sid, member, employeeSnapshot) {
+  const slug = roleSlug(designationOf(member));
+  const [policy, base] = slug ? await Promise.all([
+    db.collection("schools").doc(sid).collection("set_role_policies").doc(slug).get(),
+    db.collection("staff_payroll").doc(sid).collection("roles").doc(slug).get(),
+  ]) : [null, null];
+  return {
+    policy: policy?.exists ? policy.data() : null,
+    basePaise: Number.isInteger(base?.get("baseSalaryPaise")) ? base.get("baseSalaryPaise") : null,
+    increments: employeeSnapshot?.get("increments") ?? [],
+    today: istToday(),
+  };
 }
 
 /** Builds the card once for a staff member who signs in before the office has saved anything since the shape changed. */
@@ -111,10 +134,68 @@ async function ensureStaffSelf(sid, staffId) {
   await refreshStaffSelf(sid, staffId);
 }
 
+/**
+ * A role's policy or base salary changed: refresh the role fields of every card of that designation. A current card is
+ * patched (no Storage listing); a missing or older card is rebuilt in full.
+ */
+async function refreshRole(sid, slug) {
+  const db = getFirestore();
+  const school = db.collection("schools").doc(sid);
+  const staff = await school.collection("staff").get();
+  const members = staff.docs.filter((doc) => doc.get("deleted") !== true && roleSlug(designationOf(doc.data())) === slug);
+  let done = 0;
+  for (let i = 0; i < members.length; i += 10) {
+    await Promise.all(members.slice(i, i + 10).map(async (member) => {
+      try {
+        const self = school.collection("staff_self").doc(member.id);
+        const [card, employee] = await Promise.all([self.get(), db.collection("staff_payroll").doc(sid).collection("employees").doc(member.id).get()]);
+        if (card.exists && card.get("version") === STAFF_SELF_VERSION) {
+          await self.update({ ...selfRoleFields(await roleInputs(db, sid, member.data(), employee)), updatedAt: new Date().toISOString() });
+        } else {
+          await refreshStaffSelf(sid, member.id);
+        }
+        done++;
+      } catch (error) {
+        logger.warn("staff_self role refresh failed", { schoolId: sid, staffId: member.id, error: String(error) });
+      }
+    }));
+  }
+  logger.info("staff_self role refresh", { schoolId: sid, role: slug, staff: members.length, done });
+}
+
+/**
+ * Daily, just after midnight IST: increments whose effective date arrived. Only employees whose nextIncrementOn is due are
+ * touched; moving nextIncrementOn on writes the employee doc, which rebuilds the card (onStaffPayrollAccountWritten).
+ */
+async function applyDueIncrements(today = istToday()) {
+  const db = getFirestore();
+  const schools = await db.collection("schools").listDocuments();
+  let updated = 0;
+  for (const school of schools) {
+    const due = await db.collection("staff_payroll").doc(school.id).collection("employees").where("nextIncrementOn", "<=", today).get();
+    for (const employee of due.docs) {
+      const { nextIncrementOn } = salaryState({ increments: employee.get("increments") ?? [], today });
+      await employee.ref.update({ nextIncrementOn: nextIncrementOn ?? FieldValue.delete() });
+      updated++;
+    }
+  }
+  logger.info("salary increments applied", { today, updated });
+  return updated;
+}
+
 const trigger = (document) => onDocumentWritten({ document, retry: true }, (event) => refreshStaffSelf(event.params.sid, event.params.staffId));
 /** staff_hr/{staffId} written (the office saved a profile) → staff_self/{staffId} follows; staff deleted → removed. */
 const onStaffHrWritten = trigger("schools/{sid}/staff_hr/{staffId}");
+/** bank account, increments or nextIncrementOn changed */
 const onStaffPayrollAccountWritten = trigger("staff_payroll/{sid}/employees/{staffId}");
 const onStaffPayrollPaymentWritten = trigger("staff_payroll/{sid}/employees/{staffId}/payments/{month}");
+const roleTrigger = (document) => onDocumentWritten({ document, retry: true, timeoutSeconds: 300 }, (event) => refreshRole(event.params.sid, event.params.slug));
+/** Settings > Role policies: timing / leave quota (school) or base salary (payroll) of a role changed */
+const onRolePolicyWritten = roleTrigger("schools/{sid}/set_role_policies/{slug}");
+const onRoleSalaryWritten = roleTrigger("staff_payroll/{sid}/roles/{slug}");
+const applySalaryIncrements = onSchedule({ schedule: "20 0 * * *", timeZone: "Asia/Kolkata" }, async () => { await applyDueIncrements(); });
 
-module.exports = { STAFF_SELF_VERSION, staffSelfCard, refreshStaffSelf, ensureStaffSelf, onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten };
+module.exports = {
+  STAFF_SELF_VERSION, staffSelfCard, refreshStaffSelf, ensureStaffSelf, refreshRole, applyDueIncrements,
+  onStaffHrWritten, onStaffPayrollAccountWritten, onStaffPayrollPaymentWritten, onRolePolicyWritten, onRoleSalaryWritten, applySalaryIncrements,
+};

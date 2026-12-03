@@ -10,7 +10,7 @@ const { clean, validDocId, validEmail, readStaffProfile } = require("./staffProf
 const { normalizeSubjects, subjectCatalogId, subjectForSelection } = require("./subjectCatalog");
 const { employeeRef, reserveEmployeeId } = require("./staffNumbering");
 const { staffDocuments, deleteStaffDocuments } = require("./staffDocuments");
-const { staffPayroll } = require("./staffPayroll");
+const { staffPayroll, staffSalary, roleSalaries } = require("./staffPayroll");
 const { refreshStaffSelf } = require("./staffSelf");
 const { designationAppRoles } = require("./staffProfileOptions.json");
 
@@ -247,19 +247,29 @@ module.exports = function staffProfileFunctions(staffScope, rolesFor) {
 
   const manageStaffPayroll = onCall(async (req) => {
     const scope = await adminScope(req);
-    const staffId = staffIdFrom(req);
     const { action } = req.data;
-    if (!["list", "saveAccount", "revealAccount", "recordPayment"].includes(action)) {
+    const db = getFirestore();
+    const rolesRef = db.collection("staff_payroll").doc(scope.sid).collection("roles");
+    // Settings > Role policies: base salary per role (DATA_CONTRACT §19), not tied to one staff member
+    if (["listRoleSalaries", "saveRoleSalaries"].includes(action)) {
+      return db.runTransaction(async (tx) => {
+        await verifyAdmin(tx, scope);
+        return roleSalaries(tx, { rolesRef, input: req.data, scope });
+      }, { readOnly: action === "listRoleSalaries" });
+    }
+    const staffId = staffIdFrom(req);
+    if (!["list", "saveAccount", "revealAccount", "recordPayment", "salary", "addIncrement", "cancelIncrement"].includes(action)) {
       throw new HttpsError("invalid-argument", "Choose a payroll action.");
     }
-    const db = getFirestore();
     const staff = refs(scope, staffId).staff;
     const employee = db.collection("staff_payroll").doc(scope.sid).collection("employees").doc(staffId);
     return db.runTransaction(async (tx) => {
       await verifyAdmin(tx, scope);
-      if (!(await tx.get(staff)).exists) throw absent();
+      const member = await tx.get(staff);
+      if (!member.exists) throw absent();
+      if (["salary", "addIncrement", "cancelIncrement"].includes(action)) return staffSalary(tx, { employee, member, rolesRef, input: req.data, scope });
       return staffPayroll(tx, employee, req.data, scope, staffId);
-    }, { readOnly: action === "list" || action === "revealAccount" });
+    }, { readOnly: ["list", "revealAccount", "salary"].includes(action) });
   });
 
   const cleanupStaffFiles = onDocumentDeleted({ document: "schools/{schoolId}/staff/{staffId}", retry: true }, async (event) => {

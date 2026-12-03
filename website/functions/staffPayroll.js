@@ -1,6 +1,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { logger } = require("firebase-functions/v2");
 const { clean } = require("./staffProfileData");
+const roles = require("./rolePolicies");
 
 function payrollAccount(data) {
   if (!data) return null;
@@ -84,4 +85,65 @@ async function staffPayroll(tx, employee, input, scope, staffId) {
   return { account: payrollAccount(bankAccount) };
 }
 
-module.exports = { staffPayroll };
+const istToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+/** The salary section of a staff profile: role base, personal increments, current monthly salary (DATA_CONTRACT §19). */
+async function staffSalary(tx, { employee, member, rolesRef, input, scope, today = istToday() }) {
+  const designation = roles.designationOf(member.data());
+  const slug = roles.roleSlug(designation);
+  const [employeeSnapshot, role] = await Promise.all([tx.get(employee), slug ? tx.get(rolesRef.doc(slug)) : null]);
+  const basePaise = Number.isInteger(role?.get("baseSalaryPaise")) ? role.get("baseSalaryPaise") : null;
+  let increments = Array.isArray(employeeSnapshot.get("increments")) ? employeeSnapshot.get("increments") : [];
+  const at = new Date().toISOString();
+  const byName = clean(scope.actor?.name).slice(0, 120);
+  if (input.action === "addIncrement" || input.action === "cancelIncrement") {
+    if (input.action === "addIncrement") {
+      const record = roles.incrementInput(input, today);
+      const id = clean(input.requestId);
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) throw new HttpsError("invalid-argument", "Invalid salary request.");
+      if (increments.some((i) => i?.id === id)) return staffSalaryView(designation, basePaise, increments, today);
+      increments = roles.addIncrement(increments, { id, ...record, by: scope.uid, byName, at });
+      logger.info("Staff salary increment added", { schoolId: scope.sid, staffId: member.id, actorUid: scope.uid, effectiveFrom: record.effectiveFrom });
+    } else {
+      increments = roles.cancelIncrement(increments, clean(input.incrementId), today, { uid: scope.uid, name: byName, at });
+    }
+    const { nextIncrementOn } = roles.salaryState({ basePaise, increments, today });
+    // writing the employee doc rebuilds the staff member's own card (staffSelf.js onStaffPayrollAccountWritten)
+    tx.set(employee, { increments, nextIncrementOn, updatedAt: at, updatedBy: scope.uid }, { merge: true });
+  }
+  return staffSalaryView(designation, basePaise, increments, today);
+}
+
+function staffSalaryView(designation, basePaise, increments, today) {
+  const state = roles.salaryState({ basePaise, increments, today });
+  return {
+    designation, today, basePaise: state.basePaise, incrementsPaise: state.incrementsPaise, monthlyPaise: state.monthlyPaise,
+    nextIncrementOn: state.nextIncrementOn,
+    increments: increments.map(roles.incrementView).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || b.at.localeCompare(a.at)),
+  };
+}
+
+/** Settings > Role policies: base salary per role (admins only). Changing a base rebuilds every card of that role. */
+async function roleSalaries(tx, { rolesRef, input, scope }) {
+  // every read before any write (Firestore transactions)
+  const all = await tx.get(rolesRef);
+  const view = new Map(all.docs.map((doc) => [doc.id, { slug: doc.id, designation: clean(doc.get("designation")),
+    basePaise: Number.isInteger(doc.get("baseSalaryPaise")) ? doc.get("baseSalaryPaise") : null, updatedAt: clean(doc.get("updatedAt")) }]));
+  if (input.action === "saveRoleSalaries") {
+    const at = new Date().toISOString();
+    for (const row of roles.roleSalaryInput(input.roles)) {
+      if ((view.get(row.slug)?.basePaise ?? null) === row.basePaise) continue;
+      if (row.basePaise === null) {
+        tx.delete(rolesRef.doc(row.slug));
+        view.delete(row.slug);
+      } else {
+        tx.set(rolesRef.doc(row.slug), { designation: row.designation, baseSalaryPaise: row.basePaise, updatedAt: at, updatedBy: scope.uid });
+        view.set(row.slug, { slug: row.slug, designation: row.designation, basePaise: row.basePaise, updatedAt: at });
+      }
+      logger.info("Role base salary changed", { schoolId: scope.sid, role: row.slug, actorUid: scope.uid });
+    }
+  }
+  return { roles: [...view.values()].filter((r) => r.basePaise !== null) };
+}
+
+module.exports = { staffPayroll, staffSalary, roleSalaries };

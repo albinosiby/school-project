@@ -18,6 +18,7 @@ import '../../shell/screens/widgets/staff_tab_header.dart';
 import '../../staff_attendance/bloc/staff_attendance_bloc.dart';
 import '../../staff_leave/bloc/staff_leave_bloc.dart';
 import '../../staff_leave/screens/staff_leave_screen.dart' show fmtDays, leaveStatusTone;
+import '../../tasks/screens/widgets/tasks_home_card.dart';
 import '../../trips/bloc/trips_bloc.dart';
 import '../../trips/models/trip_models.dart';
 import '../../trips/screens/widgets/trip_card.dart';
@@ -73,6 +74,7 @@ class _OfficeHome extends StatelessWidget {
                   outTime: t?.outTime,
                   status: t?.status,
                   checkInBy: data.checkInBy,
+                  earlyOut: t?.earlyOut ?? false,
                   busy: action.state.busy,
                   onCheckIn: () => action.add(const StaffCheckIn()),
                   onCheckOut: () => action.add(const StaffCheckOut()),
@@ -80,6 +82,7 @@ class _OfficeHome extends StatelessWidget {
               },
             ),
             SizedBox(height: 16.h),
+            const TasksHomeCard(),
           ],
         ),
       ),
@@ -150,6 +153,7 @@ class _HelperHome extends StatelessWidget {
                   outTime: t?.outTime,
                   status: t?.status,
                   checkInBy: data.checkInBy,
+                  earlyOut: t?.earlyOut ?? false,
                   busy: punch.state.busy,
                   onCheckIn: () => punch.add(const PunchIn()),
                   onCheckOut: () => punch.add(const PunchOut()),
@@ -159,6 +163,7 @@ class _HelperHome extends StatelessWidget {
             ),
             SizedBox(height: 16.h),
             const _TodayOnBus(),
+            const TasksHomeCard(),
           ],
         ),
       ),

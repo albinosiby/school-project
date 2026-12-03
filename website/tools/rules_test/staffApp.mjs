@@ -41,6 +41,8 @@ try {
       [`${S}/staff_self/stf_h1`]: { version: 2, name: 'Sunita', empId: 'EMP-7' },
       [`${S}/staff_self/stf_d1`]: { version: 2, name: 'Rajesh', empId: 'EMP-8', teaching: { licenseNumber: 'DL-1' } },
       [`${S}/staff_self/stf_o1`]: { version: 2, name: 'Meera', empId: 'EMP-1' },
+      [`${S}/staff_hr_photos/stf_d1`]: { image: 'data:image/jpeg;base64,AA==' },
+      [`${S}/staff_hr_photos/stf_h1`]: { image: 'data:image/jpeg;base64,AA==' },
     };
     for (const [path, data] of Object.entries(docs)) await setDoc(doc(db, path), data);
   });
@@ -91,7 +93,11 @@ try {
   await check('driver cannot read office staff HR card', assertFails(getDoc(doc(fs('d1'), `${S}/staff_self/stf_o1`))));
   await check('crew cannot write own HR card', assertFails(setDoc(doc(fs('d1'), `${S}/staff_self/stf_d1`), { version: 2, name: 'X' })));
 
-  assert.ok(checks >= 33);
+  await check('driver reads own photo', assertSucceeds(getDoc(doc(fs('d1'), `${S}/staff_hr_photos/stf_d1`))));
+  await check('helper cannot read the driver\'s photo', assertFails(getDoc(doc(h, `${S}/staff_hr_photos/stf_d1`))));
+  await check('crew cannot change own photo', assertFails(setDoc(doc(fs('d1'), `${S}/staff_hr_photos/stf_d1`), { image: 'x' })));
+
+  assert.ok(checks >= 36);
   console.log(`\n${checks} checks passed`);
 } finally {
   await env.cleanup();

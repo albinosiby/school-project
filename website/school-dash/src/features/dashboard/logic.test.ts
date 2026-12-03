@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   admittedStudents, checkedInStaff, openAdmissionEnquiries, avg, ayOf, dataExceptions, dayAttendance, dayName, deriveAlerts, eventClashes, filterNotifs, fmtHrs, groupNotifs, isOverdue,
-  latestDayRecords, leaveDecisionPatch, notifAt, notifGroup, pendingOnly, sortNotifs, spanDays, staffOnLeave, termOf, timeRange, tsOf, turnaround,
+  latestDayRecords, leaveDecisionPatch, notifAt, notifGroup, pendingCount, pendingOnly, withCrewLeaves, sortNotifs, spanDays, staffOnLeave, termOf, timeRange, tsOf, turnaround,
   unreadCount, validateEvent, workingDaysIn, type AttRec, type EventForm,
 } from "./logic";
 import type { Approval, CalEvent, Notif } from "./data";
@@ -246,3 +246,17 @@ describe("dashboard operational counts", () => {
   expect(checkedInStaff(staff,rows,"2026-11-11")).toBe(1);
  });
 });
+
+describe("withCrewLeaves / pendingCount (contract 14.12)", () => {
+  const mirror = { id: "lv_a", status: "pending", source: "staff_leaves", sourceId: "a" } as Approval;
+  const stale = { id: "crl_x", status: "pending", source: "tr_crew_leaves", sourceId: "x" } as Approval;
+  const crewLeave = (id: string, status: "Pending" | "Approved" | "Rejected") => ({ id, crewId: "crw_td", name: "Test Driver", role: "driver" as const, busId: "bus_10", type: "Sick", from: "2026-12-04", to: "2026-12-05", days: 2, reason: "", status });
+  it("adds one row per crew leave (any status) and ignores stored rows claiming tr_crew_leaves", () => {
+    const rows = withCrewLeaves([mirror, stale], [crewLeave("p", "Pending"), crewLeave("d", "Approved")], [], [{ id: "bus_10", number: "BUS-10" } as never]);
+    expect(rows.map((r) => r.id)).toEqual(["lv_a", "crl_p", "crl_d"]);
+    expect(rows[1]).toMatchObject({ dept: "Transport", status: "pending", detail: "Driver · BUS-10 · 2 days · 2026-12-04 to 2026-12-05" });
+    expect(rows[2]!.status).toBe("approved");
+    expect(pendingCount(rows)).toBe(2);
+  });
+});
+

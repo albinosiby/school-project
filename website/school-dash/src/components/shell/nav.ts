@@ -1,4 +1,4 @@
-import { Award, BookOpenCheck, Bus, GraduationCap, Banknote, LayoutDashboard, MessagesSquare, Settings2, UserPlus, Users, Briefcase, School } from "lucide-react";
+import { Award, BookOpenCheck, Bus, ClipboardCheck, GraduationCap, Banknote, LayoutDashboard, MessagesSquare, Settings2, UserPlus, Users, Briefcase, School } from "lucide-react";
 
 export const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -6,6 +6,7 @@ export const NAV = [
   { href: "/students", label: "Students & Guardians", icon: Users },
   { href: "/certificates", label: "Certificates", icon: Award },
   { href: "/staff", label: "Staff & HR", icon: Briefcase },
+  { href: "/tasks", label: "Staff Tasks", icon: ClipboardCheck },
   { href: "/classes", label: "Classes & Assignments", icon: School },
   { href: "/lesson-plans", label: "Lesson Plans", icon: BookOpenCheck },
   { href: "/transport", label: "Transport", icon: Bus },

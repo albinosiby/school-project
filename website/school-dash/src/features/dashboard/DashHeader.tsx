@@ -8,7 +8,9 @@ import { useCollection } from "@/lib/useCollection";
 import { cn } from "@/lib/cn";
 import { AddEventPanel } from "./AddEventPanel";
 import { STEPS } from "@/features/onboarding/logic";
-import { addDays, downloadCsv, errMsg, parse, upcomingEvents, useApprovals, useEvents, MONTHS, type SetupStep } from "./data";
+import { addDays, downloadCsv, errMsg, parse, upcomingEvents, useEvents, MONTHS, type SetupStep } from "./data";
+import { useApprovalRows } from "./approvals-shared";
+import { pendingCount } from "./logic";
 import type { Notice } from "@/features/communication/types";
 
 type Me = { id: string; name: string };
@@ -25,7 +27,7 @@ export function useSetupProgress() {
 export function DashHeader({ active }: { active: "dashboard" | "setup" | "approvals" | "calendar" }) {
   const { rows: me } = useCollection<Me>("me");
   const { rows: school } = useCollection<School>("school");
-  const { rows: approvals } = useApprovals();
+  const { rows: approvals } = useApprovalRows(); // stored approvals + transport crew leave
   const { rows: events } = useEvents();
   const { create: publishNotice } = useCollection<Notice>("com_notices", false);
   const { rows: audit } = useCollection<Audit>("set_audit");
@@ -38,7 +40,7 @@ export function DashHeader({ active }: { active: "dashboard" | "setup" | "approv
   const [nerr, setNerr] = useState("");
 
 
-  const pending = approvals.filter((a) => a.status === "pending").length;
+  const pending = pendingCount(approvals);
   const horizon = addDays(TODAY, 30);
   const upcoming = upcomingEvents(events, TODAY).filter((e) => e.start <= horizon).length;
   const d = parse(TODAY);

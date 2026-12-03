@@ -3,7 +3,9 @@ export type CrewRole = "driver" | "attendant";
 export type CrewStatus = "Active" | "On leave" | "Inactive";
 /** tr_crew/{crw_001} */
 export type Crew = { id: string; name: string; role: CrewRole; empId: string; phone: string; email: string; authUid?: string; staffId?: string; status: CrewStatus; busId?: string; bus?: string;
-  licenseNo?: string; licenseExpiry?: string; joined?: string; address?: string; emergencyName?: string; emergencyPhone?: string; photoUrl?: string; leaveFrom?: string; leaveTo?: string; leaveReason?: string };
+  licenseNo?: string; licenseExpiry?: string; joined?: string; address?: string; emergencyName?: string; emergencyPhone?: string; photoUrl?: string; leaveFrom?: string; leaveTo?: string; leaveReason?: string;
+  /** while covering another bus (14.12, written by functions): the absent crew member and the cover's last day */
+  coverFor?: string; coverUntil?: string };
 
 /** One route stop. Time fields and timingPending are legacy compatibility data, unused by the admin stop editor. */
 export type BusStop = { id: string; name: string; pickupTime: string; dropTime: string; landmark?: string; timingPending?: boolean };
@@ -47,11 +49,16 @@ export type TripAttendance = { id: string; tripId: string; busId: string; bus: s
 
 export type CrewAttStatus = "Present" | "Late" | "Absent" | "Leave";
 /** tr_crew_attendance/{date}_{crewId} */
-export type CrewAttendance = { id: string; crewId: string; name: string; role: CrewRole; busId?: string; date: string; in: string | null; out: string | null; status: CrewAttStatus; source: "app" | "admin"; note?: string };
+export type CrewAttendance = { id: string; crewId: string; name: string; role: CrewRole; busId?: string; date: string; in: string | null; out: string | null; status: CrewAttStatus; source: "app" | "admin"; note?: string; earlyOut?: boolean };
 
 export type LeaveStatus = "Pending" | "Approved" | "Rejected";
 /** tr_crew_leaves/{id} */
 export type CrewLeave = { id: string; crewId: string; name: string; role: CrewRole; busId?: string; type: string; from: string; to: string; days: number; reason: string; status: LeaveStatus; appliedAt?: string; decidedBy?: string; decidedAt?: string; decisionNote?: string };
+
+export type CoverStatus = "scheduled" | "active" | "ended" | "cancelled";
+/** tr_covers/cov_{leaveId} (contract 14.12): the replacement crew member for a bus while `absentCrewId` is on leave */
+export type CrewCover = { id: string; leaveId: string; busId: string; bus: string; role: CrewRole; absentCrewId: string; absentName: string; coverCrewId: string; coverName: string;
+  coverPrevBusId: string; from: string; to: string; status: CoverStatus; createdAt?: string; createdBy?: string; updatedAt?: string; updatedBy?: string };
 
 /** tr_settings/policy */
 export type TransportSettings = { id: string; checkInBy: string };

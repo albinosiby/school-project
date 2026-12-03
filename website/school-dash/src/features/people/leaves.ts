@@ -6,6 +6,8 @@ import { auth } from "@/lib/firebase";
 import { useCollection } from "@/lib/useCollection";
 import { nowLocal, type Approval } from "@/features/dashboard/data";
 import { orphanMirrors, type LeaveType } from "./checkins";
+import { crewLeaveSubtitle } from "@/features/transport/crewLeaveLogic";
+import type { Bus, Crew, CrewLeave } from "@/features/transport/types";
 
 export type LeaveStatus = "Pending" | "Approved" | "Rejected";
 export type StaffLeave = { id: string; staffId: string; type: string; from: string; to: string; days: number; reason: string; status: LeaveStatus; decidedBy?: string; decidedAt?: string; decisionNote?: string; createdAt?: string; source?: string };
@@ -83,6 +85,22 @@ export function validateRecordLeave(v: { from: string; to: string; type: string 
 export function recordedLeave(v: { staffId: string; type: string; from: string; to: string; reason: string }, uid: string, at = new Date().toISOString()): StaffLeave {
   return { id: adminLeaveId(v.staffId, v.from), staffId: v.staffId, type: v.type, from: v.from, to: v.to, days: leaveDays(v.from, v.to), reason: v.reason.trim(),
     status: "Approved", decidedBy: uid, decidedAt: at, decisionNote: "Recorded by the office", createdAt: at, source: "admin" };
+}
+
+/**
+ * One row of Staff & HR > Leave requests: a staff_leaves request, or a driver's / bus helper's tr_crew_leaves request (contract
+ * 14.5), which is read straight from Transport and decided through transport/crewLeaves.ts (no copy is stored).
+ */
+export type LeaveRow = { id: string; who: string; sub: string; type: string; from: string; to: string; days?: number; reason: string; status: LeaveStatus; decisionNote?: string }
+  & ({ kind: "staff"; leave: StaffLeave } | { kind: "transport"; leave: CrewLeave });
+export function mergeLeaveRows(staffLeaves: StaffLeave[], staff: StaffRef[], crewLeaves: CrewLeave[], crew: Crew[], buses: Bus[]): LeaveRow[] {
+  const base = (l: StaffLeave | CrewLeave) => ({ type: l.type, from: l.from, to: l.to, days: l.days ?? undefined, reason: l.reason, status: l.status, decisionNote: l.decisionNote });
+  const rows: LeaveRow[] = [
+    ...staffLeaves.map((l): LeaveRow => { const s = staff.find((x) => x.id === l.staffId);
+      return { ...base(l), id: `stf:${l.id}`, who: s?.name ?? l.staffId, sub: s?.department ?? "", kind: "staff", leave: l }; }),
+    ...crewLeaves.map((l): LeaveRow => ({ ...base(l), id: `crw:${l.id}`, who: l.name || crew.find((c) => c.id === l.crewId)?.name || l.crewId, sub: crewLeaveSubtitle(l, crew, buses), kind: "transport", leave: l })),
+  ];
+  return rows.sort((a, b) => (b.from ?? "").localeCompare(a.from ?? ""));
 }
 
 export function useStaffLeaves() {

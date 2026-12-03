@@ -10,11 +10,13 @@ import { inr } from "@/lib/format";
 import { GROUPS, groupOfGrade } from "@/features/admissions/types";
 import { isTeachingStaff } from "@/features/people/staffProfiles";
 import { DashHeader } from "./DashHeader";
-import { ReasonModal, useApprovalActions } from "./approvals-shared";
+import { ReasonModal, useApprovalActions, useApprovalRows } from "./approvals-shared";
+import { CrewDecideModal } from "@/features/transport/CrewLeaveDecision";
+import type { CrewLeave } from "@/features/transport/types";
 import {
-  catOf, downloadCsv, errMsg, useHydrated, eventsOn, fmtDay, fmtSubmitted, KIND_LABEL, KIND_ORDER, MON, MONTHS, monthGrid, parse, pctOf, upcomingEvents, useApprovals, useEvents,
+  catOf, downloadCsv, errMsg, useHydrated, eventsOn, fmtDay, fmtSubmitted, KIND_LABEL, KIND_ORDER, MON, MONTHS, monthGrid, parse, pctOf, upcomingEvents, useEvents,
   type Alert, type Notif, type Staff, nowLocal } from "./data";
-import { admittedStudents, checkedInStaff, openAdmissionEnquiries, latestDayRecords, dayAttendance, deriveAlerts, isOverdue, staffOnLeave, type AttRec, type BusLite, type InvoiceLite, type LeaveLite, type LiveAlert, type PeriodLite, type SubLite } from "./logic";
+import { admittedStudents, checkedInStaff, openAdmissionEnquiries, latestDayRecords, dayAttendance, deriveAlerts, isOverdue, pendingCount, staffOnLeave, type AttRec, type BusLite, type InvoiceLite, type LeaveLite, type LiveAlert, type PeriodLite, type SubLite } from "./logic";
 
 type Student = { id: string; status?: string; deleted?: boolean; admissionNumber?: string; admissionDate?: string; offerId?: string; grade?: string; section?: string; classId?: string };
 type Payment = { id: string; amount: number; date: string };
@@ -42,7 +44,7 @@ function Kpis() {
   const { rows: enq } = useCollection<Enq>("adm_enquiries");
   const { rows: apps } = useCollection<App>("adm_applications");
   const { rows: leaves } = useCollection<LeaveLite>("staff_leaves");
-  const { rows: approvals } = useApprovals();
+  const { rows: approvals } = useApprovalRows();
   const activeStudents = students.filter((s) => !s.deleted && (!s.status || s.status === "Active"));
   const active = activeStudents.length;
   const staffAttendance = useCollection<{ id: string; staffId?: string; date?: string; in?: string; out?: string; status?: string }>("staff_attendance", true, [["date", "==", TODAY]]);
@@ -57,7 +59,7 @@ function Kpis() {
   const overdueAmt = overdue.reduce((a, i) => a + (Number(i.balance) || 0), 0);
   // status "On leave" or an approved staff_leaves row covering today
   const onLeave = staffOnLeave(staff, leaves, TODAY).size;
-  const pending = approvals.filter((a) => a.status === "pending").length;
+  const pending = pendingCount(approvals);
   const enrolled = admittedStudents(students).length;
   const openEnquiries = openAdmissionEnquiries(enq, apps).length;
   return (
@@ -112,7 +114,8 @@ function Pipeline() {
 
 /* ---------------- approvals inbox ---------------- */
 function ApprovalsInbox() {
-  const { rows, approve, reject } = useApprovalActions();
+  const { rows, approve, reject, crew, crewLeaveOf } = useApprovalActions();
+  const [crewApprove, setCrewApprove] = useState<CrewLeave | null>(null);
   const [tab, setTab] = useState("all");
   const [sel, setSel] = useState<string[]>([]);
   const [rejecting, setRejecting] = useState<string[] | null>(null);
@@ -141,7 +144,7 @@ function ApprovalsInbox() {
                 <td className="px-3 py-3"><Badge tone={r.kind === "leave" ? "warning" : r.kind === "fee" ? "success" : r.kind === "pass" ? "danger" : "brand"}>{r.title}</Badge><p className="mt-1 max-w-[220px] truncate font-mono text-xs text-outline" title={r.detail}>{r.detail}</p></td>
                 <td className="max-w-[220px] px-3 py-3 text-xs text-on-surface-variant">{r.remark}</td>
                 <td className="whitespace-nowrap px-3 py-3 text-xs text-on-surface-variant">{fmtSubmitted(r.submitted)}</td>
-                <td className="px-3 py-3"><div className="flex gap-2"><Button size="sm" onClick={() => approve([r.id])}>Approve</Button><Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}>Reject</Button></div></td>
+                <td className="px-3 py-3"><div className="flex gap-2"><Button size="sm" onClick={() => { const l = crewLeaveOf(r.id); if (l) setCrewApprove(l); else void approve([r.id]); }}>Approve</Button><Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}>Reject</Button></div></td>
               </tr>))}
           </tbody>
         </table>
@@ -152,6 +155,7 @@ function ApprovalsInbox() {
         <Link href="/approvals" className="inline-flex items-center gap-1 font-semibold text-secondary">Open Complete Approvals Desk <ArrowRight size={14} /></Link>
       </div>
       <ReasonModal ids={rejecting} title="Reject request" onClose={() => setRejecting(null)} onSubmit={async (ids, reason) => { await reject(ids, reason); setSel([]); }} />
+      {crewApprove && <CrewDecideModal leave={crewApprove} to="Approved" data={crew} onClose={() => setCrewApprove(null)} />}
     </Card>
   );
 }
