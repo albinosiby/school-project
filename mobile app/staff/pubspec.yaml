@@ -1,7 +1,7 @@
 name: staff_app
 description: "Edvio Staff: the school's non-teaching staff and bus helpers (office check-in, leave, notices, bus duty)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.12.1
