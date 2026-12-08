@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent } from "@testing-library/react";
 import { LeavePolicyEditor } from "./LeavePolicyEditor";
 import { getRow, renderUI, screen, seed, writes } from "@/test/render";
 
@@ -35,16 +34,11 @@ describe("Leave policy editor", () => {
     expect(writes).toHaveLength(0);
   });
 
-  it("refuses a fractional or out-of-range yearly total", async () => {
+  it("has no days or check-in fields (they live in Role Policies)", () => {
     seed({ set_leave_policy: [policy] });
-    const { user } = renderUI(<LeavePolicyEditor />);
-    fireEvent.change(screen.getAllByLabelText("Days per year")[0]!, { target: { value: "400" } });
-    await user.click(save());
-    expect(alert()).toBe("Yearly totals must be whole numbers between 0 and 365");
-    fireEvent.change(screen.getAllByLabelText("Days per year")[0]!, { target: { value: "2.5" } });
-    await user.click(save());
-    expect(alert()).toBe("Yearly totals must be whole numbers between 0 and 365");
-    expect(writes).toHaveLength(0);
+    renderUI(<LeavePolicyEditor />);
+    expect(screen.queryByLabelText("Days per year")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Check in by/)).not.toBeInTheDocument();
   });
 
   it("refuses removing every type", async () => {
@@ -57,14 +51,14 @@ describe("Leave policy editor", () => {
     expect(writes).toHaveLength(0);
   });
 
-  it("saves an edited total and check-in time on the existing doc", async () => {
+  it("saves an edited label and keeps the totals and check-in time", async () => {
     seed({ set_leave_policy: [policy] });
     const saved: string[] = [];
     const { user } = renderUI(<LeavePolicyEditor onSaved={(d) => saved.push(d)} />);
-    fireEvent.change(screen.getAllByLabelText("Days per year")[0]!, { target: { value: "14" } });
-    fireEvent.change(screen.getByLabelText(/Check in by/), { target: { value: "08:00" } });
+    const label = screen.getAllByLabelText("Label")[0]!;
+    await user.clear(label); await user.type(label, "Casual");
     await user.click(save());
-    expect(getRow("set_leave_policy", "policy")).toMatchObject({ checkInBy: "08:00", types: [{ id: "CL", name: "Casual (CL)", type: "Casual Leave", total: 14 }, policy.types[1]] });
-    expect(saved).toEqual(["2 leave types · check-in by 08:00"]);
+    expect(getRow("set_leave_policy", "policy")).toMatchObject({ checkInBy: "08:15", types: [{ id: "CL", name: "Casual", type: "Casual Leave", total: 12 }, policy.types[1]] });
+    expect(saved).toEqual(["2 leave types"]);
   });
 });

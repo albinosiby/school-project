@@ -2,19 +2,23 @@
 // Settings > Role Policies (DATA_CONTRACT §19): per designation the check-in / check-out time, the leave quota per leave type
 // (overriding the leave policy totals) and the monthly base salary. Timings and quotas are set_role_policies/{slug}; base
 // salaries live in the private payroll area and go through the admin-only manageStaffPayroll callable.
-import { useEffect, useMemo, useState } from "react";
+// The "Default (all roles)" row edits set_leave_policy/policy: checkInBy (late after, for roles without a check-in) and the
+// days per year of each leave type (types[].total, for roles without a quota). The Leave Policy section edits only the types.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { doc, writeBatch } from "firebase/firestore";
 import { Save } from "lucide-react";
 import { Badge, Button, Checkbox, Field, Input, LoadingSkeleton, useToast } from "@/components/ui";
 import { auth, db } from "@/lib/firebase";
 import { currentSchoolId, useCollection } from "@/lib/useCollection";
-import { useLeavePolicy } from "@/features/people/checkins";
+import { isHHmm, useLeavePolicy } from "@/features/people/checkins";
 import {
   CREW_LEAVE_TYPES, isCrewRole, listRoleSalaries, policyKey, roleDesignations, rolePolicyDoc, roleTiming, rupeesInput, salaryKey,
   saveRoleSalaries, staffCountByRole, validateRoleDraft, type RoleDraft, type RolePolicy, type RoleSalary,
 } from "./rolePolicies";
 
 type StaffRow = { id: string; designation?: string; role?: string; deleted?: boolean };
+/** The school default row: check-in time and days per year by leave type id (text while editing). */
+type DefaultDraft = { checkIn: string; quota: Record<string, string> };
 
 export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => void }) {
   const toast = useToast();
@@ -24,6 +28,7 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
   const [salaries, setSalaries] = useState<RoleSalary[] | null>(null);
   const [salaryError, setSalaryError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, RoleDraft>>({});
+  const [defaultDraft, setDefaultDraft] = useState<DefaultDraft | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState({ checkIn: "", checkOut: "" });
   const [showAll, setShowAll] = useState(false);
@@ -62,6 +67,12 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
   };
   const visible = all.filter((r) => showAll || (counts.get(r.slug) ?? 0) > 0 || saved.has(r.slug) || salaryBySlug.has(r.slug) || drafts[r.slug]);
   const dirty = all.filter(isDirty);
+  const savedDefault: DefaultDraft = { checkIn: leave.checkInBy, quota: Object.fromEntries(leave.types.map((t) => [t.id, String(t.total)])) };
+  const def = defaultDraft ?? savedDefault;
+  const defaultKey = (d: DefaultDraft) => JSON.stringify([d.checkIn, officeTypes.map((id) => (d.quota[id] ?? "").trim())]);
+  const defaultDirty = defaultKey(def) !== defaultKey(savedDefault);
+  const changes = dirty.length + (defaultDirty ? 1 : 0);
+  const editDefault = (patch: Partial<DefaultDraft>) => { setDefaultDraft({ ...def, ...patch }); setError(""); };
   const edit = (slug: string, patch: Partial<RoleDraft>) => {
     const row = all.find((r) => r.slug === slug)!;
     setDrafts((d) => ({ ...d, [slug]: { ...row, ...patch } }));
@@ -77,7 +88,14 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
   };
 
   async function save() {
-    if (saving || !dirty.length) return;
+    if (saving || !changes) return;
+    if (defaultDirty) {
+      if (!isHHmm(def.checkIn)) { setError("Default: enter the check-in time as HH:mm"); return; }
+      for (const id of officeTypes) {
+        const v = (def.quota[id] ?? "").trim();
+        if (!(/^\d{1,3}$/.test(v) && Number(v) <= 365)) { setError(`Default: ${id} days must be a whole number (0–365)`); return; }
+      }
+    }
     for (const r of dirty) {
       const problem = validateRoleDraft(r, typesOf(r.slug));
       if (problem) { setError(problem); return; }
@@ -100,17 +118,19 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
         }
         if (!salaryError && salaryKey(r.baseSalary) !== salaryKey(before.baseSalary)) salaryRows.push({ designation: r.designation, baseSalary: r.baseSalary.trim().replace(/,/g, "") });
       }
+      if (defaultDirty) await leave.save({ types: leave.types.map((t) => ({ ...t, total: Number(def.quota[t.id]) })), checkInBy: def.checkIn });
       if (policyWrites) await batch.commit();
       if (salaryRows.length) setSalaries((await saveRoleSalaries(salaryRows)).roles);
-      setDrafts({}); setSelected(new Set());
-      onSaved?.(`${dirty.length} role${dirty.length === 1 ? "" : "s"}: ${dirty.map((r) => r.designation).join(", ")}`);
+      setDrafts({}); setDefaultDraft(null); setSelected(new Set());
+      const names = [...(defaultDirty ? [`Default (check-in ${def.checkIn})`] : []), ...dirty.map((r) => r.designation)];
+      onSaved?.(`${changes} change${changes === 1 ? "" : "s"}: ${names.join(", ")}`);
       toast("Role policies saved");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message.replace(/^Firebase:\s*/, "") : "Could not save role policies.");
     } finally { setSaving(false); }
   }
 
-  const table = (title: string, rows: RoleDraft[], types: readonly string[], hint: string) => <div className="mt-4">
+  const table = (title: string, rows: RoleDraft[], types: readonly string[], hint: string, first?: ReactNode) => <div className="mt-4">
     <h3 className="font-semibold">{title}</h3>
     <p className="mb-2 text-xs text-on-surface-variant">{hint}</p>
     <div className="overflow-x-auto rounded-lg border border-outline-variant/60"><table className="w-full text-left text-sm">
@@ -121,17 +141,17 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
         {types.map((t) => <th key={t} className="p-2" title={`${t} days per year`}>{t}</th>)}
         {!salaryError && <th className="p-2">Base salary (₹/month)</th>}
       </tr></thead>
-      <tbody>{rows.map((r) => {
+      <tbody>{first}{rows.map((r) => {
         const count = counts.get(r.slug) ?? 0;
         return <tr key={r.slug} className="border-t border-outline-variant/50">
           <td className="p-2"><Checkbox aria-label={`Select ${r.designation}`} checked={selected.has(r.slug)}
             onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(r.slug); else n.delete(r.slug); return n; })} /></td>
           <td className="p-2 font-medium">{r.designation}{isDirty(r) && <Badge tone="warning" className="ml-2">Unsaved</Badge>}</td>
           <td className="p-2"><Badge tone={count ? "info" : "neutral"}>{count} staff</Badge></td>
-          <td className="p-2 w-32"><Input aria-label={`${r.designation} check-in`} type="time" value={r.checkIn} onChange={(e) => edit(r.slug, { checkIn: e.target.value })} /></td>
+          <td className="p-2 w-32"><Input aria-label={`${r.designation} check-in`} type="time" value={r.checkIn} title={isCrewRole(r.slug) ? undefined : `Empty: ${def.checkIn} (default)`} onChange={(e) => edit(r.slug, { checkIn: e.target.value })} /></td>
           <td className="p-2 w-32"><Input aria-label={`${r.designation} check-out`} type="time" value={r.checkOut} onChange={(e) => edit(r.slug, { checkOut: e.target.value })} /></td>
           {types.map((t) => <td key={t} className="p-2 w-20"><Input aria-label={`${r.designation} ${t} days`} inputMode="numeric" value={r.quota[t] ?? ""}
-            placeholder={isCrewRole(r.slug) ? "—" : String(leave.types.find((x) => x.id === t)?.total ?? "")}
+            placeholder={isCrewRole(r.slug) ? "—" : (def.quota[t] ?? "")}
             onChange={(e) => edit(r.slug, { quota: { ...r.quota, [t]: e.target.value.replace(/\D/g, "").slice(0, 3) } })} /></td>)}
           {!salaryError && <td className="p-2 w-36"><Input aria-label={`${r.designation} base salary`} inputMode="decimal" value={r.baseSalary} placeholder="Not set"
             onChange={(e) => edit(r.slug, { baseSalary: e.target.value.replace(/[^\d.,]/g, "") })} /></td>}
@@ -142,6 +162,16 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
 
   const office = visible.filter((r) => !isCrewRole(r.slug));
   const crew = visible.filter((r) => isCrewRole(r.slug));
+  const defaultRow = <tr className="border-t border-outline-variant/50 bg-surface-container-low/60">
+    <td className="p-2" />
+    <td className="p-2 font-semibold">Default (all roles){defaultDirty && <Badge tone="warning" className="ml-2">Unsaved</Badge>}</td>
+    <td className="p-2"><Badge tone="neutral">School</Badge></td>
+    <td className="p-2 w-32"><Input aria-label="Default check-in" type="time" value={def.checkIn} onChange={(e) => editDefault({ checkIn: e.target.value })} /></td>
+    <td className="p-2 w-32 text-xs text-outline">—</td>
+    {officeTypes.map((t) => <td key={t} className="p-2 w-20"><Input aria-label={`Default ${t} days`} inputMode="numeric" value={def.quota[t] ?? ""}
+      onChange={(e) => editDefault({ quota: { ...def.quota, [t]: e.target.value.replace(/\D/g, "").slice(0, 3) } })} /></td>)}
+    {!salaryError && <td className="p-2 text-xs text-outline">—</td>}
+  </tr>;
   return <div>
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-outline-variant/60 p-3">
       <span className="text-sm text-on-surface-variant">{selected.size} selected</span>
@@ -151,14 +181,14 @@ export function RolePolicySettings({ onSaved }: { onSaved?: (detail: string) => 
       <label className="ml-auto flex items-center gap-2 text-sm"><Checkbox checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />Show all designations</label>
     </div>
     {table("Staff and teacher roles", office, officeTypes,
-      "Leave days per year override the leave policy totals (shown greyed) for this role. Empty times fall back to the leave policy's check-in time.")}
+      "The Default row applies to every role. Fill a role's field only to override it; empty fields use the Default (shown greyed). Staff checking in after the check-in time are marked Late.", defaultRow)}
     {crew.length > 0 && table("Bus crew roles", crew, CREW_LEAVE_TYPES,
       "Crew leave days per year by leave type. Empty check-in falls back to the transport check-in time; the crew reminder goes 15 minutes before.")}
     {salaryError ? <p className="mt-2 text-xs text-outline">{salaryError}</p>
       : <p className="mt-2 text-xs text-outline">A base salary applies to everyone in the role; personal increments are added on each staff member&apos;s Salary section. Staff see only their own salary in the app.</p>}
     <div className="mt-3 flex flex-wrap items-center gap-3">
-      <Button onClick={save} disabled={saving || !dirty.length}><Save size={16} />{saving ? "Saving…" : `Save ${dirty.length || ""} role${dirty.length === 1 ? "" : "s"}`.replace("  ", " ")}</Button>
-      {dirty.length > 0 && <Button variant="ghost" disabled={saving} onClick={() => { setDrafts({}); setError(""); }}>Discard changes</Button>}
+      <Button onClick={save} disabled={saving || !changes}><Save size={16} />{saving ? "Saving…" : `Save ${changes || ""} change${changes === 1 ? "" : "s"}`.replace("  ", " ")}</Button>
+      {changes > 0 && <Button variant="ghost" disabled={saving} onClick={() => { setDrafts({}); setDefaultDraft(null); setError(""); }}>Discard changes</Button>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
     </div>
   </div>;
