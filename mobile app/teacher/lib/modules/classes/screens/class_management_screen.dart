@@ -179,7 +179,7 @@ class _Overview extends StatelessWidget {
               SizedBox(height: 12.h),
               Row(
                 children: [
-                  _Kpi('Attendance', s.days.isEmpty ? '—' : '${s.attendanceRate.toStringAsFixed(1)}%', warn: s.days.isNotEmpty && s.attendanceRate < minimumAttendance),
+                  _Kpi('Attendance', s.days.isEmpty ? '—' : '${s.attendanceRate.toStringAsFixed(1)}%', warn: s.days.isNotEmpty && s.attendanceRate < s.minimum),
                   _Kpi('Marks average', marks == null ? '—' : '${marks.toStringAsFixed(1)}%', warn: marks != null && marks < 40),
                   _Kpi('Need support', '${support.length}', warn: support.isNotEmpty),
                 ],
@@ -193,7 +193,7 @@ class _Overview extends StatelessWidget {
           sub: recent.isEmpty ? 'No registers yet' : 'All subjects • last ${recent.length} school days • tap or drag to read a day',
           child: TrendLineChart(
             points: [for (final d in recent) (label: _dm(d.date), value: d.rate)],
-            threshold: minimumAttendance,
+            threshold: s.minimum,
             detail: (i) => '${_wdm(recent[i].date)} • ${s.markedLabel(recent[i])} • ${recent[i].absentees.length} absent',
           ),
         ),
@@ -245,7 +245,7 @@ class _Overview extends StatelessWidget {
                   ].join(' • '),
                 ),
             ],
-            threshold: minimumAttendance,
+            threshold: s.minimum,
             color: C.success,
             empty: 'No registers yet',
           ),
@@ -267,7 +267,7 @@ class _Overview extends StatelessWidget {
           ),
         _Card(
           title: 'Needs support',
-          sub: 'Attendance under $attendanceThresholdLabel% or marks under 40%',
+          sub: 'Attendance under ${s.minimumLabel}% or marks under 40%',
           action: support.length > 5 ? 'All' : null,
           onAction: () => onTab(_Tab.students),
           child: support.isEmpty
@@ -307,7 +307,7 @@ class _StandingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = t.student;
-    final lowAtt = t.attendance < minimumAttendance;
+    final lowAtt = t.attendance < minimumAttendanceFor(cls.grade);
     final lowMarks = t.marks != null && t.marks! < 40;
     return InkWell(
       key: ValueKey('standing-${st.id}'),
@@ -465,7 +465,7 @@ class _AttendanceHistoryState extends State<_AttendanceHistory> {
                 ),
                 SizedBox(width: 10.w),
                 Expanded(child: Text(s.subjectOf(r), style: T.bodyStrong)),
-                Text('${r.counts.present + r.counts.late}/${r.total}', style: T.bodyStrong.copyWith(color: r.rate < minimumAttendance ? C.danger : C.successDark)),
+                Text('${r.counts.present + r.counts.late}/${r.total}', style: T.bodyStrong.copyWith(color: r.rate < s.minimum ? C.danger : C.successDark)),
               ],
             ),
             Padding(
@@ -551,7 +551,7 @@ class _AttendanceHistoryState extends State<_AttendanceHistory> {
                                 ? C.success
                                 : rate >= 85
                                 ? const Color(0xFF34D399)
-                                : rate >= minimumAttendance
+                                : rate >= s.minimum
                                 ? C.warning
                                 : C.danger;
                             return GestureDetector(
@@ -579,7 +579,7 @@ class _AttendanceHistoryState extends State<_AttendanceHistory> {
               Wrap(
                 spacing: 12.w,
                 children: [
-                  for (final (l, c) in [('95%+', C.success), ('85–95', const Color(0xFF34D399)), ('$attendanceThresholdLabel–85', C.warning), ('Below', C.danger)])
+                  for (final (l, c) in [('95%+', C.success), ('85–95', const Color(0xFF34D399)), ('${s.minimumLabel}–85', C.warning), ('Below', C.danger)])
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -624,7 +624,7 @@ class _AttendanceHistoryState extends State<_AttendanceHistory> {
                               value: (r.rate / 100).clamp(0, 1),
                               minHeight: 7.h,
                               backgroundColor: C.surface,
-                              color: r.rate < minimumAttendance ? C.danger : C.success,
+                              color: r.rate < s.minimum ? C.danger : C.success,
                             ),
                           ),
                         ),

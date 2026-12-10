@@ -81,7 +81,7 @@ class _OverviewView extends StatelessWidget {
             SizedBox(height: 12.h),
             AttBanner(
               icon: Icons.warning_amber_rounded,
-              text: '$below students below $attendanceThresholdLabel% attendance',
+              text: '$below students below ${attendanceThresholdLabelFor(home?.grade)}% attendance',
               trailing: Text('Review ›', style: T.smallStrong.copyWith(color: C.warningDark)),
               onTap: () => context.push(RoutePaths.attendanceTrends),
             ),

@@ -60,6 +60,8 @@ class _MoreView extends StatelessWidget {
             tone: Tone.warning,
             badge: s.studentLeaves > 0 ? '${s.studentLeaves} pending' : null,
             badgeTone: Tone.warning),
+        MoreModule('Assignment Marks', 'Graded assignments planned by the school', Icons.assignment_turned_in_outlined, () => push(RoutePaths.assignmentMarks), tone: Tone.success),
+        MoreModule('Exams & Calendar', 'Exam timetable with rooms, terms and holidays', Icons.calendar_month_outlined, () => push(RoutePaths.schoolYear), tone: Tone.brand),
         MoreModule('Exam Duties', 'Invigilation and halls', Icons.fact_check_outlined, () => push(RoutePaths.examDuties),
             tone: Tone.purple, badge: text(s.dutyBadge), badgeTone: Tone.brand),
       ]),

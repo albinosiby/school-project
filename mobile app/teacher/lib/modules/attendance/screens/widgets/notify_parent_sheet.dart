@@ -62,7 +62,7 @@ class _NotifyFormState extends State<_NotifyForm> {
         'Dear $g, $who has missed ${widget.mondays == 0 ? 'several' : widget.mondays} Monday classes recently. Regular attendance matters for progress — please let us know if anything is affecting Mondays.',
       'Welfare check' => 'Dear $g, $who has been absent for the last few school days. Please let us know if everything is fine.',
       _ =>
-        'Dear $g, $who has attendance below the required $attendanceThresholdLabel%${widget.absent > 0 ? ' with ${widget.absent} absences' : ''}. Regular attendance is important for progress — please make sure they attend every day.',
+        'Dear $g, $who has attendance below the required ${attendanceThresholdLabelFor(widget.cls?.grade)}%${widget.absent > 0 ? ' with ${widget.absent} absences' : ''}. Regular attendance is important for progress — please make sure they attend every day.',
     };
   }
 

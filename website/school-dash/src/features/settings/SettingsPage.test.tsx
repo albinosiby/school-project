@@ -30,7 +30,7 @@ it("manages timetable periods from Settings and removes its primary navigation l
   expect(getRow("ops_periods", "per_10B_Mon_1")).toMatchObject({ subject: "Mathematics", teacherId: "teacher", classId: "cls_10B" });
   expect(within(panel).queryByRole("tab", { name: "Substitutions" })).not.toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "Assign substitute" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("tab", { name: "School Profile" }));
+  await user.click(screen.getByRole("tab", { name: "School Settings" }));
   expect(screen.queryByRole("tabpanel", { name: "Timetable" })).not.toBeInTheDocument();
   expect(saveProfile()).toBeInTheDocument();
 });
@@ -48,7 +48,7 @@ it("opens timetable deep links and follows section changes without showing unrel
   expect(screen.queryByRole("tab", { name: "Subjects & Departments" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Subjects & Departments" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Timetable" })).not.toBeInTheDocument();
-  await view.user.click(screen.getByRole("tab", { name: "School Profile" }));
+  await view.user.click(screen.getByRole("tab", { name: "School Settings" }));
   expect(router.replace).toHaveBeenCalledWith("/settings", { scroll: false });
   expect(saveProfile()).toBeInTheDocument();
 });
@@ -56,7 +56,11 @@ it("opens timetable deep links and follows section changes without showing unrel
 it("saves a new employee ID pattern without resetting the issued sequence", async () => {
   seed({ ...base, set_config: [...base.set_config, { id: "staff_numbering", template: "EMP-{SEQ:4}", start: 1, next: 28 }] });
   const { user } = renderUI(<SettingsPage />);
-  await user.click(screen.getByRole("tab", { name: "Employee IDs" }));
+  expect(screen.queryByRole("tab", { name: "Employee IDs" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Admissions" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Integrations" })).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "School Settings" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("heading", { name: "Admission numbering" })).toBeInTheDocument();
   fireEvent.change(field("Employee ID pattern"), { target: { value: "FC{YEAR}{SEQ:4}" } });
   fireEvent.change(field("Employee ID starting number"), { target: { value: "10" } });
   expect(screen.getByText(/Preview · FC\d{4}0028/)).toBeInTheDocument();
@@ -176,56 +180,17 @@ describe("Grading bands", () => {
 it("shows live bell summaries and links to the structured timetable editor without saving unrelated drafts", async () => {
   seed(base);
   const { user } = renderUI(<SettingsPage />);
-  expect(screen.queryByRole("heading", { name: /Academic Year & Term/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: /^Academic Year$/ })).not.toBeInTheDocument();
   await user.clear(field("OFFICIAL INSTITUTION NAME"));
   await user.click(screen.getByRole("tab", { name: "Academic Year" }));
   const academic = screen.getByRole("tabpanel", { name: "Academic Year" });
-  expect(within(academic).getByRole("heading", { name: /Academic Year & Term/ })).toBeInTheDocument();
+  expect(within(academic).getByRole("heading", { name: /^Academic Year$/ })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: /School Profile|Grading Scheme|Recent audit trail/ })).not.toBeInTheDocument();
   expect(field("Gates open", academic)).toHaveAttribute("readonly");
   expect(within(academic).getByRole("link", { name: "Edit school hours & breaks in Timetable" })).toHaveAttribute("href", "/settings?section=timetable#school-timings");
   expect(writesTo("set_config")).toHaveLength(0);
-  await user.click(screen.getByRole("tab", { name: "School Profile" }));
+  await user.click(screen.getByRole("tab", { name: "School Settings" }));
   expect(field("OFFICIAL INSTITUTION NAME")).toHaveValue("");
-});
-
-describe("Terms", () => {
-  async function newTerm() {
-    seed(base);
-    const r = renderUI(<SettingsPage />);
-    await r.user.click(screen.getByRole("tab", { name: "Academic Year" }));
-    await r.user.click(screen.getByRole("button", { name: /New Term/ }));
-    return { ...r, dlg: dialog("New term") };
-  }
-
-  it("requires an end date after the start", async () => {
-    const { user, dlg } = await newTerm();
-    fireEvent.change(field("Start", dlg), { target: { value: "2027-04-01" } });
-    fireEvent.change(field("End", dlg), { target: { value: "2027-03-01" } });
-    await user.click(within(dlg).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Pick a start and an end date after it")).toBeInTheDocument();
-    expect(writes).toHaveLength(0);
-  });
-
-  it("refuses dates overlapping another term", async () => {
-    const { user, dlg } = await newTerm();
-    fireEvent.change(field("Start", dlg), { target: { value: "2026-09-01" } });
-    fireEvent.change(field("End", dlg), { target: { value: "2026-12-31" } });
-    await user.click(within(dlg).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Dates overlap Term 1")).toBeInTheDocument();
-    expect(writes).toHaveLength(0);
-  });
-
-  it("an In Progress term becomes school/school.term", async () => {
-    const { user, dlg } = await newTerm();
-    expect(field("Name", dlg).value).toBe("Term 2");
-    fireEvent.change(field("Start", dlg), { target: { value: "2026-10-01" } });
-    fireEvent.change(field("End", dlg), { target: { value: "2027-03-31" } });
-    await user.clear(field("Name", dlg)); await user.type(field("Name", dlg), "Term 2 (Spring)");
-    await user.click(within(dlg).getByRole("button", { name: "Save" }));
-    expect(rowsOf("set_terms")).toContainEqual(expect.objectContaining({ name: "Term 2 (Spring)", start: "2026-10-01", end: "2027-03-31", days: 182, status: "In Progress" }));
-    expect(getRow("school", "school")).toMatchObject({ term: "Term 2 (Spring)" });
-  });
 });
 
 describe("Capacity matrix", () => {
@@ -277,28 +242,17 @@ describe("Year-end rollover", () => {
   });
 });
 
-it("configures exam types and a class group's subject scheme under Assessment Scheme", async () => {
-  seed({ ...base, classes: [{ id: "cls_5A", grade: "5", section: "A" }], set_config: [...base.set_config, { id: "subjects", subjects: [{ name: "Mathematics", active: true }] }] });
+it("shows the exams by academic hierarchy under Exams & Assignments, without the old exam types or subject details", async () => {
+  seed({ ...base, classes: [{ id: "cls_5A", grade: "5", section: "A" }], set_config: [...base.set_config, { id: "subjects", subjects: [{ name: "Mathematics", active: true }] }],
+    set_academic_patterns: [{ id: "pat_primary", name: "Primary", periodLabel: "Term", grades: ["5"], periods: [{ id: "t1", name: "Term 1", exams: [{ key: "term_exam", name: "Term exam", short: "TE", count: 1 }] }] }] });
   const { user } = renderUI(<SettingsPage />);
-  await user.click(screen.getByRole("tab", { name: "Assessment Scheme" }));
-  await user.click(screen.getByRole("button", { name: "Add CBSE starter set" }));
-  expect(getRow("set_exam_types", "ext_half_yearly_examination")).toMatchObject({ termId: "term_1", weight: 80, pattern: "scheme" });
-  expect(rowsOf("set_exam_types")).toHaveLength(6);
-  await user.click(screen.getByRole("button", { name: "New exam type" }));
-  const editor = dialog("New exam type");
-  fireEvent.change(field("Name", editor), { target: { value: "Pre-Board" } });
-  fireEvent.change(field("Short code", editor), { target: { value: "pb" } });
-  fireEvent.change(field("Weight in term (%)", editor), { target: { value: "100" } });
-  await user.selectOptions(field("Marks pattern", editor), "single");
-  fireEvent.change(field("Maximum marks per subject", editor), { target: { value: "100" } });
-  await user.click(within(editor).getByRole("button", { name: "Save exam type" }));
-  expect(getRow("set_exam_types", "ext_pre_board")).toMatchObject({ name: "Pre-Board", short: "PB", pattern: "single", singleMax: 100, weight: 100 });
-  await user.selectOptions(field("Add subject to Grade 5"), "Mathematics");
-  const row = screen.getByRole("region", { name: "Mathematics scheme row" });
-  fireEvent.change(field("Theory maximum", row), { target: { value: "50" } });
-  fireEvent.change(field("Internal maximum", row), { target: { value: "50" } });
-  await user.click(screen.getByRole("button", { name: "Create scheme" }));
-  expect(getRow("set_subject_schemes", "scheme_5")).toMatchObject({ groupKey: "5:", grade: "5", subjects: [expect.objectContaining({ subject: "Mathematics", theory: 50, internal: 50, enteredBy: "subjectTeacher" })] });
+  await user.click(screen.getByRole("tab", { name: "Exams & Assignments" }));
+  expect(await screen.findByRole("heading", { name: "Exams by academic hierarchy" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Configure exams" }));
+  expect(await screen.findByRole("heading", { name: /Exams of Grade 5/ })).toBeInTheDocument();
+  expect(screen.queryByText(/School exam types/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Subject details of/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add CBSE starter set" })).not.toBeInTheDocument();
 });
 
 describe("Grades in Classes & Sections", () => {
@@ -347,4 +301,18 @@ describe("Grades in Classes & Sections", () => {
     expect(within(drawer).queryByRole("option", { name: "LKG" })).not.toBeInTheDocument();
     expect(field("Grade", drawer)).toHaveValue("UKG");
   });
+});
+
+it("leaves the working week out of Localization: Academic Calendar sets it, and saving keeps it", async () => {
+  const regional = { id: "regional", language: "English (India) - en_IN", dateFormat: "DD MMM YYYY", timezone: "IST · UTC+05:30 (New Delhi)", currency: "Indian Rupee (₹ INR)", workingWeek: "Mon – Sat (2nd & 4th Saturday Off)" };
+  seed({ ...base, set_config: [...base.set_config, regional] });
+  setUrl("/settings?section=regional");
+  const { user } = renderUI(<SettingsPage />);
+  await screen.findByRole("button", { name: "Save localization" });
+  expect(screen.queryByText("WORKING WEEK")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Academic Calendar" })).toHaveAttribute("href", "/settings?section=calendar");
+  fireEvent.change(screen.getByDisplayValue("Indian Rupee (₹ INR)"), { target: { value: "INR" } });
+  await user.click(screen.getByRole("button", { name: "Save localization" }));
+  await screen.findByText(/Localization saved|saved/i);
+  expect(getRow("set_config", "regional")).toMatchObject({ currency: "INR", workingWeek: "Mon – Sat (2nd & 4th Saturday Off)" });
 });

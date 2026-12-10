@@ -6,6 +6,7 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parent_app/modules/attendance/repositories/firebase_attendance_repository.dart';
 import 'package:parent_app/modules/fees/repositories/firebase_fee_repository.dart';
+import 'package:parent_app/modules/leave/repositories/firebase_leave_repository.dart';
 import 'package:parent_app/modules/timetable/repositories/firebase_timetable_repository.dart';
 import 'package:parent_app/utils/services/firebase/parent_session.dart';
 import 'package:school_sync/school_sync.dart';
@@ -70,6 +71,20 @@ void main() {
     expect(value.overall.percentage, 50);
     expect(value.minimumAttendance, 82.5);
     expect(value.academicYear, '2026-27');
+  });
+  test('the child\'s grade picks its own minimum attendance, else the school default', () async {
+    await db.doc('$root/school/mobile').update({
+      'minimumAttendanceByGrade': {'UKG': 60, '10': 90, '9': 'bad'},
+    });
+    await db.doc('$root/students/kid').update({'grade': 'UKG'});
+    var value = await FirebaseAttendanceRepository(session).watchAttendance('kid').first;
+    expect(value.minimumAttendance, 60);
+    expect((await FirebaseLeaveRepository(session).watchOverview('kid').first).minAttendance, 60);
+
+    await db.doc('$root/students/kid').update({'grade': '9'});
+    value = await FirebaseAttendanceRepository(session).watchAttendance('kid').first;
+    expect(value.minimumAttendance, 82.5);
+    expect((await FirebaseLeaveRepository(session).watchOverview('kid').first).minAttendance, 82.5);
   });
   test('no attendance is a real 0% summary', () async {
     final value = await FirebaseAttendanceRepository(session).watchAttendance('kid').first;

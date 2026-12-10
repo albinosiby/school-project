@@ -14,6 +14,51 @@ class ExamSection extends Equatable {
   List<Object?> get props => [key, name, desc, max];
 }
 
+/// One section of a paper's qn paper marking scheme (`exm_papers.pattern`, set from the grade's assessment plan):
+/// [questions] questions worth [marks] each, of which the best [attempt] answers count.
+class PaperSection extends Equatable {
+  const PaperSection({required this.key, required this.name, required this.questions, required this.marks, required this.attempt});
+  final String key, name;
+  final int questions, marks, attempt;
+  int get max => attempt * marks;
+  factory PaperSection.fromJson(Map<String, dynamic> j) {
+    final questions = (j['questions'] as num?)?.toInt() ?? 0;
+    return PaperSection(
+      key: '${j['key'] ?? ''}', name: '${j['name'] ?? ''}', questions: questions, marks: (j['marks'] as num?)?.toInt() ?? 0,
+      attempt: ((j['attempt'] as num?)?.toInt() ?? questions).clamp(0, questions),
+    );
+  }
+  Map<String, dynamic> toJson() => {'key': key, 'name': name, 'questions': questions, 'marks': marks, 'attempt': attempt};
+  @override
+  List<Object?> get props => [key, name, questions, marks, attempt];
+}
+
+/// What a student scored on a paper with a marking scheme: [total] of [max], having attempted [attempted] of [questions].
+class QuestionScore {
+  const QuestionScore({required this.total, required this.max, required this.attempted, required this.questions, required this.bySection});
+  final int total, max, attempted, questions;
+  /// per section key: what counted towards the total
+  final Map<String, int> bySection;
+}
+
+/// Question-wise scoring (the same rule as the web's questionMarks.ts): in each section the best `attempt` answers
+/// count; a null score is a question not attempted.
+QuestionScore questionScore(List<PaperSection> pattern, Map<String, List<int?>> scores) {
+  var total = 0, max = 0, attempted = 0, questions = 0;
+  final bySection = <String, int>{};
+  for (final s in pattern) {
+    final answers = [for (var i = 0; i < s.questions; i++) i < (scores[s.key]?.length ?? 0) ? scores[s.key]![i] : null];
+    final given = answers.whereType<int>().toList()..sort((a, b) => b.compareTo(a));
+    final scored = given.take(s.attempt).fold<int>(0, (a, b) => a + b);
+    bySection[s.key] = scored;
+    total += scored;
+    max += s.max;
+    attempted += given.length;
+    questions += s.questions;
+  }
+  return QuestionScore(total: total, max: max, attempted: attempted, questions: questions, bySection: bySection);
+}
+
 /// The assessment scheme of a mark sheet (`exm_sheets.components`, copied from the paper): which components the
 /// owner enters and their maxima. `mode` is `marks` (theory / practical / internal) or `grade` (one grade from
 /// [gradeOptions]). A component with max 0 is not part of the sheet.
@@ -51,8 +96,10 @@ class ExamComponents extends Equatable {
 class Exam extends Equatable {
   const Exam({
     required this.id, required this.classId, required this.name, required this.subject, required this.max, this.status = 'Draft', this.sections = const [],
-    this.submittedAt, this.studentIds, this.components, this.returnNote, this.rosterIds, this.hasSheet = false,
+    this.submittedAt, this.studentIds, this.components, this.returnNote, this.rosterIds, this.hasSheet = false, this.pattern = const [],
   });
+  /// The paper's qn paper marking scheme: when set, the theory marks are entered question by question.
+  final List<PaperSection> pattern;
   final String id, classId, name, subject, status;
   /// Max of the inline (theory) field. For a sheet this is the theory component's max (0 = no theory field).
   final int max;
@@ -91,18 +138,19 @@ class Exam extends Equatable {
         returnNote: j['returnNote'] as String?,
         rosterIds: (j['rosterIds'] as List?)?.map((id) => '$id').toList(),
         hasSheet: j['hasSheet'] == true,
+        pattern: [for (final s in j['pattern'] as List? ?? const []) if (s is Map) PaperSection.fromJson(Map<String, dynamic>.from(s))].where((s) => s.questions > 0).toList(),
       );
   Map<String, dynamic> toJson() => {
         'id': id, 'classId': classId, 'name': name, 'subject': subject, 'max': max, 'status': status,
         'sections': [for (final s in sections) s.toJson()], 'submittedAt': ?submittedAt, 'studentIds': ?studentIds,
-        'components': ?components?.toJson(), 'returnNote': ?returnNote, 'rosterIds': ?rosterIds, if (hasSheet) 'hasSheet': true,
+        'components': ?components?.toJson(), 'returnNote': ?returnNote, 'rosterIds': ?rosterIds, if (hasSheet) 'hasSheet': true, if (pattern.isNotEmpty) 'pattern': [for (final s in pattern) s.toJson()],
       };
   Exam copyWith({String? status, String? submittedAt}) => Exam(
         id: id, classId: classId, name: name, subject: subject, max: max, status: status ?? this.status, sections: sections,
-        submittedAt: submittedAt ?? this.submittedAt, studentIds: studentIds, components: components, returnNote: returnNote, rosterIds: rosterIds, hasSheet: hasSheet,
+        submittedAt: submittedAt ?? this.submittedAt, studentIds: studentIds, components: components, returnNote: returnNote, rosterIds: rosterIds, hasSheet: hasSheet, pattern: pattern,
       );
   @override
-  List<Object?> get props => [id, classId, name, subject, max, status, sections, submittedAt, studentIds, components, returnNote, rosterIds, hasSheet];
+  List<Object?> get props => [id, classId, name, subject, max, status, sections, submittedAt, studentIds, components, returnNote, rosterIds, hasSheet, pattern];
 }
 
 class MarkEdit extends Equatable {
@@ -123,8 +171,10 @@ class MarkEdit extends Equatable {
 class StudentMark extends Equatable {
   const StudentMark({
     required this.examId, required this.studentId, this.status = 'Present', this.marks, this.practical, this.internal, this.gradeValue = '', this.tag = '', this.note = '',
-    this.sections = const {}, this.modifiedAt, this.modifiedBy, this.history = const [],
+    this.sections = const {}, this.modifiedAt, this.modifiedBy, this.history = const [], this.questions = const {},
   });
+  /// Question-wise scores of a paper with a marking scheme, by section key (null = not attempted); [marks] is their total.
+  final Map<String, List<int?>> questions;
   final String examId, studentId, status, tag, note, gradeValue;
   final int? marks, practical, internal;
   final Map<String, int?> sections;
@@ -145,7 +195,7 @@ class StudentMark extends Equatable {
 
   String remark(double pct) => tag.isNotEmpty ? tag : pct >= 85 ? 'Excellent' : pct >= 70 ? 'Consistent' : pct >= 55 ? 'Needs Revision' : 'Needs Remedial Support';
 
-  static const _known = {'id', 'examId', 'studentId', 'status', 'marks', 'practical', 'internal', 'gradeValue', 'tag', 'note', 'modifiedAt', 'modifiedBy', 'history'};
+  static const _known = {'id', 'examId', 'studentId', 'status', 'marks', 'practical', 'internal', 'gradeValue', 'tag', 'note', 'modifiedAt', 'modifiedBy', 'history', 'questions'};
 
   factory StudentMark.fromJson(Map<String, dynamic> j) => StudentMark(
         examId: j['examId'] as String? ?? '', studentId: j['studentId'] as String? ?? '', status: j['status'] as String? ?? 'Present',
@@ -154,23 +204,29 @@ class StudentMark extends Equatable {
         sections: {for (final e in j.entries) if (!_known.contains(e.key) && e.key.length == 1) e.key: (e.value as num?)?.toInt()},
         modifiedAt: j['modifiedAt'] as String?, modifiedBy: j['modifiedBy'] as String?,
         history: [for (final h in j['history'] as List? ?? const []) MarkEdit.fromJson(Map<String, dynamic>.from(h as Map))],
+        questions: {
+          if (j['questions'] is Map)
+            for (final e in (j['questions'] as Map).entries)
+              if (e.value is List) '${e.key}': [for (final v in e.value as List) (v as num?)?.toInt()],
+        },
       );
   Map<String, dynamic> toJson() => {
         'id': id, 'examId': examId, 'studentId': studentId, 'status': status, 'marks': marks, 'practical': practical, 'internal': internal, 'gradeValue': gradeValue,
         'tag': tag, 'note': note, ...sections, 'modifiedAt': ?modifiedAt, 'modifiedBy': ?modifiedBy, if (history.isNotEmpty) 'history': [for (final h in history) h.toJson()],
+        if (questions.isNotEmpty) 'questions': questions,
       };
   StudentMark copyWith({
     String? status, int? Function()? marks, int? Function()? practical, int? Function()? internal, String? gradeValue, String? tag, String? note,
-    Map<String, int?>? sections, String? modifiedAt, String? modifiedBy, List<MarkEdit>? history,
+    Map<String, int?>? sections, String? modifiedAt, String? modifiedBy, List<MarkEdit>? history, Map<String, List<int?>>? questions,
   }) =>
       StudentMark(
         examId: examId, studentId: studentId, status: status ?? this.status, marks: marks == null ? this.marks : marks(),
         practical: practical == null ? this.practical : practical(), internal: internal == null ? this.internal : internal(), gradeValue: gradeValue ?? this.gradeValue,
         tag: tag ?? this.tag, note: note ?? this.note, sections: sections ?? this.sections, modifiedAt: modifiedAt ?? this.modifiedAt, modifiedBy: modifiedBy ?? this.modifiedBy,
-        history: history ?? this.history,
+        history: history ?? this.history, questions: questions ?? this.questions,
       );
   @override
-  List<Object?> get props => [examId, studentId, status, marks, practical, internal, gradeValue, tag, note, sections, modifiedAt, modifiedBy, history];
+  List<Object?> get props => [examId, studentId, status, marks, practical, internal, gradeValue, tag, note, sections, modifiedAt, modifiedBy, history, questions];
 }
 
 typedef ExamStats = ({int total, int graded, int pending, int absent, double avg});

@@ -53,7 +53,8 @@ class OverviewState extends Equatable {
     final h = home;
     if (h == null) return 0;
     final recs = homeDaily();
-    return students.where((s) => s.classId == h.id && studentRate(recs, s.id, admissionDate: s.admissionDate) < minimumAttendance).length;
+    final minimum = minimumAttendanceFor(h.grade);
+    return students.where((s) => s.classId == h.id && studentRate(recs, s.id, admissionDate: s.admissionDate) < minimum).length;
   }
 
   /// Totals over today's submitted periods; [nowMinutes] decides which unmarked periods have started.

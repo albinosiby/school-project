@@ -26,8 +26,14 @@ const Map<int, (String, String)> _demoPeriodTimes = {
   7: ('15:00', '15:45'),
 };
 
+/// School-wide default minimum attendance %. Prefer [minimumAttendanceFor] whenever the grade is known;
+/// this is for views that span classes of several grades.
 double get minimumAttendance => SchoolPolicyRuntime.current.minimumAttendance;
 String get attendanceThresholdLabel => SchoolPolicyRuntime.current.thresholdLabel;
+
+/// Minimum attendance % for a grade (`"10"`, `"LKG"`), falling back to the school default.
+double minimumAttendanceFor(String? grade) => SchoolPolicyRuntime.current.minimumAttendanceFor(grade);
+String attendanceThresholdLabelFor(String? grade) => SchoolPolicyRuntime.current.thresholdLabelFor(grade);
 Map<int, (String, String)> get periodTimes => AppConfig.isFirebase
     ? {
         for (final row in SchoolPolicyRuntime.current.slots)

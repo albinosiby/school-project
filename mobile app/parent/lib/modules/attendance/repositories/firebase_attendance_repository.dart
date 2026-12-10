@@ -67,7 +67,7 @@ class FirebaseAttendanceRepository implements IAttendanceRepository {
           ..sort((a, b) => a.date.compareTo(b.date));
         return AttendanceData(
           sorted,
-          minimumAttendance: policy.minimumAttendance,
+          minimumAttendance: policy.minimumAttendanceFor('${child['grade'] ?? ''}'),
           academicYear: policy.academicYear,
         );
       });

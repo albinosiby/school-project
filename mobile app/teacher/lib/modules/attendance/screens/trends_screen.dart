@@ -146,7 +146,7 @@ class _Hero extends StatelessWidget {
     final delta = prev == null ? null : avg - prev;
     final recs = s.records;
     final t = s.totals;
-    final low = avg < minimumAttendance;
+    final low = avg < s.minimum;
     return Container(
       padding: EdgeInsets.all(16.r),
       decoration: BoxDecoration(
@@ -180,7 +180,7 @@ class _Hero extends StatelessWidget {
           SizedBox(height: 14.h),
           Text(
             '${recs.length} ${recs.length == 1 ? 'day' : 'days'} recorded • ${fmtKey(recs.first.date, 'd MMM')} – ${fmtKey(recs.last.date, 'd MMM')}'
-            ' • minimum $attendanceThresholdLabel%',
+            ' • minimum ${s.minimumLabel}%',
             style: T.small.copyWith(color: Colors.white.withValues(alpha: .85), fontSize: 11.5.sp),
           ),
           SizedBox(height: 12.h),
@@ -306,7 +306,7 @@ class _SplitBar extends StatelessWidget {
 }
 
 /// Every recorded day as a bar in a sideways-scrolling chart (opens on the latest day). The scale and the
-/// school-minimum line stay put while the bars scroll; tap a bar for that day's counts.
+/// class-minimum line stay put while the bars scroll; tap a bar for that day's counts.
 class _TrendCard extends StatefulWidget {
   const _TrendCard(this.s);
   final TrendsState s;
@@ -351,10 +351,10 @@ class _TrendCardState extends State<_TrendCard> {
     final selIndex = (_sel ?? pts.length - 1).clamp(0, pts.length - 1);
     final sel = pts[selIndex];
     final lowest = pts.map((p) => p.rate).reduce((a, b) => a < b ? a : b);
-    final minY = ((lowest.clamp(0, minimumAttendance) - 5) / 10).floor().clamp(0, 9) * 10.0;
+    final minY = ((lowest.clamp(0, widget.s.minimum) - 5) / 10).floor().clamp(0, 9) * 10.0;
     final chartH = 160.h, labelH = 40.h, barW = 30.w;
     double y(double v) => chartH * ((v.clamp(minY, 100) - minY) / (100 - minY));
-    final below = sel.rate < minimumAttendance;
+    final below = sel.rate < widget.s.minimum;
     return AppCard(
       radius: R.xl,
       child: Column(
@@ -436,7 +436,7 @@ class _TrendCardState extends State<_TrendCard> {
                             Positioned(
                               left: 0,
                               right: 0,
-                              bottom: y(minimumAttendance),
+                              bottom: y(widget.s.minimum),
                               child: CustomPaint(size: const Size(double.infinity, 1.5), painter: _Dashed()),
                             ),
                           ],
@@ -459,7 +459,7 @@ class _TrendCardState extends State<_TrendCard> {
                             final p = pts[i];
                             final d = DateTime.parse(p.date);
                             final on = i == selIndex;
-                            final low = p.rate < minimumAttendance;
+                            final low = p.rate < widget.s.minimum;
                             final newMonth = i == 0 || DateTime.parse(pts[i - 1].date).month != d.month;
                             final color = low ? C.danger : C.primary;
                             return Semantics(
@@ -563,7 +563,7 @@ class _TrendCardState extends State<_TrendCard> {
             children: [
               _Key(C.primary, 'Present rate'),
               SizedBox(width: 14.w),
-              _Key(C.danger, 'Below $attendanceThresholdLabel% minimum'),
+              _Key(C.danger, 'Below ${widget.s.minimumLabel}% minimum'),
             ],
           ),
         ],
@@ -715,7 +715,7 @@ class _StudentsState extends State<_Students> {
     final s = widget.s;
     final risk = s.atRisk.map((x) => x.id).toSet();
     final near = s.nearLimit.map((x) => x.id).toSet();
-    final below = 'Below $attendanceThresholdLabel% (${risk.length})';
+    final below = 'Below ${s.minimumLabel}% (${risk.length})';
     final close = 'Near limit (${near.length})';
     final every = 'All (${s.roster.length})';
     final items = [below, close, every];
@@ -751,7 +751,7 @@ class _StudentsState extends State<_Students> {
         if (list.isEmpty)
           AppCard(
             child: AppEmptyState(
-              filter == below ? 'Everyone is above $attendanceThresholdLabel%' : 'No one close to the limit',
+              filter == below ? 'Everyone is above ${s.minimumLabel}%' : 'No one close to the limit',
               hint: 'Nobody needs a follow-up for ${s.range.toLowerCase()}.',
               icon: Icons.verified_outlined,
             ),

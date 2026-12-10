@@ -6,7 +6,7 @@ import type { Invoice } from "./types";
 export type { InvoiceSchool } from "./invoicePresentation";
 export type InvoiceFonts = { regular: Uint8Array; malayalam: Uint8Array; bold?: Uint8Array };
 let fontsPromise: Promise<InvoiceFonts> | undefined;
-async function loadFonts(): Promise<InvoiceFonts> {
+export async function loadFonts(): Promise<InvoiceFonts> {
   if (!fontsPromise) fontsPromise = Promise.all(["NotoSans-Regular.ttf", "NotoSansMalayalam-Regular.ttf", "NotoSans-Bold.ttf"].map(async (name) => {
     const response = await fetch(`/fonts/${name}`);
     if (!response.ok) throw new Error("Could not load invoice fonts. Try downloading again.");
@@ -16,12 +16,22 @@ async function loadFonts(): Promise<InvoiceFonts> {
 }
 type LogoBytes = { bytes: Uint8Array; kind: "png" | "jpg" };
 const logoCache = new Map<string, Promise<LogoBytes>>();
-async function loadLogo(url: string): Promise<LogoBytes> {
+/** The same logo through this site's own origin, for a Firebase Storage download link of a school's branding logo. */
+export function sameOriginLogo(url: string) {
+  try {
+    const link = new URL(url), path = decodeURIComponent(link.pathname.split("/o/")[1] ?? ""), token = link.searchParams.get("token") ?? "";
+    return link.hostname === "firebasestorage.googleapis.com" && /^schools\/[\w-]+\/branding\/logo-[a-f0-9-]{36}$/.test(path) && token ? `/api/school-logo?path=${encodeURIComponent(path)}&token=${encodeURIComponent(token)}` : "";
+  } catch { return ""; }
+}
+export async function loadLogo(url: string): Promise<LogoBytes> {
   let pending = logoCache.get(url);
   if (!pending) {
     pending = (async () => {
       try {
-        const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10000) });
+        const direct = () => fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10000) });
+        // the storage bucket sends no CORS headers, so the browser refuses the direct read: go through /api/school-logo
+        const own = sameOriginLogo(url);
+        const response = await direct().catch((error) => { if (!own) throw error; return fetch(own, { signal: AbortSignal.timeout(15000) }); });
         if (!response.ok || Number(response.headers?.get("content-length")) > 2 * 1024 * 1024) throw new Error();
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error();

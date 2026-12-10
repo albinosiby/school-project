@@ -102,8 +102,8 @@ export function StudentsView({ initialQ = "" }: { initialQ?: string }) {
   const summary = useMemo(() => rows.reduce((total, student) => {
     const pct = recorded.get(student.id)?.pct ?? 0;
     return { active: total.active + Number(student.status === "Active"), sum: total.sum + pct,
-      below: total.below + Number(pct < attendancePolicy.minimumPercent) };
-  }, { active: 0, sum: 0, below: 0 }), [rows, recorded, attendancePolicy.minimumPercent]);
+      below: total.below + Number(pct < attendancePolicy.minimumFor(student.grade)) };
+  }, { active: 0, sum: 0, below: 0 }), [rows, recorded, attendancePolicy]);
   const averageAttendance = attendanceReady ? (rows.length ? Math.round(summary.sum / rows.length) : 0) : null;
   const belowThreshold = summary.below;
 
@@ -125,7 +125,7 @@ export function StudentsView({ initialQ = "" }: { initialQ?: string }) {
       if (!academicRange) return "Not configured";
       if (pct === undefined) return "—";
       return <div className="flex w-28 items-center gap-2">
-        <ProgressBar value={pct} tone={!attendancePolicy.ready ? "muted" : pct >= attendancePolicy.minimumPercent ? "success" : "danger"} />
+        <ProgressBar value={pct} tone={!attendancePolicy.ready ? "muted" : pct >= attendancePolicy.minimumFor(student.grade) ? "success" : "danger"} />
         <span className="font-mono text-xs">{pct}%</span>
       </div>;
     } },
@@ -139,7 +139,7 @@ export function StudentsView({ initialQ = "" }: { initialQ?: string }) {
         <Stat label="Total students" value={rows.length} icon={<Users size={16} />} />
         <Stat label="Active" value={summary.active} icon={<UserCheck size={16} />} />
         <Stat label="Average attendance" value={averageAttendance === null ? "—" : `${averageAttendance}%`} icon={<Percent size={16} />} />
-        <Stat label={attendancePolicy.ready ? `Below ${attendancePolicy.minimumPercent}% attendance` : "Below minimum attendance"}
+        <Stat label={attendancePolicy.ready && !attendancePolicy.perGrade ? `Below ${attendancePolicy.minimumPercent}% attendance` : "Below minimum attendance"}
           value={attendanceReady && attendancePolicy.ready ? belowThreshold : "—"}
           sub={attendancePolicy.ready && belowThreshold ? "Needs follow-up" : undefined} subTone="danger" icon={<TriangleAlert size={16} />} />
       </div>

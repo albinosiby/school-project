@@ -144,8 +144,35 @@ function readyForReport(row, rules = {}) {
     })
   );
 }
+/**
+ * The dates of an exam in the academic calendar after a reschedule: grown to hold the new window, never shrunk.
+ * null when the exam has no dates there, or when they already hold the window.
+ */
+function stretchedSpan(span, window) {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!span || !day.test(span.start || "") || !window || !day.test(window.start || "") || !day.test(window.end || "")) return null;
+  const last = day.test(span.end || "") ? span.end : span.start;
+  const start = window.start < span.start ? window.start : span.start, end = window.end > last ? window.end : last;
+  return start === span.start && end === last ? null : { ...span, start, end };
+}
+/** "Fri, 18 Dec 2026 at 9:00 AM" from "2026-12-18" and "09:00". */
+function whenText(date, start) {
+  const parsed = new Date(`${date}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || !Number.isFinite(+parsed)) return "";
+  const day = parsed.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const [h, m] = String(start || "").split(":").map(Number);
+  return Number.isFinite(h) && Number.isFinite(m) ? `${day} at ${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}` : day;
+}
+/** The text of the notice families and teachers get when a paper's schedule changes. */
+function scheduleNotice(next = {}, reason = "") {
+  const status = next.scheduleStatus || "Scheduled";
+  const first = status === "Cancelled" ? "This paper is cancelled." : status === "Postponed" || !whenText(next.date, next.start) ? "Postponed: the new date will be told later." : `Rescheduled to ${whenText(next.date, next.start)}`;
+  return [first, next.venue && status === "Scheduled" && `Room: ${next.venue}`, reason && `Reason: ${reason}`].filter(Boolean).join("\n");
+}
 module.exports = {
   scheduleErrors,
+  stretchedSpan,
+  scheduleNotice,
   consolidated,
   readyForReport,
   participates,

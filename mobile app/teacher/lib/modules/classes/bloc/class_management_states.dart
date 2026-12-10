@@ -22,6 +22,7 @@ class ClassManagementState extends Equatable {
   ClassManagementState({
     this.status = ClassManagementStatus.initial,
     this.classId = '',
+    this.grade = '',
     this.roster = const [],
     this.records = const [],
     this.leaves = const [],
@@ -32,7 +33,14 @@ class ClassManagementState extends Equatable {
   });
   final ClassManagementStatus status;
   final String classId;
+
+  /// Grade of the class (`"10"`, `"LKG"`); picks the class's minimum attendance.
+  final String grade;
   final List<Student> roster;
+
+  /// Minimum attendance % for this class's grade.
+  double get minimum => minimumAttendanceFor(grade);
+  String get minimumLabel => attendanceThresholdLabelFor(grade);
 
   /// Every submitted register of the class (all periods), oldest first.
   final List<AttendanceRecord> records;
@@ -260,7 +268,7 @@ class ClassManagementState extends Equatable {
   /// Below the attendance minimum or under 40% in marks, weakest first.
   List<StudentStanding> get needsSupport => [
     for (final s in standings)
-      if ((records.isNotEmpty && s.attendance < minimumAttendance) || (s.marks != null && s.marks! < 40)) s,
+      if ((records.isNotEmpty && s.attendance < minimum) || (s.marks != null && s.marks! < 40)) s,
   ]..sort((a, b) => (a.marks ?? a.attendance).compareTo(b.marks ?? b.attendance));
 
   // ---- leave ---------------------------------------------------------------
@@ -272,6 +280,7 @@ class ClassManagementState extends Equatable {
   ClassManagementState copyWith({
     ClassManagementStatus? status,
     String? classId,
+    String? grade,
     List<Student>? roster,
     List<AttendanceRecord>? records,
     List<LeaveSlip>? leaves,
@@ -282,6 +291,7 @@ class ClassManagementState extends Equatable {
   }) => ClassManagementState(
     status: status ?? this.status,
     classId: classId ?? this.classId,
+    grade: grade ?? this.grade,
     roster: roster ?? this.roster,
     records: records ?? this.records,
     leaves: leaves ?? this.leaves,
@@ -292,5 +302,5 @@ class ClassManagementState extends Equatable {
   );
 
   @override
-  List<Object?> get props => [status, classId, roster, records, leaves, timetable, marks, notice, noticeSeq];
+  List<Object?> get props => [status, classId, grade, roster, records, leaves, timetable, marks, notice, noticeSeq];
 }

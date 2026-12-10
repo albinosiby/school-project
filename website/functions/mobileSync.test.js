@@ -31,7 +31,7 @@ function fixture(extra = {}) {
     [base+'school/school']: { name: 'Synthetic School', academicYear: '2026-27' },
     [base+'set_terms/t1']: { start: '2026-04-01', end: '2027-03-31' },
     [base+'set_config/bell']: { start: '09:00', end: '13:00', periodCount: 3, periodLength: 40, breaks: [{ name: 'Lunch', start: '10:20', duration: 30 }] },
-    [base+'set_config/attendance_policy']: { minimumPercent: 82.5, privateNote: 'hidden' },
+    [base+'set_config/attendance_policy']: { minimumPercent: 82.5, byGrade: { 'Grade 10': 80, LKG: 60, '9': 120 }, privateNote: 'hidden' },
     [base+'set_config/profile']: { digitalKey: 'secret' },
     [base+'set_config/fee_policy']: { transportFrequency: 'Annual' },
     [base+'fee_structure/ukg']: { grade: 'UKG', academicYear: '2026-27', schemaVersion: 2, termsPerYear: 1, items: [
@@ -46,6 +46,7 @@ const request = (data = {}, uid = 'p1') => ({ auth: { uid, token: {} }, data });
 test('mobile settings match the dashboard bell schedule and expose only safe configuration', async () => {
   const value = await mobileSync(fixture()).getMobileSchoolContext.run(request());
   assert.equal(value.minimumAttendance, 82.5);
+  assert.deepEqual(value.minimumAttendanceByGrade, { 10: 80, LKG: 60 });
   assert.deepEqual(value.schedule.map(s => s.label), ['Period 1', 'Period 2', 'Lunch', 'Period 3']);
   assert.equal(value.schedule.at(-1).start, '10:50');
   assert.equal(value.academicRange.start, '2026-04-01');

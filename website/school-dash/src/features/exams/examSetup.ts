@@ -1,6 +1,8 @@
 import { classStream, classIdOf, sectionLabel, type AcademicClass } from "@/lib/academicStreams";
 import { candidatesFor, isActiveStudent, paperEnd, timesOverlap, type StudentRow } from "./logic";
 import type { Cycle, Paper } from "./types";
+import type { PaperSection } from "./assessmentPlan";
+
 
 export const SETUP_STEPS = [
   "Basic Information",
@@ -52,6 +54,8 @@ export type Assessment = {
   invigilatorId: string;
   instructions: string;
   evaluatorIds: Record<string, string>;
+  /** the qn paper marking scheme, when the exam comes from the grade's assessment plan */
+  pattern?: PaperSection[];
 };
 export type ExamSetup = {
   timeZone: string;
@@ -71,6 +75,9 @@ export type ExamSetup = {
   scale: string;
   rules: ExamRules;
   publishAt: string;
+  /** the academic hierarchy's exam this is ("" = an exam of its own) */
+  hierarchyId: string;
+  sittingKey: string;
 };
 export const defaultRules: ExamRules = {
   calculation: "total",
@@ -149,7 +156,10 @@ export function initialSetup(
       invigilatorId: paper.invigilatorId ?? "",
       instructions: paper.instructions ?? "",
       evaluatorIds: paper.evaluatorIds ?? {},
+      ...(paper.pattern?.length ? { pattern: paper.pattern } : {}),
     })),
+    hierarchyId: cycle?.hierarchyId ?? "",
+    sittingKey: cycle?.sittingKey ?? "",
   };
 }
 export function newAssessment(key: string, grade: string, classIds: string[], subject: string): Assessment {

@@ -33,7 +33,7 @@ export function AttendanceTrends() {
   const classId = data.classIds.includes(picked) ? picked : homeClass ?? data.classIds[0] ?? "";
   const [range, setRange] = useState<TrendRange>("This month");
   const { today } = schoolClock(policy);
-  const minimum = minimumOf(policy);
+  const minimum = minimumOf(policy, data.classOf(classId)?.grade);
   const workingDays = workingDaysOf(policy);
 
   const roster = useMemo(() => classRoster(data.students, classId).map((s) => {

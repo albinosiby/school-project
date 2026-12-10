@@ -26,8 +26,10 @@ function createAppMessaging({ db, send = (message) => getMessaging().sendEachFor
     const noticeId = source.startsWith("notice:") ? source.slice(7) : "";
     const staffApp = STAFF_APP_ROLES.includes(role);
     const route = role === "teacher" && message.type === "notice" ? "/circulars"
-      : (staffApp || role === "driver") && message.type === "notice" ? (noticeId ? `/notices/${noticeId}` : "/notices") : message.route;
-    const payload = { ...message, title: message.title.slice(0, 120), route };
+      : (staffApp || role === "driver") && message.type === "notice" ? (noticeId ? `/notices/${noticeId}` : "/notices") : (message.routes?.[role] ?? message.route);
+    // `routes` ({role: route}) only picks the route above; it is not stored or sent
+    const { routes: _routes, ...rest } = message;
+    const payload = { ...rest, title: message.title.slice(0, 120), route };
     const id = hash(`${source}:${uid}`), job = school(sid).collection("push_deliveries").doc(id);
     const feed = role === "parent" ? school(sid).collection("par_notifications").doc(`app_${id}`)
       : role === "teacher" ? school(sid).collection("hm_notifications").doc(`app_${id}`)

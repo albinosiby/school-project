@@ -12,7 +12,7 @@ export function Reports() {
   const { enq, apps, offers, seatRows, config, logMessage } = useAdm();
   const toast = useToast();
 
-  const school = useCollection<{ id: string; name?: string; academicYear?: string }>("school").rows[0];
+  const school = useCollection<{ id: string; name?: string; academicYear?: string }>("school").rows.find((row) => row.id === "school");
   const d = useMemo(() => admissionsReport(enq.rows, apps.rows, offers.rows, seatRows, config?.marketingSpend ?? {}), [enq.rows, apps.rows, offers.rows, seatRows, config]);
 
   const comp = [

@@ -54,7 +54,7 @@ export function LeavePolicyEditor({ onSaved }: { onSaved?: (detail: string) => v
         <Button className="ml-auto" onClick={save} disabled={saving || !dirty}><Save size={16} />{saving ? "Saving…" : "Save leave policy"}</Button>
       </div>
       {err && <p role="alert" className="mt-2 text-xs text-error">{err}</p>}
-      <p className="mt-2 text-xs text-outline">{policy.exists ? <>Set the days per year of each type, and the check-in time, in Role Policies. Used days come from approved leave requests of the same type.</> : <><Badge tone="warning">Not saved yet</Badge> The app is using the built-in defaults shown here.</>}</p>
+      <p className="mt-2 text-xs text-outline">{policy.exists ? <>Set the days per year of each type, and the check-in time, in Role Policies above. Used days come from approved leave requests of the same type.</> : <><Badge tone="warning">Not saved yet</Badge> The app is using the built-in defaults shown here.</>}</p>
     </div>
   );
 }

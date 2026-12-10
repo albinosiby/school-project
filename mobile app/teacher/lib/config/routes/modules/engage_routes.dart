@@ -1,5 +1,7 @@
 import 'package:go_router/go_router.dart';
 import '../../../modules/engage/screens/exam_candidate_screen.dart';
+import '../../../modules/engage/screens/assignment_marks_screen.dart';
+import '../../../modules/engage/screens/school_year_screen.dart';
 import '../../../modules/engage/screens/exam_duties_screen.dart';
 import '../../../modules/engage/screens/exam_duty_detail_screen.dart';
 import '../../../modules/engage/screens/exam_hall_screen.dart';
@@ -35,6 +37,9 @@ final List<RouteBase> engageRoutes = [
   GoRoute(path: RoutePaths.meetingRoomPath, builder: (_, st) => MeetingRoomScreen(id: st.pathParameters['id']!)),
 
   // Exam duties
+  GoRoute(path: RoutePaths.schoolYear, builder: (_, st) => SchoolYearScreen(tab: st.uri.queryParameters['tab'] == 'calendar' ? 1 : 0)),
+  GoRoute(path: RoutePaths.assignmentMarks, builder: (_, _) => const AssignmentMarksScreen()),
+  GoRoute(path: RoutePaths.assignmentMarksSheetPath, builder: (_, st) => AssignmentMarksSheetScreen(id: st.pathParameters['id']!)),
   GoRoute(path: RoutePaths.examDuties, builder: (_, _) => const ExamDutiesScreen()),
   GoRoute(path: RoutePaths.examHallPath, builder: (_, st) => ExamHallScreen(id: st.pathParameters['id']!)),
   GoRoute(path: RoutePaths.examCandidatePath, builder: (_, st) => ExamCandidateScreen(dutyId: st.pathParameters['id']!, candidateId: st.pathParameters['cid']!)),

@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
-import '../../attendance/models/attendance_models.dart' show minimumAttendance, attendanceThresholdLabel;
 import '../bloc/class_management_bloc.dart';
 import '../bloc/class_management_events.dart';
 import '../bloc/class_management_states.dart';
@@ -75,7 +74,7 @@ class _View extends StatelessWidget {
                 SizedBox(height: 14.h),
                 Row(
                   children: [
-                    _Big('Attendance', '${t.attendance.toStringAsFixed(1)}%', low: t.attendance < minimumAttendance),
+                    _Big('Attendance', '${t.attendance.toStringAsFixed(1)}%', low: t.attendance < s.minimum),
                     _Big('Marks average', t.marks == null ? '—' : '${t.marks!.toStringAsFixed(1)}%', low: t.marks != null && t.marks! < 40),
                     _Big('Absences', '${t.absences}', low: false),
                   ],
@@ -121,7 +120,7 @@ class _View extends StatelessWidget {
             ),
           _Card(
             title: 'Attendance by subject',
-            sub: 'All ${subjects.length} subjects • periods attended out of periods marked • minimum $attendanceThresholdLabel%',
+            sub: 'All ${subjects.length} subjects • periods attended out of periods marked • minimum ${s.minimumLabel}%',
             child: HBarChart(
               items: [
                 for (final sub in subjects)
@@ -130,7 +129,7 @@ class _View extends StatelessWidget {
                     return (label: sub, value: a.total == 0 ? null : a.attended * 100 / a.total, caption: a.total == 0 ? '' : '${a.attended}/${a.total}');
                   }(),
               ],
-              threshold: minimumAttendance,
+              threshold: s.minimum,
               color: C.success,
               empty: 'No registers yet',
             ),
@@ -139,7 +138,7 @@ class _View extends StatelessWidget {
           SizedBox(height: 8.h),
           if (subjects.isEmpty) Text('No attendance or marks recorded yet.', style: T.small),
           for (final sub in subjects)
-            _SubjectCard(subject: sub, attendance: subjAtt[sub], marks: subjMarks[sub] ?? const [], classAvg: s.subjectMarks[sub], weekly: s.weeklyPeriods(sub)),
+            _SubjectCard(subject: sub, attendance: subjAtt[sub], marks: subjMarks[sub] ?? const [], classAvg: s.subjectMarks[sub], weekly: s.weeklyPeriods(sub), minimum: s.minimum),
         ],
       ),
     );
@@ -187,8 +186,11 @@ class _Card extends StatelessWidget {
 
 /// One subject: attendance, the student's average against the class, and every exam mark.
 class _SubjectCard extends StatelessWidget {
-  const _SubjectCard({required this.subject, required this.attendance, required this.marks, required this.classAvg, this.weekly = 0});
+  const _SubjectCard({required this.subject, required this.attendance, required this.marks, required this.classAvg, required this.minimum, this.weekly = 0});
   final String subject;
+
+  /// Minimum attendance % for the class's grade.
+  final double minimum;
   final int weekly;
   final ({int attended, int total})? attendance;
   final List<ClassMark> marks;
@@ -234,7 +236,7 @@ class _SubjectCard extends StatelessWidget {
                   'Attendance',
                   att == null ? '—' : '${att.round()}%',
                   sub: attendance == null || attendance!.total == 0 ? 'no registers yet' : '${attendance!.attended}/${attendance!.total} periods',
-                  low: att != null && att < minimumAttendance,
+                  low: att != null && att < minimum,
                 ),
                 _Metric('Average', avg == null ? '—' : '${avg.round()}%', sub: classAvg == null ? 'no marks yet' : 'class ${classAvg!.round()}%', low: avg != null && avg < 40),
                 _Metric('Exams', '${marks.length}', sub: marks.where((m) => m.absent).isEmpty ? '' : '${marks.where((m) => m.absent).length} missed', low: false),

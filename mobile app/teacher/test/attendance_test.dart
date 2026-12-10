@@ -311,6 +311,41 @@ void main() {
         expect(db.byId('att_marks', 'ex_1_stu_268')!['marks'], 50);
       }));
 
+  testWidgets('marks enter question by question on a paper with a marking scheme', (t) => quiet(() async {
+        // Section A: 2 questions of 2 marks; Section B: 3 questions of 5 marks, the best 2 count
+        db.update('att_exams', 'ex_4', {
+          'max': 14,
+          'pattern': [
+            {'key': 'a', 'name': 'Section A', 'questions': 2, 'marks': 2, 'attempt': 2},
+            {'key': 'b', 'name': 'Section B', 'questions': 3, 'marks': 5, 'attempt': 2},
+          ],
+        });
+        final student = db.list('students').firstWhere((s) => s['classId'] == 'cls_8C')['id'] as String;
+        await open(t, Uri(path: RoutePaths.marksEnter, queryParameters: {'exam': 'ex_4', 'student': student}).toString());
+        final q1 = find.byKey(const ValueKey('qn_a_0'));
+        await t.scrollUntilVisible(q1, 300, scrollable: scroll);
+        expect(find.text('Question-wise Marks'), findsOneWidget);
+        Future<void> score(String key, String v) async {
+          final box = find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(TextField));
+          await t.scrollUntilVisible(box, 200, scrollable: scroll);
+          await t.enterText(box, v);
+          await t.pumpAndSettle();
+        }
+        await score('qn_a_0', '2');
+        await score('qn_a_1', '3'); // above the question's 2 marks
+        expect(find.text('Max 2'), findsOneWidget);
+        await score('qn_a_1', '1');
+        await score('qn_b_0', '3');
+        expect(find.text('3 questions × 5 marks · best 2 count'), findsOneWidget);
+        await score('qn_b_1', '5');
+        await score('qn_b_2', '4');
+        await t.tap(find.text('Save Draft'));
+        await t.pumpAndSettle();
+        final saved = db.byId('att_marks', 'ex_4_$student')!;
+        expect(saved['marks'], 12); // 2 + 1, and the best two of 3, 5, 4
+        expect(saved['questions'], {'a': [2, 1], 'b': [3, 5, 4]});
+      }));
+
   testWidgets('marks edit requires a reason', (t) => quiet(() async {
         await open(t, Uri(path: RoutePaths.marksEdit, queryParameters: {'exam': 'ex_3', 'student': 'stu_143'}).toString());
         expect(find.text('Update Student Marks'), findsOneWidget);

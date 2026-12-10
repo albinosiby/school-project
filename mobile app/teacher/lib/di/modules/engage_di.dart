@@ -1,5 +1,9 @@
 import 'package:get_it/get_it.dart';
 import '../../config/app_config.dart';
+import '../../modules/engage/bloc/assignment_slots_bloc.dart';
+import '../../modules/engage/repositories/assignment_slot_repository.dart';
+import '../../modules/engage/bloc/school_year_bloc.dart';
+import '../../modules/engage/repositories/school_year_repository.dart';
 import '../../modules/engage/repositories/chat_media_repository.dart';
 import '../../utils/services/firebase/firebase_storage_service.dart';
 import '../../utils/services/firebase/firestore_data_store.dart';
@@ -40,6 +44,8 @@ void registerEngageModule(GetIt getIt) {
   // parent meeting requests (ptm_requests): demo rows locally, the Firestore mirror with BACKEND=firebase
   getIt.registerLazySingleton<IMeetingRequestRepository>(() => LocalMeetingRequestRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<IExamDutyRepository>(() => LocalExamDutyRepository(getIt<DataStore>()));
+  getIt.registerLazySingleton<ISchoolYearRepository>(() => LocalSchoolYearRepository(getIt<DataStore>()));
+  getIt.registerLazySingleton<IAssignmentSlotRepository>(() => LocalAssignmentSlotRepository(getIt<DataStore>()));
   getIt.registerLazySingleton<IMessageRepository>(() => LocalMessageRepository(getIt<DataStore>()));
   // chat uploads (Storage) and presence (Firestore) for the signed-in teacher; local backend keeps files on the device
   getIt.registerLazySingleton<IChatMediaRepository>(() {
@@ -58,6 +64,8 @@ void registerEngageModule(GetIt getIt) {
   getIt.registerFactory<MeetingRequestsBloc>(() => MeetingRequestsBloc(getIt<IMeetingRequestRepository>()));
   getIt.registerFactory<MeetingRoomBloc>(() => MeetingRoomBloc(getIt<IMeetingRepository>(), getIt<ISchoolRepository>()));
   getIt.registerFactory<ExamDutiesBloc>(() => ExamDutiesBloc(getIt<IExamDutyRepository>()));
+  getIt.registerFactory<SchoolYearBloc>(() => SchoolYearBloc(getIt<ISchoolYearRepository>()));
+  getIt.registerFactory<AssignmentSlotsBloc>(() => AssignmentSlotsBloc(getIt<IAssignmentSlotRepository>()));
   getIt.registerFactory<HallSeatingBloc>(() => HallSeatingBloc(getIt<IExamDutyRepository>()));
   getIt.registerFactory<MessagesBloc>(() => MessagesBloc(getIt<IMessageRepository>(), getIt<IChatMediaRepository>()));
 }

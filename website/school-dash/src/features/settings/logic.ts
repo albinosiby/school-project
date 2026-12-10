@@ -1,6 +1,7 @@
 // Pure rules of Settings (terms, grading bands, school/school sync). Data contract section 3.
 
-type TermLike = { id: string; name: string; start: string; end: string; status?: string };
+/** `grades`: the classes (bare grades) the term is for; none = every grade (terms saved before terms had classes). */
+type TermLike = { id: string; name: string; start: string; end: string; status?: string; grades?: string[] };
 const ymd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s ?? "");
 
 /** Calendar days from start to end inclusive (0 when the dates are invalid or reversed). */
@@ -9,16 +10,23 @@ export function termDays(start: string, end: string) {
   return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 864e5) + 1;
 }
 
-/** First problem with a term draft, or "" (name required + unique, end after start, no overlap, one In Progress term). */
+/** Whether two terms are for at least one common grade (a term with no grades is for every grade). */
+const shareGrade = (a: TermLike, b: TermLike) => !a.grades?.length || !b.grades?.length || a.grades.some((g) => b.grades!.includes(g));
+
+/**
+ * First problem with a term draft, or "": name required and unique, end after start, at least one class, and no
+ * overlap with another term of the same classes (terms of different classes may run side by side, e.g. Term 1 for
+ * LKG–10 and Semester 1 for 11–12).
+ */
 export function termError(t: TermLike, all: TermLike[]): string {
   const name = t.name.trim();
   if (!name) return "Term name is required";
   if (!ymd(t.start) || !ymd(t.end) || t.end <= t.start) return "Pick a start and an end date after it";
+  if (t.grades && !t.grades.length) return "Choose the classes this term is for";
   const others = all.filter((x) => x.id !== t.id);
   if (others.some((x) => x.name.trim().toLowerCase() === name.toLowerCase())) return "Another term already has this name";
-  const clash = others.find((x) => ymd(x.start) && ymd(x.end) && x.start <= t.end && x.end >= t.start);
-  if (clash) return `Dates overlap ${clash.name}`;
-  if (t.status === "In Progress" && others.some((x) => x.status === "In Progress")) return "Only one term can be In Progress. Close the current term first";
+  const clash = others.find((x) => ymd(x.start) && ymd(x.end) && x.start <= t.end && x.end >= t.start && shareGrade(t, x));
+  if (clash) return `Dates overlap ${clash.name}${clash.grades?.length ? ` for ${t.grades?.length ? clash.grades.filter((g) => t.grades!.includes(g)).map((g) => `Grade ${g}`).join(", ") : "the same classes"}` : ""}`;
   return "";
 }
 

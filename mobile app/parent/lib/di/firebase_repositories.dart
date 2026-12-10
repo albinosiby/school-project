@@ -6,6 +6,10 @@ import '../modules/institutions/repositories/firebase_institution_repository.dar
 import '../modules/institutions/repositories/institution_repository_interface.dart';
 import '../modules/consent/repositories/consent_repository_interface.dart';
 import '../modules/consent/repositories/firebase_consent_repository.dart';
+import '../modules/assignments/repositories/assignment_repository_interface.dart';
+import '../modules/assignments/repositories/firebase_assignment_repository.dart';
+import '../modules/calendar/repositories/calendar_repository_interface.dart';
+import '../modules/calendar/repositories/firebase_calendar_repository.dart';
 import '../modules/tests/repositories/firebase_test_repository.dart';
 import '../modules/tests/repositories/test_repository_interface.dart';
 import '../modules/documents/repositories/document_request_repository_interface.dart';
@@ -82,6 +86,8 @@ void registerFirebaseRepositories(GetIt getIt) {
   replace<ITransportRepository>(FirebaseTransportRepository(session, storage));
   replace<IConsentRepository>(FirebaseConsentRepository(session));
   replace<ITestRepository>(FirebaseTestRepository(session));
+  replace<ICalendarRepository>(FirebaseCalendarRepository(session));
+  replace<IAssignmentRepository>(FirebaseAssignmentRepository(session));
   // shared behaviour logs and document requests (par_behaviour / par_doc_requests, classShare.js)
   replace<IDocumentRequestRepository>(FirebaseDocumentRequestRepository(session));
   // settings stay on the device (LocalSettingsRepository)

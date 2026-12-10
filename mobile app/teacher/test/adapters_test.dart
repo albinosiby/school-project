@@ -15,7 +15,7 @@ final ctx = AdapterContext(schoolId: 's1', staffId: 'stf_025', authUid: 'uid1', 
 /// Collections the teacher may read with any query (firestore.rules, "teacher: read the master + shared collections").
 const _openRead = {
   'school', 'staff', 'classes', 'assignments', 'students', 'ops_periods', 'ops_substitutions', 'exm_cycles', 'exm_papers', 'exm_candidates',
-  'com_notices', 'calendar_events', 'ops_attendance', 'ops_homework', 'exm_marks', 'live_classes', 'student_leaves', 'exm_duties', 'set_leave_policy',
+  'com_notices', 'calendar_events', 'ops_attendance', 'ops_homework', 'exm_marks', 'live_classes', 'student_leaves', 'exm_duties', 'set_leave_policy', 'exm_assignments',
 };
 final _private = RegExp(r'^(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*');
 
@@ -36,6 +36,9 @@ bool writeAllowed(RemoteWrite w, String staffId) {
   switch (w.collection) {
     case 'ops_attendance' || 'ops_homework' || 'exm_marks' || 'live_classes':
       return !w.delete && d['teacherId'] == staffId;
+    case 'exm_assignments':
+      // validTeacherAssignment: the slot's id starts with its class and ends with its number; the teacher is the writer
+      return !w.delete && d['teacherId'] == staffId && w.id.startsWith('${d['classId']}__') && w.id.endsWith('__${d['number']}') && d['marks'] is Map;
     case 'exm_sheets':
       // owner submit only: onlyKeys([status, submittedAt, submittedBy, updatedAt, updatedBy]), status Submitted, submittedBy == me
       return !w.delete &&

@@ -7,7 +7,7 @@ import { useCollection } from "@/lib/useCollection";
 /** Shown above the school console while a product owner works inside a school (contract 16). */
 export function OwnerBanner() {
   const { user } = useAuth();
-  const school = useCollection<{ id: string; name?: string }>("school").rows[0];
+  const school = useCollection<{ id: string; name?: string }>("school").rows.find((row) => row.id === "school");
   if (user?.role !== "owner" || !user.schoolId) return null;
   const sid = user.schoolId;
   return (

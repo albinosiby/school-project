@@ -1,5 +1,6 @@
 // Pure helpers of class attendance marking: `ops_attendance/{date}_{classId}_{period}` exactly as the teacher app's
 // `att_records` adapter writes it (marks hold only non-present students; validTeacherAttendance key set).
+import { minimumAttendanceFor } from "@/lib/attendancePolicy";
 import { subStatus, type AttRec, type Mark, type Period, type Substitution } from "@/features/ops/logic";
 import { activeSub, dayOfIso, gradeSectionOf, periodClassId } from "../teaching";
 
@@ -68,7 +69,7 @@ export const presentOf = (r: Pick<AttRec, "total" | "marks">) => {
 export type SchoolTerm = { id?: string; name?: string; start?: string; end?: string };
 export type SchoolPolicy = {
   workingDays?: unknown; academicRange?: { start?: string; end?: string } | null; terms?: SchoolTerm[];
-  timezone?: string; utcOffsetMinutes?: number; minimumAttendance?: number;
+  timezone?: string; utcOffsetMinutes?: number; minimumAttendance?: number; minimumAttendanceByGrade?: Record<string, number>;
 };
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -306,10 +307,9 @@ export function trendSummary(classRecords: AttRec[], range: TrendRange, today: s
   return { window, records, avg, previousAvg, delta: previousAvg === null ? null : avg - previousAvg, totals: totalsOf(records) };
 }
 
-export const minimumOf = (policy?: SchoolPolicy | null) => {
-  const m = policy?.minimumAttendance;
-  return typeof m === "number" && m >= 0 && m <= 100 ? m : 75;
-};
+/** the attendance minimum of a grade (`school/mobile.minimumAttendanceByGrade`), else the school's (`minimumAttendance`), else 75 */
+export const minimumOf = (policy?: SchoolPolicy | null, grade?: string | null) =>
+  minimumAttendanceFor({ minimumPercent: policy?.minimumAttendance, byGrade: policy?.minimumAttendanceByGrade }, grade);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Notify parent (notify_parent_sheet.dart): a teacher notice in `att_notices`, delivered to the parent app by

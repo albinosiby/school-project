@@ -38,6 +38,9 @@ const moreStudentLinks = [
 /// Classes, tests and leave.
 const moreClassLinks = [
   MoreLink(Icons.videocam_outlined, 'Live Classes', 'Join online classes on Google Meet', RoutePaths.liveClasses, tone: Tone.danger),
+  MoreLink(Icons.event_note_outlined, 'Exam Timetable', 'Papers with day, time and room', RoutePaths.examTimetable),
+  MoreLink(Icons.assignment_turned_in_outlined, 'Assignment Marks', 'Marks in graded assignments', RoutePaths.assignmentMarks, tone: Tone.purple),
+  MoreLink(Icons.calendar_month_outlined, 'Academic Calendar', 'Terms, exams and holidays', RoutePaths.academicCalendar, tone: Tone.success),
   MoreLink(Icons.quiz_outlined, 'Online Tests', 'Take tests and see scores', RoutePaths.tests, tone: Tone.purple),
   MoreLink(Icons.edit_calendar_outlined, 'Apply Leave', 'Send a leave request to the class teacher', RoutePaths.leaveApply, tone: Tone.warning),
   MoreLink(Icons.beach_access_outlined, 'Leave History', 'Applications and their status', RoutePaths.leave, tone: Tone.success),

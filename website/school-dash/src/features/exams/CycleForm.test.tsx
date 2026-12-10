@@ -12,7 +12,7 @@ const staff = [{ id: "teacher_1", name: "Teacher One", department: "Home Science
 const change = (label: string, value: string, root?: HTMLElement) => fireEvent.change(field(label, root), { target: { value } });
 async function open() {
   seed({ classes: [classA, classB], students: [student("Included"), student("Excluded", classB.id)], staff,
-    school: [{ id: "profile", academicYear: "2026–27" }], assignments: [{ id: "a1", classId: classA.id, subject: "Food and Nutrition", teacherId: "teacher_1" }] });
+    school: [{ id: "calendar" }, { id: "school", academicYear: "2026–27" }], assignments: [{ id: "a1", classId: classA.id, subject: "Food and Nutrition", teacherId: "teacher_1" }] });
   return renderUI(<CycleForm />);
 }
 async function fill(user: ReturnType<typeof renderUI>["user"]) {
@@ -122,7 +122,7 @@ describe("Assessment scheme pre-fill", () => {
     { subject: "Mathematics", code: "041", mode: "marks", theory: 80, practical: 0, internal: 20, passMarks: 33, theoryPass: 0, practicalPass: 0, internalPass: 0, weight: 1, gradeOptions: [], duration: 3, enteredBy: "subjectTeacher" }] };
   const examType = (id: string, name: string, pattern: string, weight: number) => ({ id, name, short: id, termId: "term_1", weight, pattern, singleMax: 20, shareSubjectWise: pattern === "single", countsInTerm: true, order: weight, active: true });
   const seedScheme = () => seed({
-    classes: [cls9], staff, school: [{ id: "profile", academicYear: "2026–27" }],
+    classes: [cls9], staff, school: [{ id: "calendar" }, { id: "school", academicYear: "2026–27" }],
     students: [{ id: "S1", name: "S1", grade: "9", section: "A", classId: cls9.id, grn: "S1", status: "Active", roll: 1 }],
     assignments: [{ id: "a9", classId: cls9.id, subject: "Mathematics", teacherId: "teacher_1" }],
     set_terms: [{ id: "term_1", name: "Term 1", start: "2026-04-01", end: "2026-09-30", days: 183, status: "In Progress" }],

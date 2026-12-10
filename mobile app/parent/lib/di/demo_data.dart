@@ -325,7 +325,34 @@ class DemoData {
             SubjectMark(subject: 'Science', obtained: 88, max: 100),
             SubjectMark(subject: 'Social Science', obtained: 76, max: 100),
             SubjectMark(subject: 'Hindi', obtained: 72, max: 100),
-            SubjectMark(subject: 'Computer Science', obtained: 47, max: 50),
+            SubjectMark(
+              subject: 'Computer Science',
+              obtained: 47,
+              max: 50,
+              // entered question by question: Section A, all ten count; Section B, the best three of four
+              questionWise: QuestionWise(
+                total: 47,
+                max: 50,
+                attempted: 14,
+                count: 14,
+                sections: [
+                  SectionMark(
+                    name: 'Section A', marksEach: 2, attempt: 10, max: 20, scored: 19, attempted: 10,
+                    questions: [
+                      QuestionMark(number: 1, score: 2), QuestionMark(number: 2, score: 2), QuestionMark(number: 3, score: 2), QuestionMark(number: 4, score: 1),
+                      QuestionMark(number: 5, score: 2), QuestionMark(number: 6, score: 2), QuestionMark(number: 7, score: 2), QuestionMark(number: 8, score: 2),
+                      QuestionMark(number: 9, score: 2), QuestionMark(number: 10, score: 2),
+                    ],
+                  ),
+                  SectionMark(
+                    name: 'Section B', marksEach: 10, attempt: 3, max: 30, scored: 28, attempted: 4,
+                    questions: [
+                      QuestionMark(number: 11, score: 10), QuestionMark(number: 12, score: 5, counts: false), QuestionMark(number: 13, score: 10), QuestionMark(number: 14, score: 8),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         ExamResult(

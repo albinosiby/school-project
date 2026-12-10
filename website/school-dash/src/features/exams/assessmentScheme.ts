@@ -1,7 +1,7 @@
 // Stage A of the exam workflow (docs/EXAMS_WORKFLOW_PROPOSAL.md): yearly academic setup that every exam is
 // created from. `set_exam_types` says what kinds of exam the school runs and how they weigh into a term;
 // `set_subject_schemes` says, per class group, which subjects are assessed and with which components.
-// Both live under Settings → Assessment Scheme and are admin-only like every `set_*` collection.
+// Both live under Settings → Exams & Assignments and are admin-only like every `set_*` collection.
 import { classStream, compareGrades, streamName, type AcademicClass } from "@/lib/academicStreams";
 import { classKey, newAssessment, type Assessment } from "./examSetup";
 import { subjectTeacherId } from "./logic";

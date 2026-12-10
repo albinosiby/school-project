@@ -252,6 +252,100 @@ class _SubjectRow extends StatelessWidget {
           ),
           SizedBox(height: 8.h),
           if (mark.assessmentMode != 'grade' && !mark.incomplete) AppProgress(mark.percent / 100, tone: tone, height: 6),
+          if (mark.questionWise != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                key: ValueKey('question_wise_${mark.subject}'),
+                borderRadius: BorderRadius.circular(R.md),
+                onTap: () => showQuestionWise(context, mark),
+                child: Padding(
+                  padding: EdgeInsets.only(top: 8.h, bottom: 2.h),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fact_check_outlined, size: 16.r, color: C.primary),
+                      SizedBox(width: 6.w),
+                      Text(
+                        'Question-wise marks · ${mark.questionWise!.attempted} of ${mark.questionWise!.count} attempted',
+                        style: T.small.copyWith(color: C.primary, fontWeight: FontWeight.w600),
+                      ),
+                      Icon(Icons.chevron_right_rounded, size: 18.r, color: C.primary),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+/// A subject's marks question by question: each section's score, and every question's score (a dash where it was not
+/// attempted; struck through where an extra answer does not count).
+Future<void> showQuestionWise(BuildContext context, SubjectMark mark) {
+  final q = mark.questionWise!;
+  return showAppSheet<void>(
+    context,
+    title: mark.subject,
+    subtitle: '${_n(q.total)} / ${_n(q.max)} · ${q.attempted} of ${q.count} questions attempted',
+    useRootNavigator: true,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final s in q.sections) ...[
+          Row(
+            children: [
+              Expanded(child: Text(s.name, style: T.bodyStrong.copyWith(color: C.onSurface))),
+              Text('${_n(s.scored)} / ${_n(s.max)}', style: T.bodyStrong.copyWith(color: C.primary)),
+            ],
+          ),
+          SizedBox(height: 2.h),
+          Text(
+            '${s.questions.length} question${s.questions.length == 1 ? '' : 's'} × ${_n(s.marksEach)} mark${s.marksEach == 1 ? '' : 's'}'
+            '${s.attempt < s.questions.length ? ' · best ${s.attempt} count' : ''} · ${s.attempted} attempted',
+            style: T.small,
+          ),
+          SizedBox(height: 8.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            children: [for (final x in s.questions) _QuestionChip(question: x, max: s.marksEach)],
+          ),
+          SizedBox(height: 16.h),
+        ],
+        Text('A dash means the question was not attempted. A crossed-out score is an extra answer that does not count.', style: T.small),
+      ],
+    ),
+  );
+}
+
+class _QuestionChip extends StatelessWidget {
+  const _QuestionChip({required this.question, required this.max});
+  final QuestionMark question;
+  final double max;
+
+  @override
+  Widget build(BuildContext context) {
+    final score = question.score;
+    final skipped = score == null, extra = !skipped && !question.counts;
+    final full = !skipped && score >= max, zero = !skipped && score == 0;
+    final bg = skipped || extra ? C.surfaceLow : full ? C.successSoft : zero ? C.dangerSoft : C.primarySoft;
+    final fg = skipped || extra ? C.slate : full ? C.successDark : zero ? C.danger : C.primary;
+    return Container(
+      width: 58.w,
+      padding: EdgeInsets.symmetric(vertical: 6.h),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(R.md)),
+      child: Column(
+        children: [
+          Text('Q${question.number}', style: T.small.copyWith(color: C.slate)),
+          Text(
+            skipped ? '–' : '${_n(score)}/${_n(max)}',
+            style: T.bodyStrong.copyWith(color: fg, decoration: extra ? TextDecoration.lineThrough : null),
+          ),
         ],
       ),
     );

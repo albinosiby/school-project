@@ -1,5 +1,9 @@
+import type { QuestionScores } from "./questionMarks";
+import type { PaperSection } from "./assessmentPlan";
 import type { ExamRules } from "./examSetup";
 export type Cycle = {
+  /** the exam of the academic hierarchy this was created from: `set_academic_patterns` id and its sitting key ("internal_exam#2") */
+  hierarchyId?: string; sittingKey?: string;
   operationalStatus?: "Scheduled" | "Postponed"; correctionPending?: boolean;
   classIds?: string[]; excludedStudentIds?: string[]; academicYear?: string; examType?: string; description?: string;
   /** set_exam_types id and set_terms id the exam was created from (assessment scheme, step 1 of the workflow) */
@@ -30,6 +34,8 @@ export type Paper = {
   assessmentMode?: "marks" | "grade"; practical?: number; passMarks?: number; theoryPass?: number; practicalPass?: number; internalPass?: number;
   gradeOptions?: string[]; weight?: number; instructions?: string; evaluatorIds?: Record<string, string>;
   studentIds?: string[]; resultRules?: ExamRules; scale?: string; setupVersion?: number; setupPublished?: boolean; setupPlanned?: boolean;
+  /** the qn paper marking scheme (sections of questions), from the grade's assessment plan; marks may be entered section by section */
+  pattern?: PaperSection[];
 };
 /** exm_candidates (contract 3): id cand_{studentId}, roll is the display string "#8A-01", cls the label "8-A" */
 export type Candidate = { id: string; studentId?: string; name: string; roll: string; grn: string; classId?: string; cls: string; grade: string; section: string };
@@ -40,6 +46,8 @@ export type Candidate = { id: string; studentId?: string; name: string; roll: st
 export type Mark = {
   id: string; paperId: string; candId: string; theory: number | null; internal: number | null; medical: boolean; verified: boolean;
   studentId?: string; classId?: string; teacherId?: string; status?: string; practical?: number | null; gradeValue?: string; verificationFingerprint?: string;
+  /** question-wise scores of a paper with a marking scheme (questionMarks.ts); `theory` is then their total */
+  questions?: QuestionScores;
 };
 
 export function cbseGrade(pct: number) {

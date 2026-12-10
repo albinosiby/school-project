@@ -46,6 +46,7 @@ class _MedicalView extends StatelessWidget {
     final verified = slips.where((r) => r.status == 'Approved').fold<int>(0, (a, r) => a + r.days);
     final pendingDays = pending.fold<int>(0, (a, r) => a + r.days);
     final rate = st == null ? 0.0 : s.rateOf(st);
+    final minimum = minimumAttendanceFor(cls?.grade);
     return DetailScaffold(
       title: 'Medical Slips',
       subtitle: st == null ? null : '${st.name} • ${cls?.label ?? ''}',
@@ -89,7 +90,7 @@ class _MedicalView extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AppStatRing(value: rate / 100, size: 40, color: rate < minimumAttendance ? C.danger : C.primary),
+                            AppStatRing(value: rate / 100, size: 40, color: rate < minimum ? C.danger : C.primary),
                             SizedBox(width: 6.w),
                             Text('Attendance', style: T.smallStrong),
                           ],
@@ -139,7 +140,7 @@ class _MedicalView extends StatelessWidget {
                 SizedBox(height: 4.h),
                 Text(
                   'Approving a leave changes the student\'s Absent marks on its dates to Excused in the registers; '
-                  'undoing the approval puts them back. Excused days remain recorded as not attended. The school minimum is $attendanceThresholdLabel%.',
+                  'undoing the approval puts them back. Excused days remain recorded as not attended. The minimum for ${cls == null ? 'the school' : 'Grade ${cls.grade}'} is ${attendanceThresholdLabelFor(cls?.grade)}%.',
                   style: T.small,
                 ),
               ],

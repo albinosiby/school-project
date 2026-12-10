@@ -24,7 +24,7 @@ const t12 = (t?: string) => { if (!t || !t.includes(":")) return "--:--"; const 
 const dateLabel = (d?: string) => (d ? fmtDate(d) : "Date TBD");
 const classOf = (c: Candidate) => c.classId || labelToClassId(c.cls);
 
-export function ExamDuties({ cycles, papers, defaultCycleId }: { cycles: Cycle[]; papers: Paper[]; defaultCycleId: string }) {
+export function ExamDuties({ cycles, papers, defaultCycleId, initialGrade = "all" }: { cycles: Cycle[]; papers: Paper[]; defaultCycleId: string; initialGrade?: string }) {
   const toast = useToast();
   const duties = useCollection<Duty>("exm_duties");
   const candRows = useCollection<Candidate>("exm_candidates").rows;
@@ -32,7 +32,7 @@ export function ExamDuties({ cycles, papers, defaultCycleId }: { cycles: Cycle[]
   const cands = useMemo(() => rosterOf(candRows, students), [candRows, students]);
   const staff = teachingStaff(useCollection<StaffRow>("staff").rows);
   const [cycleId, setCycleId] = useState("");
-  const [grade, setGrade] = useState("all");
+  const [grade, setGrade] = useState(initialGrade);
   const [form, setForm] = useState<{ paper: Paper; edit?: Duty } | null>(null);
   const [del, setDel] = useState<Duty | null>(null);
   const [print, setPrint] = useState(false);

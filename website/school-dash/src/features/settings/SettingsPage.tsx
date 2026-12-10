@@ -2,12 +2,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BookOpen, Briefcase, Building2, CalendarClock, CalendarDays, Download, Globe, ListOrdered, Lock, Plug, Plus, Save, ShieldCheck, Users } from "lucide-react";
-import { LoadingSkeleton, Badge, Button, Card, Checkbox, Field, Input, Modal, PageHeader, ProgressBar, Select, Switch, Tabs, useToast } from "@/components/ui";
+import { BookOpen, Briefcase, Building2, CalendarClock, CalendarDays, Download, Globe, GraduationCap, ListOrdered, Lock, Plus, Save, ShieldCheck, Users } from "lucide-react";
+import { LoadingSkeleton, Badge, Button, Card, Checkbox, Field, Input, Modal, PageHeader, ProgressBar, Select, Tabs, useToast } from "@/components/ui";
 import type { Tone } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fmtDate } from "@/lib/format";
-import { classStream, isCourseId, streamFromClassId } from "@/lib/academicStreams";
+import { classStream, isCourseId, labelToClassId, streamFromClassId } from "@/lib/academicStreams";
 import { useCollection } from "@/lib/useCollection";
 import { downloadCsv } from "@/features/fees/csv";
 import { EMAIL_RE, validPhone } from "@/features/people/staffLogic";
@@ -23,23 +23,25 @@ import { AdmissionSeatSettings } from "./AdmissionSeatSettings";
 import { RollNumberSettings } from "./RollNumberSettings";
 import { SeniorCourses } from "./SeniorCourses";
 import { SchoolLogoEditor } from "./SchoolLogoEditor";
-import { ExamTypeSettings } from "./ExamTypeSettings";
-import { SubjectSchemeSettings } from "./SubjectSchemeSettings";
+import { ExamsAssignmentsSettings } from "./ExamsAssignmentsSettings";
+import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
+import { AcademicYearSettings } from "./AcademicYearSettings";
 import { AddGradeDrawer } from "./AddGradeDrawer";
 import { compareSectionRows, gradeHref, SENIOR_STAGE, stageGroupsWithSenior } from "./gradeSetup";
 import { YearRollover } from "./YearRollover";
 import { useSchoolClock } from "@/lib/useSchoolClock";
 import { TimetableView } from "@/features/ops/TimetableView";
-import { bandsError, schoolPatch, termError, termDays } from "./logic";
+import { bandsError, schoolPatch } from "./logic";
+import { runningPeriods, useYearStructure } from "./academicStructure";
 
 type Profile = { id: string; name: string; affiliation: string; schoolCode: string; email: string; phone: string; address: string; seal: string; digitalKey: string } & Partial<SchoolAddress>;
-type Regional = { id: string; language: string; dateFormat: string; timezone: string; currency: string; workingWeek: string };
+type Regional = { id: string; language: string; dateFormat: string; timezone: string; currency: string; workingWeek?: string };
+/** the working week is set in Academic Calendar → Working days (which writes `workingWeek`); Localization leaves it be */
+const withoutWeek = (r: Regional) => { const rest = { ...r }; delete rest.workingWeek; return rest; };
 type Bell = { id: string; gates: string; classes: string; periods: string; recess: string };
 type Meta = { id: string; academicYear: string; rolledOver: boolean; rolloverStep: number };
-type Term = { id: string; name: string; start: string; end: string; days: number; status: string };
 type Sec = { id: string; grade: string; stream: string; streamId?: string; sections: string[]; roster: number; cap: number };
 type Role = { id: string; name: string; tone: Tone; perms: string[] };
-type Integ = { id: string; name: string; desc: string; enabled: boolean };
 type Band = { id: string; grade: string; min: number; point: number };
 type Exc = { id: string; kind: string; text: string; resolved: boolean };
 type Audit = { id: string; at: string; actor: string; action: string; detail: string };
@@ -50,13 +52,13 @@ type School = { id: string; name?: string; short?: string; affiliation?: string;
 
 /** fallbacks when a set_config doc is missing (saved on first Save All) */
 const DEF_PROFILE: Profile = { id: "profile", name: "", affiliation: "", schoolCode: "", email: "", phone: "", address: "", seal: "", digitalKey: "" };
-const DEF_REGIONAL: Regional = { id: "regional", language: "English (India) - en_IN", dateFormat: "DD MMM YYYY", timezone: "IST · UTC+05:30 (New Delhi)", currency: "Indian Rupee (₹ INR)", workingWeek: "Mon – Sat" };
+const DEF_REGIONAL: Regional = { id: "regional", language: "English (India) - en_IN", dateFormat: "DD MMM YYYY", timezone: "IST · UTC+05:30 (New Delhi)", currency: "Indian Rupee (₹ INR)" };
 const DEF_BELL: Bell = { id: "bell", gates: "", classes: "", periods: "", recess: "" };
 const errText = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/^Firebase:\s*/, "") : "Unknown error");
 
 const SECTIONS = [
-  { id: "profile", label: "School Profile" }, { id: "year", label: "Academic Year" }, { id: "capacity", label: "Classes & Sections" }, { id: "timetable", label: "Timetable" }, { id: "payments", label: "Payments" }, { id: "admissions", label: "Admissions" }, { id: "staff-numbering", label: "Employee IDs" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Assessment Scheme" }, { id: "leave", label: "Leave Policy" }, { id: "role-policies", label: "Role Policies" },
-  { id: "roles", label: "Roles & Permissions" }, { id: "integrations", label: "Integrations" }, { id: "regional", label: "Localization" }, { id: "rollover", label: "Year-End Rollover" }, { id: "audit", label: "Audit Log" },
+  { id: "profile", label: "School Settings" }, { id: "year", label: "Academic Year" }, { id: "calendar", label: "Academic Calendar" }, { id: "capacity", label: "Classes & Sections" }, { id: "timetable", label: "Timetable" }, { id: "payments", label: "Payments" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Exams & Assignments" }, { id: "role-policies", label: "Leave & Role Policies" },
+  { id: "roles", label: "Roles & Permissions" }, { id: "regional", label: "Localization" }, { id: "rollover", label: "Year-End Rollover" }, { id: "audit", label: "Audit Log" },
 ];
 const ALL_PERMS = ["Master Timetable", "Marks & Grades Entry", "Daily Attendance", "Homework Broadcast"];
 const roleTone: Record<string, string> = { brand: "bg-info-container text-secondary", success: "bg-success-container text-success", neutral: "bg-surface-container text-on-surface-variant", warning: "bg-warning-container text-warning" };
@@ -78,20 +80,21 @@ export function SettingsPage() {
   const router = useRouter();
   const params = useSearchParams();
   const requestedSection = params.get("section");
-  const active = requestedSection === "subjects" ? "capacity" : SECTIONS.find(({ id }) => id === requestedSection)?.id ?? "profile";
+  const active = requestedSection === "subjects" ? "capacity" : requestedSection === "leave" ? "role-policies" : requestedSection === "admissions" || requestedSection === "staff-numbering" ? "profile" : SECTIONS.find(({ id }) => id === requestedSection)?.id ?? "profile";
   const [visited, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const opened = new Set([...visited, active]);
-  const activeLabel = SECTIONS.find(({ id }) => id === active)?.label ?? "School Profile";
+  const activeLabel = SECTIONS.find(({ id }) => id === active)?.label ?? "School Settings";
   const cfg = useCollection<Profile & Regional & Bell & Meta>("set_config");
-  const terms = useCollection<Term>("set_terms", active === "year");
   const secs = useCollection<Sec>("set_sections", opened.has("capacity"));
   const roles = useCollection<Role>("set_roles", active === "roles");
-  const integ = useCollection<Integ>("set_integrations", active === "integrations");
   const bands = useCollection<Band>("set_grading", active === "grading");
   const excs = useCollection<Exc>("set_exceptions", active === "rollover");
   const audit = useCollection<Audit>("set_audit", active === "audit");
   const me = useCollection<Me>("me").rows[0];
   const students = useCollection<Stu>("students", opened.has("capacity") || active === "rollover");
+  const classRooms = useCollection<{ id: string; room?: string }>("classes", opened.has("capacity"));
+  /** The home room of a section ("11-A"), when the class has one. */
+  const roomOf = (label: string) => (classRooms.rows.find((c) => c.id === labelToClassId(label))?.room ?? "").trim();
   const schoolCol = useCollection<School>("school");
   const school = schoolCol.rows.find((x) => x.id === "school");
 
@@ -123,7 +126,6 @@ export function SettingsPage() {
   // first load: copy the saved docs (or defaults for missing ones) into local drafts
   if (!p && ((profile && regional && bell) || cfg.ready)) { setP({ ...DEF_PROFILE, ...profile }); setR(regional ?? DEF_REGIONAL); }
 
-  const [termEdit, setTermEdit] = useState<Term | null>(null);
   const [saving, setSaving] = useState(false);
   const [addingGrade, setAddingGrade] = useState(false);
   const [acl, setAcl] = useState(false);
@@ -191,8 +193,8 @@ export function SettingsPage() {
 
   const openExc = excs.rows.filter((x) => !x.resolved);
   const activeStu = students.rows.filter((x) => x.status === "Active" && !x.deleted);
-  const readiness: Record<string, boolean> = { year: terms.ready && schoolCol.ready, capacity: secs.ready && students.ready,
-    roles: roles.ready, integrations: integ.ready, grading: bands.ready, rollover: excs.ready && schoolCol.ready, audit: audit.ready };
+  const readiness: Record<string, boolean> = { year: schoolCol.ready, capacity: secs.ready && students.ready,
+    roles: roles.ready, grading: bands.ready, rollover: excs.ready && schoolCol.ready, audit: audit.ready };
 
   if (!p || !r || !b) return <LoadingSkeleton variant="page" label="Loading settings…" className="text-on-surface-variant" />;
   const sectionRows = secs.rows.map((row) => isCourseId(row.streamId ?? "") ? {
@@ -253,31 +255,19 @@ export function SettingsPage() {
               <div className="mt-3 flex items-end justify-between text-left"><span className={p.seal ? "text-success" : "text-outline"}>{p.seal ? "✓ Institutional seal on file" : "No seal on file"}</span><span className="text-right font-semibold">{me?.name || "Principal"}<br /><span className="font-normal text-outline">{me?.title || "Head of Institution"}</span></span></div>
             </div>
           </Card>
+          <Section id="admissions" className="xl:col-span-2" icon={<Users size={20} />} title="Admission numbering" desc="Configure the number assigned to future admissions.">
+            <AdmissionNumberSettings />
+          </Section>
+          <Section id="staff-numbering" className="xl:col-span-2" icon={<Briefcase size={20} />} title="Employee ID numbering" desc="Set the pattern for automatically generated employee IDs.">
+            <EmployeeNumberSettings />
+          </Section>
         </div>}
 
         {active === "timetable" && <TimetableView embedded />}
 
-        {opened.has("admissions") && <div hidden={active !== "admissions"}>
-          <Section id="admissions" icon={<Users size={20} />} title="Admission numbering" desc="Configure the number assigned to future admissions.">
-            <AdmissionNumberSettings />
-          </Section>
-        </div>}
-        {opened.has("staff-numbering") && <div hidden={active !== "staff-numbering"}>
-          <Section id="staff-numbering" icon={<Briefcase size={20} />} title="Employee ID numbering" desc="Set the pattern for automatically generated employee IDs.">
-            <EmployeeNumberSettings />
-          </Section>
-        </div>}
-        {active === "year" && readiness.year && <Section id="year" icon={<CalendarDays size={20} />} title="Academic Year & Term Configuration" desc="Active academic calendar timeline & operational bell schedule" badge={<Badge tone="info">Current: AY {academicYear || "—"}{school?.term ? ` · ${school.term}` : ""}</Badge>}
-            actions={<Button size="sm" variant="outline" onClick={() => setTermEdit({ id: "", name: `Term ${terms.rows.length + 1}`, start: "", end: "", days: 0, status: "In Progress" })}><Plus size={14} />New Term</Button>}>
-            <div className="overflow-x-auto rounded-lg border border-outline-variant/60"><table className="w-full text-left">
-              <thead className="bg-surface-container-low t-label-caps !text-[11px] text-on-surface-variant"><tr><th className="p-3">Term</th><th className="p-3">Date span</th><th className="p-3">Days</th><th className="p-3">Lifecycle</th><th className="p-3" /></tr></thead>
-              <tbody>{terms.rows.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-on-surface-variant">No terms configured yet. Add one with New Term.</td></tr>}
-                {[...terms.rows].sort((x, y) => (x.start ?? "").localeCompare(y.start ?? "")).map((t) => (
-                <tr key={t.id} className="border-t border-outline-variant/50"><td className="p-3 font-semibold">{t.name}</td><td className="p-3">{t.start ? fmtDate(t.start) : "—"} – {t.end ? fmtDate(t.end) : "—"}</td><td className="p-3">{t.days ?? "—"} Days</td>
-                  <td className="p-3"><Badge tone={t.status === "Closed" ? "neutral" : "success"}>{t.status === "Closed" ? "Term Closed · Audited" : "Active / In Progress"}</Badge></td>
-                  <td className="p-3 text-right"><Button size="sm" variant="ghost" onClick={() => setTermEdit(t)}>Edit</Button></td></tr>))}</tbody></table></div>
-            <AttendancePolicySettings />
-            <div className="mt-4 rounded-lg bg-surface-container-low p-4">
+        {active === "year" && readiness.year && <Section id="year" icon={<CalendarDays size={20} />} title="Academic Year" desc="The year's dates, the academic hierarchy of each group of grades (terms or semesters, and their exams), and the daily bell schedule" badge={<CurrentYearBadge academicYear={academicYear} today={todayStr} />}>
+            <AcademicYearSettings academicYear={academicYear} onSaved={({ hierarchy }) => log("Saved academic hierarchy", hierarchy)} />
+            <div className="mt-6 rounded-lg bg-surface-container-low p-4">
               <p className="mb-3 flex items-center gap-2 font-semibold"><BookOpen size={16} className="text-secondary" />Daily Bell Structure</p>
               <div className="grid gap-3 md:grid-cols-4">
                 <Field label="Gates open"><Input value={b.gates} readOnly /></Field>
@@ -287,6 +277,10 @@ export function SettingsPage() {
               </div>
               <Link href="/settings?section=timetable#school-timings" className="mt-4 inline-block text-sm font-semibold text-secondary hover:underline">Edit school hours &amp; breaks in Timetable</Link>
             </div>
+        </Section>}
+
+        {active === "calendar" && <Section id="calendar" icon={<CalendarDays size={20} />} title="Academic Calendar" desc="The school's one academic calendar: the holidays of the whole school, and the dates of each academic hierarchy's terms or semesters, exams and holidays">
+          <AcademicCalendarSettings />
         </Section>}
 
         {opened.has("capacity") && readiness.capacity && <div hidden={active !== "capacity"}>
@@ -306,10 +300,10 @@ export function SettingsPage() {
                   </div>
                   {stage === SENIOR_STAGE && !rows.length ? <p className="p-4 text-sm text-on-surface-variant">No departments yet. Use Add department to set up Science, Commerce, Humanities or any other Plus Two department with its head, subjects and seats.</p> :
                   <div className="overflow-x-auto"><table className="w-full text-left">
-                    <thead className="t-label-caps !text-[11px] text-on-surface-variant"><tr><th className="p-3">Grade level</th><th className="p-3">Sections</th><th className="p-3">Roster / Cap</th><th className="p-3">Utilization</th></tr></thead>
+                    <thead className="t-label-caps !text-[11px] text-on-surface-variant"><tr><th className="p-3">Grade level</th><th className="p-3">Sections · room</th><th className="p-3">Roster / Cap</th><th className="p-3">Utilization</th></tr></thead>
                     <tbody>{rows.map((s) => { const u = s.cap > 0 ? (s.roster / s.cap) * 100 : 0; return (
                       <tr key={s.id} className="cursor-pointer border-t border-outline-variant/50 transition-colors hover:bg-surface-container-low" onClick={() => router.push(gradeHref(s.id))} aria-label={`${s.grade}${s.streamId ? ` · ${s.stream}` : ""} row`}><td className="p-3"><Link href={gradeHref(s.id)} className="font-semibold text-secondary hover:underline" aria-label={`Open ${s.grade}${s.streamId ? ` · ${s.stream}` : ""}`} onClick={(event) => event.stopPropagation()}>{s.grade}</Link><div className="text-xs text-outline">{s.stream}</div></td>
-                        <td className="p-3"><div className="flex flex-wrap gap-1">{(s.sections ?? []).map((x) => <span key={x} className="rounded border border-outline-variant/60 bg-surface-container-low px-2 py-0.5 text-xs">{x}</span>)}</div></td>
+                        <td className="p-3"><div className="flex flex-wrap gap-1">{(s.sections ?? []).map((x) => <span key={x} className="rounded border border-outline-variant/60 bg-surface-container-low px-2 py-0.5 text-xs">{x}{roomOf(x) ? <span className="text-on-surface-variant"> · {/^\d+$/.test(roomOf(x)) ? `Room ${roomOf(x)}` : roomOf(x)}</span> : <span className="text-outline"> · no room</span>}</span>)}</div></td>
                         <td className="p-3 font-mono">{s.roster} / {s.cap}</td>
                         <td className="p-3 w-40"><ProgressBar value={u} tone={u > 96 ? "success" : "brand"} /><span className="text-xs text-on-surface-variant">{u.toFixed(1)}%</span></td></tr>); })}</tbody></table></div>}
                 </section>
@@ -332,20 +326,20 @@ export function SettingsPage() {
         </Section>}
 
         {opened.has("assessment") && <div hidden={active !== "assessment"}>
-          <Section id="assessment" icon={<BookOpen size={20} />} title="Assessment Scheme" desc="Exam types with their term weightage, and the subject scheme of each class group. Every exam is created from these, so set them once a year.">
-            <div className="space-y-8"><ExamTypeSettings /><SubjectSchemeSettings /></div>
+          <Section id="assessment" icon={<BookOpen size={20} />} title="Exams & Assignments" desc="Grade by grade: the exams each grade sits per term or per year, their qn paper marking scheme, graded assignments per subject. Set them once a year.">
+            <ExamsAssignmentsSettings />
           </Section>
         </div>}
 
-        {opened.has("leave") && <div hidden={active !== "leave"}>
-          <Section id="leave" icon={<CalendarClock size={20} />} title="Leave Policy" desc="The leave types staff can apply for. Days per year and check-in times are set in Role Policies.">
-            <LeavePolicyEditor onSaved={(d) => { void log("Updated leave policy", d); }} />
-          </Section>
-        </div>}
-
-        {opened.has("role-policies") && <div hidden={active !== "role-policies"}>
+        {opened.has("role-policies") && <div hidden={active !== "role-policies"} className="space-y-6">
           <Section id="role-policies" icon={<Briefcase size={20} />} title="Role Policies" desc="Check-in and check-out time, leave days per year and monthly base salary: a school default, and per designation. The apps mark Late and Left early with the role's times.">
             <RolePolicySettings onSaved={(d) => { void log("Updated role policies", d); }} />
+          </Section>
+          <Section id="leave" icon={<CalendarClock size={20} />} title="Leave Types" desc="The leave types staff can apply for. Their days per year are set in Role Policies above.">
+            <LeavePolicyEditor onSaved={(d) => { void log("Updated leave policy", d); }} />
+          </Section>
+          <Section id="student-attendance" icon={<GraduationCap size={20} />} title="Student Attendance Requirement" desc="The minimum attendance % students must keep: one for the whole school, or a different one for each grade.">
+            <AttendancePolicySettings />
           </Section>
         </div>}
 
@@ -355,21 +349,15 @@ export function SettingsPage() {
                 <div className="flex flex-wrap gap-1.5">{(x.perms ?? []).map((q) => <span key={q} className={cn("rounded px-2 py-0.5 text-xs font-medium", roleTone[x.tone])}>{q}</span>)}</div></div>))}</div>
         </Section>}
 
-        {active === "integrations" && readiness.integrations && <Section id="integrations" icon={<Plug size={20} />} title="Integrations" desc="Enable or disable connected services. Disabled services stop appearing as Live in Fees & Communication">
-            <div className="grid gap-3 md:grid-cols-2">{integ.rows.map((i) => (
-              <div key={i.id} className="flex items-center justify-between gap-3 rounded-lg border border-outline-variant/60 p-4"><div><p className="font-semibold">{i.name}</p><p className="text-xs text-outline">{i.desc}</p></div>
-                <Switch checked={i.enabled} label={i.name} onChange={async (v) => { if (await guard(() => integ.update(i.id, { enabled: v }), `${i.name} ${v ? "enabled" : "disabled"}`)) await log(`${v ? "Enabled" : "Disabled"} integration`, i.name); }} /></div>))}</div>
-        </Section>}
-
         {active === "regional" && <Section id="regional" icon={<Globe size={20} />} title="Language, Timezone & Regional Localization" desc="Formatting defaults applied to invoices, report cards, and Firebase app reminders" badge={<Badge>ISO 8601 Standard</Badge>}>
             <div className="grid gap-4 md:grid-cols-3">
               <Field label="SYSTEM LANGUAGE"><Select value={r.language} onChange={(e) => setR({ ...r, language: e.target.value })}>{["English (India) - en_IN", "Hindi - hi_IN", "English (UK) - en_GB"].map((x) => <option key={x}>{x}</option>)}</Select></Field>
               <Field label="DATE DISPLAY PATTERN"><Select value={r.dateFormat} onChange={(e) => setR({ ...r, dateFormat: e.target.value })}>{["DD MMM YYYY", "DD/MM/YYYY", "YYYY-MM-DD"].map((x) => <option key={x}>{x}</option>)}</Select></Field>
               <Field label="CAMPUS STANDARD TIME"><Select value={r.timezone} onChange={(e) => setR({ ...r, timezone: e.target.value })}>{["IST · UTC+05:30 (New Delhi)", "GST · UTC+04:00 (Dubai)"].map((x) => <option key={x}>{x}</option>)}</Select></Field>
               <Field label="CURRENCY" className="md:col-span-1"><Input value={r.currency} onChange={(e) => setR({ ...r, currency: e.target.value })} /></Field>
-              <Field label="WORKING WEEK" className="md:col-span-2"><Input value={r.workingWeek} onChange={(e) => setR({ ...r, workingWeek: e.target.value })} /></Field>
             </div>
-            <Button className="mt-4" disabled={saving} onClick={() => saveSection("Localization", () => upsertCfg("regional", r, !!regional))}><Save size={16} />Save localization</Button>
+            <p className="mt-3 text-sm text-on-surface-variant">Working days and weekly offs are set in <a href="/settings?section=calendar" className="font-semibold text-secondary hover:underline">Academic Calendar</a>.</p>
+            <Button className="mt-4" disabled={saving} onClick={() => saveSection("Localization", () => upsertCfg("regional", withoutWeek(r), !!regional))}><Save size={16} />Save localization</Button>
         </Section>}
         {active === "rollover" && readiness.rollover && <YearRollover academicYear={school?.academicYear || meta?.academicYear || ""} onReviewExceptions={() => setExcOpen(true)} />}
 
@@ -379,24 +367,6 @@ export function SettingsPage() {
           <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2"><span><b>{a.action}</b> · <span className="text-on-surface-variant">{a.detail}</span></span><span className="text-xs text-outline">{a.actor} · {new Date(a.at).toLocaleString("en-IN")}</span></li>))}</ul></Section>}
       </div>
 
-      <Modal open={!!termEdit} onClose={() => setTermEdit(null)} title={termEdit?.id ? "Edit term" : "New term"} footer={<><Button variant="outline" onClick={() => setTermEdit(null)}>Cancel</Button>
-        <Button disabled={saving} onClick={async () => {
-          if (!termEdit) return;
-          const problem = termError(termEdit, terms.rows);
-          if (problem) return toast(problem, "error");
-          const days = termDays(termEdit.start, termEdit.end);
-          const { id, ...rest } = termEdit;
-          setSaving(true);
-          // the In Progress term is the school's current term (school/school.term, contract 3)
-          const ok = await guard(() => Promise.all([id ? terms.update(id, { ...rest, name: rest.name.trim(), days }) : terms.create({ ...rest, name: rest.name.trim(), days }),
-            ...(rest.status === "In Progress" ? [syncSchool({ term: rest.name.trim() })] : [])]), id ? "Term updated" : "Term added");
-          setSaving(false);
-          if (ok) { await log(id ? "Edited term" : "Added term", termEdit.name); setTermEdit(null); }
-        }}>Save</Button></>}>
-        {termEdit && <div className="grid gap-4"><Field label="Name" required><Input value={termEdit.name} onChange={(e) => setTermEdit({ ...termEdit, name: e.target.value })} /></Field>
-          <div className="grid grid-cols-2 gap-4"><Field label="Start"><Input type="date" value={termEdit.start} onChange={(e) => setTermEdit({ ...termEdit, start: e.target.value })} /></Field><Field label="End"><Input type="date" value={termEdit.end} onChange={(e) => setTermEdit({ ...termEdit, end: e.target.value })} /></Field></div>
-          <Field label="Status"><Select value={termEdit.status} onChange={(e) => setTermEdit({ ...termEdit, status: e.target.value })}>{[...new Set(["In Progress", "Scheduled", "Closed", termEdit.status])].map((x) => <option key={x}>{x}</option>)}</Select></Field></div>}
-      </Modal>
 
       <AddGradeDrawer open={addingGrade} onClose={() => setAddingGrade(false)} onCreated={(id, label) => { setAddingGrade(false); void log("Added grade", label); router.push(gradeHref(id)); }} />
 
@@ -416,4 +386,11 @@ export function SettingsPage() {
 
     </>
   );
+}
+
+/** "Current: AY 2026-27 · Term 2": the terms or semesters running today by the Academic Calendar (none between terms). */
+function CurrentYearBadge({ academicYear, today }: { academicYear: string; today: string }) {
+  const { hierarchies } = useYearStructure();
+  const running = today ? runningPeriods(hierarchies, today) : [];
+  return <Badge tone="info">Current: AY {academicYear || "—"}{running.length ? ` · ${running.join(" / ")}` : ""}</Badge>;
 }

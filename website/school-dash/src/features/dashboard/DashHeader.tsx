@@ -26,7 +26,7 @@ export function useSetupProgress() {
 
 export function DashHeader({ active }: { active: "dashboard" | "setup" | "approvals" | "calendar" }) {
   const { rows: me } = useCollection<Me>("me");
-  const { rows: school } = useCollection<School>("school");
+  const school = useCollection<School>("school").rows.filter((row) => row.id === "school");
   const { rows: approvals } = useApprovalRows(); // stored approvals + transport crew leave
   const { rows: events } = useEvents();
   const { create: publishNotice } = useCollection<Notice>("com_notices", false);

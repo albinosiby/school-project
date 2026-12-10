@@ -68,6 +68,7 @@ void main() {
   test('teacher timetable and attendance share the configured bell schedule', () {
     SchoolPolicyRuntime.current = SchoolPolicy.fromJson({
       'minimumAttendance': 82.5,
+      'minimumAttendanceByGrade': {'10': 90, 'LKG': 60},
       'utcOffsetMinutes': 330,
       'workingDays': [1, 2, 3, 4, 5],
       'schedule': [
@@ -76,12 +77,17 @@ void main() {
         {'label': 'Period 2', 'start': '10:10', 'end': '10:50'},
       ],
     });
+    expect(minimumAttendance, 82.5);
+    expect(minimumAttendanceFor('10'), 90);
+    expect(minimumAttendanceFor('Grade LKG'), 60);
+    expect(minimumAttendanceFor('8'), 82.5);
+    expect(attendanceThresholdLabelFor('8'), '82.5');
+    expect(attendanceThresholdLabelFor('10'), '90');
     expect(timetable.kSlots.length, 3);
     expect(timetable.kSlots[1].isBreak, true);
     expect(timetable.slotOf('P2').start, '10:10');
     expect(timetable.slotOf('P8').start, '');
     expect(periodTimes.keys, [1, 2]);
-    expect(minimumAttendance, 82.5);
     expect(timetable.schoolWorkingDays, [1, 2, 3, 4, 5]);
   });
   test('out of hours uses the real school clock instead of simulated Monday', () {

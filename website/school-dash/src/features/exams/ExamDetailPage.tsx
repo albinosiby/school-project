@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { LoadingSkeleton,
   Badge,
@@ -16,19 +15,20 @@ import { LoadingSkeleton,
 } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
 import { useSchoolClock } from "@/lib/useSchoolClock";
-import { classIdLabel } from "@/lib/academicStreams";
+import { fmtDate } from "@/lib/format";
 import { CollectionGuard } from "@/components/CollectionGuard";
 import { consolidated, participates } from "../../../../functions/examOperations";
 import { labelToClassId, rosterOf, studentIdOf, subjectTeacherId, type StudentRow } from "./logic";
 import { evaluate, type Candidate, type Cycle, type Mark, type Paper } from "./types";
 import { cycleState } from "./OperationalOverview";
-import { ExamsPage, type GridFocus } from "./ExamsPage";
+import { MarksEntryBoard } from "./MarksEntryBoard";
+import { ResultsBoard } from "./ResultsBoard";
+import type { Teaching } from "./markSave";
 import { ExamDuties } from "./ExamDuties";
-import { ReportCards } from "./ReportCards";
 import { ScheduleManager } from "./ScheduleManager";
 import { ClassResultsPanel } from "./ClassResultsPanel";
-import { OpenEntryButton, SheetBoard } from "./SheetBoard";
-import { legacySubmission, sheetCounts, type Sheet } from "./sheets";
+import { SheetBoard } from "./SheetBoard";
+import { legacySubmission, type Sheet } from "./sheets";
 import type { ExamActivity, ScheduleHistory, ReportBatch } from "./examService";
 
 /** badge text for exm_cycles.stage (set by the server actions); the computed cycleState is the fallback */
@@ -41,16 +41,16 @@ export const stageLabel: Record<NonNullable<Cycle["stage"]>, string> = {
   closed: "Closed",
 };
 
+/** The roll number alone: 1 from "1", "01" or "#8A-01"; 0 when there is none. */
+const rollNumber = (c: Candidate) => Number(/(\d+)\s*$/.exec(String(c.roll ?? ""))?.[1] ?? 0);
+
 const sections = [
   { id: "overview", label: "Overview" },
   { id: "participants", label: "Participants" },
-  { id: "assessment", label: "Assessment Configuration" },
   { id: "timetable", label: "Timetable" },
   { id: "invigilation", label: "Invigilation" },
   { id: "marks", label: "Marks Entry" },
-  { id: "verification", label: "Verification" },
   { id: "results", label: "Results" },
-  { id: "reports", label: "Reports" },
   { id: "activity", label: "Activity Log" },
 ];
 export function ExamDetailPage() {
@@ -61,13 +61,20 @@ export function ExamDetailPage() {
     paperCol = useCollection<Paper>("exm_papers");
   const students = useCollection<StudentRow>("students").rows,
     candidateRows = useCollection<Candidate>("exm_candidates").rows;
-  const candidates = rosterOf(candidateRows, students),
-    marks = useCollection<Mark>("exm_marks").rows;
+  const everyCandidate = rosterOf(candidateRows, students),
+    marks = useCollection<Mark>("exm_marks").rows,
+    teaching = useCollection<Teaching>("assignments").rows;
   const { date } = useSchoolClock();
-  const sheets = useCollection<Sheet>("exm_sheets", true, [["cycleId", "==", id]]).rows.filter((s) => s.cycleId === id);
-  const [focus, setFocus] = useState<GridFocus | null>(null);
+  const cycleSheets = useCollection<Sheet>("exm_sheets", true, [["cycleId", "==", id]]).rows.filter((s) => s.cycleId === id);
   const cycle = cycles.rows.find((c) => c.id === id),
-    papers = paperCol.rows.filter((p) => p.cycleId === id);
+    cyclePapers = paperCol.rows.filter((p) => p.cycleId === id);
+  // `?grade=…` (from a grade's row on Exams & Results): everything on the page is for that grade only
+  const asked = search.get("grade") || "",
+    grade = cyclePapers.some((p) => p.grade === asked) ? asked : "";
+  const papers = grade ? cyclePapers.filter((p) => p.grade === grade) : cyclePapers;
+  const candidates = grade ? everyCandidate.filter((c) => c.grade === grade) : everyCandidate;
+  const sheets = grade ? cycleSheets.filter((s) => papers.some((p) => p.id === s.paperId)) : cycleSheets;
+  const here = (next: string) => `/exams/${id}?tab=${next}${grade ? `&grade=${encodeURIComponent(grade)}` : ""}`;
   const selected = search.get("tab") || "overview",
     tab = sections.some((s) => s.id === selected) ? selected : "overview";
   const participating = candidates.filter((c) => papers.some((p) => participates(p, c)));
@@ -99,26 +106,19 @@ export function ExamDetailPage() {
         Exams & Results
       </Link>
       <PageHeader
-        title={cycle.title}
-        subtitle={`${cycle.academicYear || cycle.term || ""} · ${cycle.examType || cycle.category || "Examination"} · ${cycle.start || "Date pending"} – ${cycle.end || "Date pending"}`}
+        title={grade ? `${cycle.title.split(" · ")[0]} · ${/^\d+$/.test(grade) ? `Grade ${grade}` : grade}` : cycle.title}
+        subtitle={[cycle.academicYear, cycle.start ? `${fmtDate(cycle.start)}${cycle.end && cycle.end !== cycle.start ? ` – ${fmtDate(cycle.end)}` : ""}` : "Dates pending"].filter(Boolean).join(" · ")}
         actions={
-          <>
-            <Badge tone={cycle.status === "Draft" ? "neutral" : cycle.stage === "published" ? "success" : "brand"}>
-              {cycle.stage ? stageLabel[cycle.stage] : cycleState(cycle, papers, date)}
-            </Badge>
-            <Link href={`/exams/${id}/edit`}>
-              <Button variant="outline">
-                {cycle.status === "Draft" ? "Continue setup" : "View exam setup"}
-              </Button>
-            </Link>
-          </>
+          <Badge tone={cycle.status === "Draft" ? "neutral" : cycle.stage === "published" ? "success" : "brand"}>
+            {cycle.stage ? stageLabel[cycle.stage] : cycleState(cycle, papers, date)}
+          </Badge>
         }
       />
       <Tabs
         variant="underline"
         items={sections}
         value={tab}
-        onChange={(next) => router.replace(`/exams/${id}?tab=${next}`, { scroll: false })}
+        onChange={(next) => router.replace(here(next), { scroll: false })}
         className="mb-6"
       />
       <div role="tabpanel" aria-label={sections.find((s) => s.id === tab)?.label}>
@@ -144,45 +144,7 @@ export function ExamDetailPage() {
                 value={`${overall.filter((r) => r.complete).length}/${overall.length}`}
               />
             </div>
-            <Card>
-              <CardHeader
-                title="Examination details"
-                subtitle={cycle.description || "No description added"}
-              />
-              <div className="space-y-4 px-5 pb-5">
-                <p className="text-sm text-on-surface-variant">
-                  {cycle.instructions || "No additional examination instructions."}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Badge>Calculation: {cycle.resultRules?.calculation || "total"}</Badge>
-                  <Badge>Scale: {cycle.scale || "Default"}</Badge>
-                  <Badge>
-                    {cycle.resultRules?.requireApproval ? "Approval required" : "Administrator publication"}
-                  </Badge>
-                  {cycle.correctionPending && <Badge tone="warning">Corrections in progress</Badge>}
-                  {sheets.length > 0 && (
-                    <Badge tone="info">
-                      {sheetCounts(sheets).approved} / {sheets.length} sheets approved
-                    </Badge>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {sections
-                    .filter((s) => ["timetable", "marks", "invigilation", "results", "reports"].includes(s.id))
-                    .map((s) => (
-                      <Link key={s.id} href={`/exams/${id}?tab=${s.id}`}>
-                        <Button variant="outline" size="sm">
-                          {s.label}
-                        </Button>
-                      </Link>
-                    ))}
-                  {!sheets.length && cycle.status !== "Draft" && !!cycle.end && date > cycle.end && (
-                    <OpenEntryButton cycle={cycle} size="sm" />
-                  )}
-                </div>
-              </div>
-            </Card>
-            <MarksProgress cycle={cycle} papers={papers} candidates={candidates} marks={marks} sheets={sheets} />
+            <MarksProgress papers={papers} candidates={candidates} marks={marks} sheets={sheets} />
           </div>
         )}
         {tab === "participants" && (
@@ -192,13 +154,29 @@ export function ExamDetailPage() {
               subtitle={`${participating.length} students · ${cycle.excludedStudentIds?.length || 0} explicitly excluded from this examination`}
             />
             <DataTable
-              rows={participating}
-              searchText={(c) => `${c.name} ${c.grn} ${c.cls}`}
+              rows={[...participating].sort((a, b) => a.cls.localeCompare(b.cls, "en", { numeric: true }) || rollNumber(a) - rollNumber(b) || a.name.localeCompare(b.name))}
+              searchText={(c) => `${c.name} ${c.grn} ${c.cls} ${rollNumber(c) || ""}`}
               columns={[
-                { key: "name", header: "Student", render: (c) => c.name },
+                {
+                  key: "roll",
+                  header: "Roll",
+                  render: (c) => (
+                    <Link href={`/students/${studentIdOf(c)}`} aria-label={`Roll ${rollNumber(c) || "–"}: open ${c.name}`} className="font-semibold text-secondary hover:underline">
+                      {rollNumber(c) || "–"}
+                    </Link>
+                  ),
+                },
+                {
+                  key: "name",
+                  header: "Student",
+                  render: (c) => (
+                    <Link href={`/students/${studentIdOf(c)}`} className="font-medium hover:text-secondary hover:underline">
+                      {c.name}
+                    </Link>
+                  ),
+                },
                 { key: "grn", header: "Admission no.", render: (c) => c.grn || "—" },
                 { key: "class", header: "Class / division", render: (c) => c.cls },
-                { key: "roll", header: "Roll", render: (c) => c.roll },
                 {
                   key: "papers",
                   header: "Papers",
@@ -208,71 +186,24 @@ export function ExamDetailPage() {
             />
           </Card>
         )}
-        {tab === "assessment" && (
-          <Card>
-            <CardHeader
-              title="Assessment configuration"
-              subtitle="The published setup is preserved. Operational schedule changes are managed in Timetable."
-            />
-            <DataTable
-              rows={papers}
-              columns={[
-                {
-                  key: "subject",
-                  header: "Subject / divisions",
-                  render: (p) => (
-                    <span>
-                      {p.subject}
-                      <span className="block text-xs text-outline">
-                        {p.classIds?.map(classIdLabel).join(", ") || `Grade ${p.grade}`}
-                      </span>
-                    </span>
-                  ),
-                },
-                {
-                  key: "mode",
-                  header: "Assessment",
-                  render: (p) =>
-                    p.assessmentMode === "grade"
-                      ? `Grade only: ${p.gradeOptions?.join(", ")}`
-                      : `${p.theory} theory / ${p.practical || 0} practical / ${p.internal} internal`,
-                },
-                {
-                  key: "pass",
-                  header: "Pass marks",
-                  render: (p) =>
-                    p.assessmentMode === "grade"
-                      ? "N/A"
-                      : `${p.passMarks ?? (p.theory + p.internal + (p.practical || 0)) * 0.33} aggregate`,
-                },
-                {
-                  key: "duration",
-                  header: "Duration",
-                  render: (p) => `${Math.round(p.duration * 60)} minutes`,
-                },
-                { key: "weight", header: "Weight", render: (p) => p.weight ?? 1 },
-              ]}
-            />
-          </Card>
-        )}
         {tab === "timetable" && <ScheduleManager cycle={cycle} papers={papers} allPapers={paperCol.rows} />}
-        {tab === "invigilation" && <ExamDuties cycles={[cycle]} papers={paperCol.rows} defaultCycleId={id} />}
-        {(tab === "marks" || tab === "verification") && (
+        {tab === "invigilation" && <ExamDuties cycles={[cycle]} papers={paperCol.rows} defaultCycleId={id} initialGrade={grade || "all"} />}
+        {tab === "marks" && (
           <>
-            <SheetBoard
-              cycle={cycle}
-              selectedId={focus ? `${focus.paperId}__${labelToClassId(focus.cls)}` : undefined}
-              onSelect={(sheet) => setFocus({ cls: sheet.classLabel, paperId: sheet.paperId })}
-            />
-            <MarksProgress cycle={cycle} papers={papers} candidates={candidates} marks={marks} sheets={sheets} />
-            <ExamsPage cycleOverride={id} embedded focus={focus} />
+            {sheets.length > 0 && (
+              <SheetBoard cycle={cycle} paperIds={grade ? new Set(papers.map((p) => p.id)) : undefined} />
+            )}
+            <div className={sheets.length ? "mt-5" : undefined}>
+              <MarksEntryBoard papers={papers} candidates={candidates} marks={marks} sheets={sheets} teaching={teaching} />
+            </div>
           </>
         )}
         {tab === "results" && (
-          <ClassResultsPanel cycle={cycle} papers={papers} candidates={candidates} marks={marks} />
-        )}
-        {tab === "reports" && (
-          <ReportCards cycle={cycle} papers={papers} candidates={candidates} marks={marks} />
+          <>
+            <ResultsBoard cycle={cycle} papers={papers} candidates={candidates} marks={marks} sheets={sheets} teaching={teaching}
+              scope={grade ? (/^\d+$/.test(grade) ? `Grade ${grade}` : grade) : "All classes"} />
+            {sheets.length > 0 && <ClassResultsPanel cycle={cycle} papers={papers} candidates={candidates} marks={marks} />}
+          </>
         )}
         {tab === "activity" && <ExamActivityLog cycleId={id} />}
       </div>
@@ -280,19 +211,7 @@ export function ExamDetailPage() {
   );
 }
 
-function MarksProgress({
-  cycle,
-  papers,
-  candidates,
-  marks,
-  sheets,
-}: {
-  cycle: Cycle;
-  papers: Paper[];
-  candidates: Candidate[];
-  marks: Mark[];
-  sheets: Sheet[];
-}) {
+function MarksProgress({ papers, candidates, marks, sheets }: { papers: Paper[]; candidates: Candidate[]; marks: Mark[]; sheets: Sheet[] }) {
   const staff = useCollection<{ id: string; name: string }>("staff").rows;
   const submissions = useCollection<{ id: string; status?: string; submittedAt?: string }>("att_exam_state").rows;
   const assignments = useCollection<{ id: string; classId: string; subject: string; teacherId: string }>(
@@ -336,8 +255,8 @@ function MarksProgress({
   return (
     <Card className="mt-5">
       <CardHeader
-        title="Marks submission & verification"
-        subtitle={`${cycle.title} · Per-paper, division and examiner progress`}
+        title="Marks entry progress"
+        subtitle="Each paper and division: its teacher, the marks entered and whether its results are published."
       />
       <DataTable
         rows={rows}
@@ -346,20 +265,10 @@ function MarksProgress({
           { key: "teacher", header: "Examiner", render: (r) => r.teacher },
           {
             key: "entry",
-            header: "Entered / not entered",
+            header: "Entered / to enter",
             render: (r) => `${r.entered} / ${r.total - r.entered}`,
           },
           { key: "submission", header: "Teacher submission", render: (r) => <Badge tone={r.submission.tone}>{r.submission.label}</Badge> },
-          {
-            key: "verification",
-            header: "Verified / remaining",
-            render: (r) => `${r.verified} / ${r.total - r.verified}`,
-          },
-          {
-            key: "lock",
-            header: "Entry window",
-            render: (r) => <Badge>{r.locked ? "Locked" : "Open"}</Badge>,
-          },
           {
             key: "published",
             header: "Subject results",

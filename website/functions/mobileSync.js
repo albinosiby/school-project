@@ -28,6 +28,16 @@ function mobileSync(db) {
     if (!snap.exists || snap.get('deleted') === true) error('not-found', 'The student record is unavailable.');
     return { user, student: { ...snap.data(), id } };
   }
+  /** set_config/attendance_policy.byGrade -> { "<bare grade>": percent }; keys lose a leading "Grade ", bad values are dropped */
+  function attendanceByGrade(value) {
+    const out = {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+    for (const [grade, pct] of Object.entries(value)) {
+      const key = String(grade).trim().replace(/^grade\s+/i, '').trim();
+      if (key && typeof pct === 'number' && Number.isFinite(pct) && pct >= 0 && pct <= 100) out[key] = pct;
+    }
+    return out;
+  }
   async function settings(sid, transaction) {
     const read = target => transaction ? transaction.get(target) : target.get();
     const s = school(sid), [config, terms, master] = await Promise.all([read(s.collection('set_config')), read(s.collection('set_terms')), read(s.collection('school').doc('school'))]);
@@ -41,6 +51,7 @@ function mobileSync(db) {
     const offset = regionalSettings.utcOffsetMinutes(zone);
     return { academicYear: master.get('academicYear') || cfg.meta?.academicYear || '',
       minimumAttendance: typeof min === 'number' && min >= 0 && min <= 100 ? min : 75,
+      minimumAttendanceByGrade: attendanceByGrade(cfg.attendance_policy?.byGrade),
       academicRange: domain.attendanceAcademicRange(ranges) || null, terms: ranges, workingDays,
       timezone: zone, utcOffsetMinutes: offset, schedule: rows.map(row => ({ label: row.label, start: row.from, end: row.to, isBreak: row.break === true, isGap: row.gap === true })) };
   }

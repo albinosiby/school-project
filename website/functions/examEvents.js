@@ -2,7 +2,7 @@ const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/
 const { getFirestore } = require("firebase-admin/firestore");
 const { createHash } = require("node:crypto");
 const { appMessaging } = require("./appMessaging");
-const { participates } = require("./examOperations");
+const { participates, scheduleNotice } = require("./examOperations");
 const { sheetId, sheetSummary, studentOf } = require("./examSheets");
 const { schoolTimeZone } = require("./schoolTime");
 const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -256,13 +256,7 @@ async function queueExamNotification(db, messaging, sid, sourceId, source, kind)
     const body =
       kind === "reports"
         ? `The consolidated report card for ${source.classLabel || source.classId} is available.`
-        : [
-            `${next.scheduleStatus || "Scheduled"}: ${next.date || "new date pending"}${next.start ? " at " + next.start : ""}`,
-            next.venue && `Room: ${next.venue}`,
-            `Reason: ${source.reason}`,
-          ]
-            .filter(Boolean)
-            .join("\n");
+        : scheduleNotice(next, source.reason);
     await messaging.queue(
       sid,
       user,

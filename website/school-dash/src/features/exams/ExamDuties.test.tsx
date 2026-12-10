@@ -70,6 +70,7 @@ describe("Exam duty allocation", () => {
     await user.selectOptions(field("Staff member", d), "stf_003");
     await user.type(field("Hall / room", d), " Hall 3 ");
     await user.click(within(d).getByRole("button", { name: /Assign duty/ }));
+    expect(await screen.findByText("Ms. Ananya Sen assigned; teacher notified")).toBeInTheDocument();
     const row = rowsOf<Record<string, unknown>>("exm_duties")[0];
     expect(String(row.id)).toMatch(/^dut_/);
     expect(row).toMatchObject({

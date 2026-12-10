@@ -16,6 +16,7 @@ import { ClassAttendance } from "./ClassAttendance";
 import { ClassResults } from "./ClassResults";
 import { ClassTeacherCard } from "./ClassTeacherCard";
 import { ClassRoomAssignment } from "./ClassRoomAssignment";
+import { ClassSubjects } from "./ClassSubjects";
 import { TeacherPhone } from "./TeacherPhone";
 import { UnassignTeacherAction } from "./UnassignTeacherAction";
 import { saveClassTeacher } from "./classTeacherService";
@@ -23,7 +24,7 @@ import { ClassTimetable, DailyPeriods, TeacherName, type ClassScheduleData } fro
 import type { Assignment, ClassRow, Period, Substitution } from "./logic";
 
 const tabItems = [{ id: "overview", label: "Overview" }, { id: "timetable", label: "Timetable" }, { id: "attendance", label: "Attendance" },
-  { id: "students", label: "Students" }, { id: "teachers", label: "Teachers" }, { id: "results", label: "Results" }];
+  { id: "students", label: "Students" }, { id: "teachers", label: "Teachers" }, { id: "subjects", label: "Subjects" }, { id: "results", label: "Results" }];
 
 export function ClassDetailsView({ classId }: { classId: string }) {
   const { user } = useAuth();
@@ -128,6 +129,7 @@ export function ClassDetailsView({ classId }: { classId: string }) {
       {tab === "teachers" && <Card className="min-w-0 overflow-hidden"><div className="p-5"><h2 className="text-lg font-semibold">Teachers</h2><p className="mt-1 text-sm text-on-surface-variant">The class teacher and teachers assigned through class subjects or the weekly timetable.</p></div>
         <DataTable rows={teachers} columns={teacherColumns} pageSize={10} searchText={(teacher) => `${teacher.name} ${teacher.subjects.join(" ")}`} onRowClick={(teacher) => { if (teacher.staff) router.push(teacherHref(teacher.staff.id)); }} />
       </Card>}
+      {tab === "subjects" && <ClassSubjects cls={cls} roster={roster} staff={staff.rows} teaching={assignments.rows} periods={periods.rows} attendance={attendance.rows} cycles={cycles.rows} papers={papers.rows} marks={marks.rows} resultsReady={resultsReady} />}
       {tab === "results" && <ClassResults cycles={examOptions} cycle={cycle} result={performance} ready={resultsReady} onSelect={setExam} />}
     </div>
   </div>;

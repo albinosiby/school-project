@@ -28,6 +28,13 @@ class RoutePaths {
   static const testDetail = '/more/tests/:id';
   static String test(String id) => '/more/tests/$id';
 
+  // Calendar module: the year's terms, exams and holidays, and the class's exam timetables (also the push route of
+  // the exam-day reminder, functions/examDayReminders.js)
+  static const academicCalendar = '/more/calendar';
+  static const examTimetable = '/more/exams';
+  // marks in the school's graded assignments (par_assignments); homework is a section of Academics
+  static const assignmentMarks = '/more/assignments';
+
   // Academics module
   static const homeworkDetail = '/academics/homework/:id';
   static const marksDetail = '/academics/marks/:id';

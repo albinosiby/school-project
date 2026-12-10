@@ -24,10 +24,10 @@ describe("termError", () => {
     expect(termError({ ...t2, id: "", name: "T", end: t2.start }, all)).toBe("Pick a start and an end date after it");
     expect(termError({ ...t2, id: "", name: "T", start: "" }, all)).toBe("Pick a start and an end date after it");
   });
-  it("refuses duplicate names, overlapping dates and a second In Progress term", () => {
+  it("refuses duplicate names, overlapping dates and a term with no classes", () => {
     expect(termError({ id: "", name: "term 1", start: "2027-04-01", end: "2027-06-30", status: "Scheduled" }, all)).toBe("Another term already has this name");
     expect(termError({ id: "", name: "Summer", start: "2027-03-01", end: "2027-04-30", status: "Scheduled" }, all)).toBe("Dates overlap Term 2");
-    expect(termError({ id: "", name: "Term 3", start: "2027-04-01", end: "2027-06-30", status: "In Progress" }, all)).toBe("Only one term can be In Progress. Close the current term first");
+    expect(termError({ id: "", name: "Term 3", start: "2027-04-01", end: "2027-06-30", grades: [] }, all)).toBe("Choose the classes this term is for");
   });
 });
 
@@ -49,5 +49,13 @@ describe("schoolPatch", () => {
     expect(schoolPatch({ name: "Greenfield" }, { name: "", term: "Term 2" })).toEqual({ term: "Term 2" });
     expect(schoolPatch({ name: "Greenfield" }, { name: "Greenfield" })).toBeNull();
     expect(schoolPatch(undefined, { name: "New School" })).toEqual({ name: "New School" });
+  });
+});
+
+describe("terms of different classes", () => {
+  const junior = { id: "t1", name: "Term 1", start: "2026-06-01", end: "2026-10-31", grades: ["1", "2"] };
+  it("may run side by side, but not over the same classes", () => {
+    expect(termError({ id: "", name: "Semester 1", start: "2026-06-01", end: "2026-11-30", grades: ["11"] }, [junior])).toBe("");
+    expect(termError({ id: "", name: "Semester 1", start: "2026-06-01", end: "2026-11-30", grades: ["2", "11"] }, [junior])).toBe("Dates overlap Term 1 for Grade 2");
   });
 });

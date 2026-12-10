@@ -107,6 +107,7 @@ export async function saveExamSetup(
       examType: setup.examType,
       examTypeId: setup.examTypeId,
       termId: setup.termId,
+      ...(setup.hierarchyId && setup.sittingKey ? { hierarchyId: setup.hierarchyId, sittingKey: setup.sittingKey } : {}),
       description: setup.description.trim(),
       start: setup.start,
       end: setup.end,
@@ -186,6 +187,7 @@ export async function saveExamSetup(
         marksEntered: false,
         published: [],
         setupVersion: version,
+        ...(assessment.mode !== "grade" && assessment.pattern?.length ? { pattern: assessment.pattern } : {}),
       };
       tx.set(ref, { ...paper, ...now });
     });

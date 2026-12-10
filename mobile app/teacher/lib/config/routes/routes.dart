@@ -119,6 +119,12 @@ class RoutePaths {
   static String meetingJoin(String id) => '/meetings/join/$id';
   static const String meetingRoomPath = '/meetings/room/:id';
   static String meetingRoom(String id) => '/meetings/room/$id';
+  // the exam timetable of the teacher's classes and the academic calendar (?tab=calendar opens the calendar)
+  static const String schoolYear = '/school-year';
+  // graded assignments planned by the school: the slots of my classes and subjects, and one slot's marks sheet
+  static const String assignmentMarks = '/assignment-marks';
+  static const String assignmentMarksSheetPath = '/assignment-marks/:id';
+  static String assignmentMarksSheet(String id) => '/assignment-marks/${Uri.encodeComponent(id)}';
   static const String examDuties = '/exam-duties';
   static const String examDutyDetail = '/exam-duties/:id';
   static String examDuty(String id) => '/exam-duties/$id';

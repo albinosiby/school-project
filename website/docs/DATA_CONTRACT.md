@@ -46,9 +46,13 @@ class-wide senior fee is expanded to its configured streams for review in the ed
 fee items scoped to their class and stream. Payment preferences remain in `set_config/fee_policy`.
 
 Attendance warnings use `set_config/attendance_policy.minimumPercent` (finite number, 0–100 inclusive;
-default 75 when absent/invalid). Admins configure it in Settings → Academic Year. Student warning counts and
-colours, daily attendance colours and attendance/marks reports share this value. Writes retain other fields,
-include `updatedAt`/`updatedBy`, and reject overwriting a concurrent change to the minimum.
+default 75 when absent/invalid) as the school minimum. Optional `byGrade` (`{ "<grade>": percent }`, keyed by the
+bare grade of `classes.grade`, e.g. `"10"`, `"LKG"`) overrides it per grade; a grade without a valid entry uses the
+school minimum, and `{}` means the same minimum for every grade. Admins configure both in Settings → Leave & Role
+Policies → Student Attendance Requirement. Student warning counts and colours, daily attendance colours and
+attendance/marks reports use the student's or class's grade. mobileSync publishes them to `school/mobile` as
+`minimumAttendance` and `minimumAttendanceByGrade`. Writes retain other fields, include `updatedAt`/`updatedBy`, and
+reject overwriting a concurrent change to the minimum or the per-grade values.
 
 Batch billing requires an explicit senior stream and matches the student's linked class, canonical stream metadata,
 or stream-bearing class id. Missing assignments are excluded with a visible warning. Invoice records copy
@@ -95,6 +99,87 @@ collections; carried forward by rollover like the other settings.
   key), grade, streamId, scaleId ("default" = `set_grading`), subjects:[{subject, code, mode:"marks"|"grade", theory,
   practical, internal, passMarks, theoryPass, practicalPass, internalPass, weight, gradeOptions, duration (hours),
   enteredBy:"subjectTeacher"|"classTeacher"|"office"}], coScholastic:[string]}`.
+- `set_config/academic_calendar`: `{start, end, holidays:[{id, name, start, end ("" = one day)}]}` (YYYY-MM-DD): the
+  academic year's dates (Settings → Academic Year) and the holidays of the whole school (Settings → Academic Calendar,
+  which shows them with every hierarchy's `calendar` as the school's one academic calendar).
+  `weeklyOff: {<weekday "0" Sun … "6" Sat>: "all" | [weeks of the month 1–5]}` are the school's weekly offs (e.g.
+  `{"0": "all", "6": [2, 4]}` = every Sunday and the 2nd & 4th Saturday); without it they are read from
+  `set_config/regional.workingWeek`, and saving them rewrites that text ("Mon – Sat (2nd & 4th Saturday Off)") so
+  attendance and the apps follow. A hierarchy may have its own `weeklyOff` (null = the school's).
+- `set_academic_patterns/{pat_slug}` (Settings → Academic Year → Academic hierarchy): `{name (e.g. "Secondary
+  classes"), periodLabel: "Term"|"Semester", grades:[bare grade, e.g. "11"], periods:[{id, name, exams:[{key, name,
+  short, count (1–20)}]}]}`. How a group of grades runs its year: hierarchy → its terms or semesters (no dates) → the
+  exams in each, e.g. `Internal exam ×2, Semester exam ×1`. `key` is the exam name as a slug (`internal_exam`; the end
+  exam is `term_exam` / `semester_exam`) and joins the same exam across terms. A grade follows at most one hierarchy;
+  every term holds at least one exam. Its terms' exams, joined by `key` with a count per term, are the exams of the
+  grade's plan. (A doc without `periods`, saved by an earlier build, takes its terms from `set_terms` with its
+  `patternId`.) The dated school terms in `set_terms` (attendance and fee ranges) are separate.
+  A hierarchy may hold its academic calendar, for its grades: `calendar:{periods:{<period id>: {start, end}},
+  exams:{<sitting key, e.g. "internal_exam#2">: {start, end ("" = one day)}}, holidays:[{id, name, start, end}]}`
+  (YYYY-MM-DD). Terms have both dates, in order without overlap, inside `academic_calendar`; an exam falls inside its
+  term (or the year when the term is not dated); holidays need a name and fall inside the year. Not yet read by
+  attendance, fees, the master calendar (`calendar_events`) or the apps.
+- `set_assessment_plans/{plan_{grade}[_{streamId}]}` (Settings → Exams & Assignments, per class group, same keys as
+  the subject schemes): `{groupKey, grade, streamId, exams:[{key (one sitting of an exam of the grade's academic
+  hierarchy, `<exam key>#<n>`, numbered through the year term by term: "internal_exam#1" … "internal_exam#4"), included
+  (false = the grade does not sit it), maxMarks (default out-of), minAttendance, attendanceBasis
+  (null = the grade's `examAttendance`), subjects:{<subject>: {included, maxMarks, passMarks, minAttendance (basis
+  "subject" only, null = the exam's), paper:[{key, name, questions, marks (per question), attempt (≤
+  questions)}]}}}], assignments:{enabled, scope:"term"|"year", count, maxMarks, subjects:{<subject>:
+  {enabled, count|null, maxMarks|null}}}, examAttendance:{enabled, percent, basis:"overall"|"subject"}}`. Which exams
+  exist and how many per term come only from the grade's hierarchy; the plan never names or counts them. A sitting
+  missing from the plan is sat with default settings. A plan saved by an earlier build holds one entry per exam (key
+  without `#n`): its sittings start from that entry. Plans carry no weights: older docs may still hold a `weight`,
+  which is ignored and dropped on the next save. Students below the attendance needed may not sit the
+  exam (basis "overall") or that subject's paper (basis "subject"). Each exam lists every subject of the grade's
+  subject scheme: whether it is examined, its out-of marks and its own question paper (Σ attempt × marks must equal
+  the subject's `maxMarks` when a paper is set; at least one subject examined). Assignment subject entries hold only
+  overrides (null = the grade default). Read by the exam wizard when an exam is created from the academic calendar (below);
+  results and the apps do not read plans yet.
+- **Exams of the year** (Exams & Results): every hierarchy's sittings with their calendar dates, soonest first. The
+  exam is already set up in Settings, so nothing is created by hand: "Make timetable" opens
+  `/exams/timetable?hierarchy={set_academic_patterns id}&sitting={sitting key}`, which asks only for the timing, the
+  day of each paper (working days only: not the grades' weekly offs or holidays; a first layout puts one paper a day)
+  and a room per division. The first save writes the cycle and its papers: the sitting's dates, the hierarchy's
+  classes (a grade whose plan does not sit the exam is left out), each subject the plan examines out of its
+  `maxMarks` (as `theory`; practical and internal 0) with its `passMarks`. The cycle keeps
+  `exm_cycles.hierarchyId` + `sittingKey`; each paper keeps the subject's marking scheme as
+  `exm_papers.pattern: [{key, name, questions, marks, attempt}]` (absent when the plan sets none, or for grade-only
+  papers). No room is allocated. After publishing, days and times change
+  through Reschedule. A one-off exam can still be created with the wizard
+  (`/exams/new`), without `hierarchyId`.
+- **Question-wise marks**: on a paper with a `pattern`, a mark holds each question's score,
+  `exm_marks.questions: {section key: [score | null, …]}` (one entry per question, null = not attempted, whole
+  numbers within the section's `marks`), and `theory` is their total: in each section the best `attempt` scores
+  count. Teachers may write `questions` (rules: `validQuestionScores`). `par_results.questionWise` carries the
+  breakdown for the parent app: `{total, max, attempted, count, sections: [{key, name, marks, attempt, max, scored,
+  attempted, questions: [{n, score, counts}]}]}` (null when the paper has no pattern or no question is scored).
+- **Calendar and exam timetables for the apps** (`functions/mobileCalendar.js`):
+  `school/calendar` = `{weeklyOff, holidays: [{id, name, start, end}], hierarchies: [{id, name, grades, weeklyOff | null,
+  terms: [{id, name, start, end}], exams: [{key, name, termName, start, end}], holidays}]}` (undated terms and exams left
+  out), rebuilt when a hierarchy, `set_config/academic_calendar` or `regional` changes.
+  `par_exam_timetables/{cycleId}__{classId}` = `{cycleId, classId, title, start, end, instructions, updatedAt, papers:
+  [{paperId, subject, date, start, end, duration, status}]}` for each division of a published exam (removed when
+  it is unpublished). Parents read the timetables of their children's classes. Parent app: More > Exam Timetable
+  (`/more/exams`) and Academic Calendar (`/more/calendar`). Teacher app: More > Exams & Calendar (`/school-year`), built
+  from `school/calendar`, `exm_cycles` and `exm_papers` of the teacher's classes.
+- **Academic calendar reminders** (`sendAcademicCalendarReminders`, hourly, sent in the school's 17:00 hour): the
+  evening before a holiday, an exam or a term starts, and a week before an exam. School holidays go to the whole
+  school; a hierarchy's days to the parents of its grades and to the staff. Source ids `calendar:{kind}:{…}:{date}`.
+- **Assignments of the year** (Exams & Results): the graded assignments a grade's plan sets per subject
+  (`set_assessment_plans.assignments`: count per term or per year, marks each is out of). Independent of homework:
+  `ops_homework` never counts. A planned assignment is marked in
+  `exm_assignments/{classId}__{subject slug}__{periodId | "year"}__{number}` = `{classId, grade, subject, periodId,
+  periodName, number, maxMarks, title, date, marks: {studentId: whole marks}}`. Written by the admin web and by the
+  subject teacher of the class (teacher app: More > Assignment Marks; rules `validTeacherAssignment` check the slot
+  against the plan). `functions/assignmentPlan.js` publishes the plan to the apps as `school/assignment_plan` =
+  `{classes: {classId: {periods: [{id, name}], subjects: {subject: {count, maxMarks}}}}}` and copies each student's mark
+  to `par_assignments/{studentId}__{assignmentId}` = `{studentId, classId, subject, periodId, periodName, number,
+  maxMarks, title, date, marks, updatedAt}` (parent app: More > Assignment Marks).
+- **Exam-day reminder** (`sendExamDayReminders`, every 30 minutes): in the school's morning (06:00 – 08:59 local, and
+  before the paper starts) each family of a student sitting a published, still-scheduled paper that day gets
+  `par_notifications/exam_day_{date}_{paperId}_{studentId}_{uid}`: "Exam today · {subject}", with the student, the
+  exam and the time; it opens `/more/exams`.
 - The wizard's Exam type picker lists active `set_exam_types` (falling back to a fixed list when none exist) and
   stores `exm_cycles.examTypeId` and `termId` beside the legacy `examType` name. Selecting a class group for the
   first time pre-fills its subjects from the scheme, scaled to the exam type; "Reset to … scheme" re-applies it.

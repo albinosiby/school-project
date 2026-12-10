@@ -68,6 +68,10 @@ class TrendsState extends Equatable {
   final int outsideYear;
 
   SchoolClass? get cls => classes.where((c) => c.id == classId).firstOrNull;
+
+  /// Minimum attendance % for the selected class's grade (school default before a class is chosen).
+  double get minimum => minimumAttendanceFor(cls?.grade);
+  String get minimumLabel => attendanceThresholdLabelFor(cls?.grade);
   ({String from, String to}) get window => rangeOf(range);
   List<AttendanceRecord> _in(({String from, String to}) w) => [
     for (final r in history)
@@ -105,16 +109,16 @@ class TrendsState extends Equatable {
     ]..sort((a, b) => a.rate != b.rate ? a.rate.compareTo(b.rate) : a.student.roll.compareTo(b.student.roll));
   }
 
-  /// Below the school minimum.
+  /// Below the class's minimum.
   List<Student> get atRisk => [
     for (final t in students)
-      if (t.days > 0 && t.rate < minimumAttendance) t.student,
+      if (t.days > 0 && t.rate < minimum) t.student,
   ];
 
   /// At or above the minimum but within 5 points of it.
   List<Student> get nearLimit => [
     for (final t in students)
-      if (t.days > 0 && t.rate >= minimumAttendance && t.rate < minimumAttendance + 5) t.student,
+      if (t.days > 0 && t.rate >= minimum && t.rate < minimum + 5) t.student,
   ];
 
   int get perfect => [

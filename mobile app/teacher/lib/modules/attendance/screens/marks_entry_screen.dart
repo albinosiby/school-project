@@ -58,6 +58,10 @@ class _EntryViewState extends State<_EntryView> {
   final reason = TextEditingController();
   final totalC = TextEditingController();
   final secC = <String, TextEditingController>{};
+
+  /// Question-wise scores of a paper with a marking scheme, by section key; the theory marks are their total.
+  final qn = <String, List<int?>>{};
+  final qnC = <String, List<TextEditingController>>{};
   final errors = <String, String>{};
   bool inited = false;
 
@@ -73,6 +77,11 @@ class _EntryViewState extends State<_EntryView> {
     }
     for (final c in compC.values) {
       c.dispose();
+    }
+    for (final list in qnC.values) {
+      for (final c in list) {
+        c.dispose();
+      }
     }
     super.dispose();
   }
@@ -92,6 +101,17 @@ class _EntryViewState extends State<_EntryView> {
       sec[sc.key] = v;
       (secC[sc.key] ??= TextEditingController()).text = v?.toString() ?? '';
     }
+    for (final s in ex.pattern) {
+      final saved = m?.questions[s.key] ?? const <int?>[];
+      qn[s.key] = [for (var i = 0; i < s.questions; i++) i < saved.length ? saved[i] : null];
+      final cs = qnC[s.key] ??= [];
+      while (cs.length < s.questions) {
+        cs.add(TextEditingController());
+      }
+      for (var i = 0; i < s.questions; i++) {
+        cs[i].text = qn[s.key]![i]?.toString() ?? '';
+      }
+    }
     grade = m?.gradeValue ?? '';
     for (final c in ex.components?.numeric ?? const []) {
       final v = m?.componentOf(c.key);
@@ -106,9 +126,46 @@ class _EntryViewState extends State<_EntryView> {
     return vs.isEmpty ? null : vs.reduce((a, b) => a + b);
   }
 
+  bool get _hasQuestionScores => qn.values.any((list) => list.any((v) => v != null));
+
+  /// A total typed by hand replaces the question-wise scores.
+  void _clearQuestions() {
+    for (final e in qn.entries) {
+      for (var i = 0; i < e.value.length; i++) {
+        e.value[i] = null;
+        qnC[e.key]![i].clear();
+      }
+    }
+    errors.removeWhere((k, v) => k.startsWith('q:'));
+  }
+
+  /// One question's score changed: the theory marks become the total of the best answers of each section.
+  void _questionChanged(Exam ex, PaperSection s, int i, String v) {
+    final n = int.tryParse(v);
+    setState(() {
+      qn[s.key]![i] = n;
+      if (v.isNotEmpty && (n == null || n < 0 || n > s.marks)) {
+        errors['q:${s.key}:$i'] = 'Max ${s.marks}';
+      } else {
+        errors.remove('q:${s.key}:$i');
+      }
+      final theory = _hasQuestionScores ? questionScore(ex.pattern, qn).total : null;
+      if (ex.hasSheet) {
+        comp['theory'] = theory;
+        (compC['theory'] ??= TextEditingController()).text = theory?.toString() ?? '';
+        errors.remove('theory');
+      } else {
+        total = theory;
+        totalC.text = theory?.toString() ?? '';
+        errors.remove('total');
+      }
+    });
+  }
+
   void _compChanged(String key, String v, int max) {
     final n = int.tryParse(v);
     setState(() {
+      if (key == 'theory') _clearQuestions();
       comp[key] = n;
       if (v.isNotEmpty && (n == null || n < 0 || n > max)) {
         errors[key] = 'Cannot exceed max of $max';
@@ -122,6 +179,7 @@ class _EntryViewState extends State<_EntryView> {
   bool _saveSheet(MarksState s, Exam ex) {
     final c = ex.components ?? const ExamComponents();
     errors.removeWhere((k, v) => k == 'total' || k == 'reason' || k == 'grade' || c.numeric.any((x) => x.key == k));
+    if (status != 'Present') errors.removeWhere((k, v) => k.startsWith('q:'));
     if (status == 'Present') {
       if (c.gradeOnly) {
         if (grade.isEmpty) errors['grade'] = 'Select a grade';
@@ -152,6 +210,7 @@ class _EntryViewState extends State<_EntryView> {
       tag: tag,
       note: note.text.trim(),
       sections: const {},
+      questions: numeric && ex.pattern.isNotEmpty ? {for (final e in qn.entries) e.key: [...e.value]} : const {},
     );
     if (edit) {
       final at = DateTime.now().toIso8601String();
@@ -203,6 +262,7 @@ class _EntryViewState extends State<_EntryView> {
   bool _save(MarksState s, Exam ex) {
     if (ex.hasSheet) return _saveSheet(s, ex);
     errors.removeWhere((k, v) => k == 'total' || k == 'reason');
+    if (status != 'Present') errors.removeWhere((k, v) => k.startsWith('q:'));
     if (status == 'Present') {
       if (total == null) {
         errors['total'] = 'Enter the total marks';
@@ -223,6 +283,7 @@ class _EntryViewState extends State<_EntryView> {
       tag: tag,
       note: note.text.trim(),
       sections: {for (final sc in ex.sections) sc.field: present ? sec[sc.key] : null},
+      questions: present && ex.pattern.isNotEmpty ? {for (final e in qn.entries) e.key: [...e.value]} : const {},
     );
     if (edit) {
       final at = DateTime.now().toIso8601String();
@@ -398,7 +459,7 @@ class _EntryViewState extends State<_EntryView> {
                         children: [
                           Pill(
                             '${rate.toStringAsFixed(1)}% Attd',
-                            tone: rate < minimumAttendance ? Tone.danger : Tone.neutral,
+                            tone: rate < minimumAttendanceFor(s.classById(st.classId)?.grade) ? Tone.danger : Tone.neutral,
                             icon: Icons.event_available_outlined,
                           ),
                           if (rank > 0) Pill('Rank #${two(rank)}', tone: Tone.brand, icon: Icons.emoji_events_outlined),
@@ -464,6 +525,7 @@ class _EntryViewState extends State<_EntryView> {
                           onChanged: (v) => setState(() {
                             total = int.tryParse(v);
                             _clearSections();
+                            _clearQuestions();
                             if (total != null && total! > max) {
                               errors['total'] = 'Cannot exceed max of $max';
                             } else {
@@ -518,6 +580,7 @@ class _EntryViewState extends State<_EntryView> {
                 ],
               ),
             ),
+            ..._questionCards(ex),
             if (ex.sections.isNotEmpty) ...[
               SectionHeader('Section Breakdown', action: 'Max Total: $max pts'),
               for (final sc in ex.sections)
@@ -696,6 +759,58 @@ class _EntryViewState extends State<_EntryView> {
             ],
           ),
         ),
+      if (!c.gradeOnly) ..._questionCards(ex),
+    ];
+  }
+
+  /// Question-wise entry for a paper with a marking scheme: one box per question, section by section. The theory
+  /// marks above follow their total (the best `attempt` answers of each section count).
+  List<Widget> _questionCards(Exam ex) {
+    if (ex.pattern.isEmpty) return const [];
+    final score = questionScore(ex.pattern, qn);
+    var n = 0;
+    return [
+      SectionHeader('Question-wise Marks', action: '${score.attempted} of ${score.questions} attempted'),
+      for (final s in ex.pattern)
+        Padding(
+          padding: EdgeInsets.only(bottom: 10.h),
+          child: AppCard(
+            radius: R.xl,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(s.name, style: T.smallStrong)),
+                    Text('${score.bySection[s.key] ?? 0} / ${s.max}', style: T.smallStrong.copyWith(color: C.primary)),
+                  ],
+                ),
+                SizedBox(height: 2.h),
+                Text(
+                  '${s.questions} question${s.questions == 1 ? '' : 's'} × ${s.marks} mark${s.marks == 1 ? '' : 's'}'
+                  '${s.attempt < s.questions ? ' · best ${s.attempt} count' : ''}',
+                  style: T.small,
+                ),
+                SizedBox(height: 8.h),
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: [
+                    for (var i = 0; i < s.questions; i++)
+                      _QuestionBox(
+                        key: ValueKey('qn_${s.key}_$i'),
+                        number: ++n,
+                        max: s.marks,
+                        controller: qnC[s.key]![i],
+                        error: errors['q:${s.key}:$i'] != null,
+                        onChanged: (v) => _questionChanged(ex, s, i, v),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
     ];
   }
 
@@ -830,6 +945,50 @@ class _Chip extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// One question's score box: "Q7" over a small number field (empty = not attempted).
+class _QuestionBox extends StatelessWidget {
+  const _QuestionBox({super.key, required this.number, required this.max, required this.controller, required this.onChanged, this.error = false});
+  final int number, max;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final bool error;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 52.w,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Q$number', style: T.small),
+          SizedBox(height: 2.h),
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+            style: T.smallStrong,
+            onChanged: onChanged,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '–',
+              contentPadding: EdgeInsets.symmetric(vertical: 8.h),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(R.md),
+                borderSide: BorderSide(color: error ? C.danger : C.panelBorder),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(R.md),
+                borderSide: BorderSide(color: error ? C.danger : C.primary),
+              ),
+            ),
+          ),
+          if (error) Text('Max $max', style: T.small.copyWith(color: C.danger)),
+        ],
+      ),
+    );
+  }
 }
 
 class _SectionRow extends StatelessWidget {

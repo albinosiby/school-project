@@ -20,7 +20,7 @@ const internal = (name: string) => screen.getByLabelText(`Internal marks for ${n
 describe("Marks entry", () => {
   it("lists generated candidates (cand_{studentId}, #10B-01) when the school has no exm_candidates yet", async () => {
     base();
-    renderUI(<ExamsPage />);
+    renderUI(<ExamsPage initialTab="results" />);
     expect(screen.getByText("Aarav Sharma")).toBeInTheDocument();
     expect(screen.getByText("#10B-01 · GRN GIS-9200")).toBeInTheDocument();
     expect(screen.getByText("#10B-02 · GRN GIS-9201")).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe("Marks entry", () => {
 
   it("rejects marks above the max and non-numbers, and writes nothing", async () => {
     base();
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.type(theory("Aarav Sharma"), "81");
     await user.tab();
     expect(screen.getByRole("alert")).toHaveTextContent("Theory marks must be between 0 and 80");
@@ -45,7 +45,7 @@ describe("Marks entry", () => {
 
   it("does not write when a blank cell is left blank", async () => {
     base();
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.click(theory("Aarav Sharma"));
     await user.tab();
     expect(writes).toHaveLength(0);
@@ -53,7 +53,7 @@ describe("Marks entry", () => {
 
   it("saves a valid mark in the shared shape: id {paperId}__cand_{studentId}, studentId, classId, subject teacher", async () => {
     base();
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.type(theory("Aarav Sharma"), "74{Enter}");
     expect(getRow("exm_marks", "pap_m10__cand_stu_101")).toMatchObject({
       paperId: "pap_m10", candId: "cand_stu_101", studentId: "stu_101", classId: "cls_10B", teacherId: "stf_025", theory: 74, internal: null, medical: false, verified: false,
@@ -67,7 +67,7 @@ describe("Marks entry", () => {
 
   it("backfills studentId / classId on a legacy mark without touching teacherId or theory", async () => {
     base({ exm_marks: [{ id: "pap_m10__cand_stu_101", paperId: "pap_m10", candId: "cand_stu_101", theory: 60, internal: null, medical: false, verified: false, teacherId: "stf_099" }] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.type(internal("Aarav Sharma"), "15");
     await user.tab();
     const w = writesTo("exm_marks")[0];
@@ -79,7 +79,7 @@ describe("Marks entry", () => {
 
   it("makes a locked paper read-only and refuses CSV imports", async () => {
     base({ exm_papers: [{ ...paper, locked: true }] });
-    renderUI(<ExamsPage />);
+    renderUI(<ExamsPage initialTab="results" />);
     expect(theory("Aarav Sharma")).toBeDisabled();
     expect(internal("Ananya Reddy")).toBeDisabled();
     expect(screen.getByText("Marks entry is locked for this paper. Reopen it to edit marks.")).toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("Marks entry", () => {
 
   it("locks the marks window (teachers are notified by the paper's locked flag)", async () => {
     base();
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.click(screen.getByRole("button", { name: /Lock Marks Entry/ }));
     expect(await screen.findByText("Marks entry locked for Mathematics; teachers notified")).toBeInTheDocument();
     expect(getRow("exm_papers", "pap_m10")).toMatchObject({ locked: true });
@@ -100,7 +100,7 @@ describe("Publish", () => {
 
   it("refuses while a candidate has no marks", async () => {
     base({ exm_marks: [mark("stu_101", { theory: 70, internal: 18 })] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.click(screen.getByRole("button", { name: /Publish Subject Results/ }));
     expect(await screen.findByText("1 candidate still has no marks")).toBeInTheDocument();
     expect(writes).toHaveLength(0);
@@ -108,7 +108,7 @@ describe("Publish", () => {
 
   it("refuses while a stored mark is out of range", async () => {
     base({ exm_marks: [mark("stu_101", { theory: 95, internal: 18 }), mark("stu_102", { theory: 50, internal: 10 })] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     await user.click(screen.getByRole("button", { name: /Publish Subject Results/ }));
     expect(await screen.findByText("Resolve 1 invalid mark entry first")).toBeInTheDocument();
     expect(writes).toHaveLength(0);
@@ -116,7 +116,7 @@ describe("Publish", () => {
 
   it("verifies the marks and adds the class label \"10-B\" (an absent candidate does not block)", async () => {
     base({ exm_marks: [mark("stu_101", { theory: 70, internal: 18 }), mark("stu_102", { theory: null, status: "Absent", teacherId: "stf_025" })] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     expect(screen.getByText("Absent")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Publish Subject Results/ }));
     expect(await screen.findByText("Subject results published for Grade 10-B · Mathematics")).toBeInTheDocument();
@@ -128,7 +128,7 @@ describe("Publish", () => {
 
   it("requires a reasoned reopening before editing published marks", async () => {
     base({ exm_papers: [{ ...paper, published: ["10-A", "10-B"] }], exm_marks: [mark("stu_101", { theory: 70, internal: 18, verified: true })] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     expect(theory("Aarav Sharma")).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Reopen Marks Entry" }));
     await user.type(screen.getByLabelText(/Reason/), "Correct a transcription error");
@@ -152,7 +152,7 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
 
   it("keeps the three legacy buttons and row selection for a paper without a sheet", () => {
     base();
-    renderUI(<ExamsPage />);
+    renderUI(<ExamsPage initialTab="results" />);
     expect(screen.getByRole("button", { name: /Verify selected/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Lock Marks Entry/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Publish Subject Results/ })).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
 
   it("replaces them with the sheet status line and the sheet actions when the paper has a sheet", () => {
     base({ exm_sheets: [sheet("InProgress")] });
-    renderUI(<ExamsPage />);
+    renderUI(<ExamsPage initialTab="results" />);
     expect(screen.queryByRole("button", { name: /Verify selected/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lock Marks Entry/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Publish Subject Results/ })).not.toBeInTheDocument();
@@ -172,7 +172,7 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
 
   it("disables entry for a Submitted sheet with the contract message and offers Approve / Return", async () => {
     base({ exm_sheets: [sheet("Submitted", { submittedAt: "2026-11-20T10:00:00.000Z" })] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     expect(theory("Aarav Sharma")).toBeDisabled();
     expect(internal("Ananya Reddy")).toBeDisabled();
     expect(screen.getByLabelText("Exam attendance for Aarav Sharma")).toBeDisabled();
@@ -189,7 +189,7 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
 
   it("rejects a save when the sheet is Approved even if the paper itself is not locked", async () => {
     base({ exm_sheets: [sheet("Approved")] });
-    renderUI(<ExamsPage />);
+    renderUI(<ExamsPage initialTab="results" />);
     expect(theory("Aarav Sharma")).toBeDisabled();
     expect(screen.getByText("Sheet is Approved. Return or reopen it to edit marks.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reopen…" })).toBeInTheDocument();
@@ -198,7 +198,7 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
 
   it("enters on behalf while the sheet is open: teacherId stays the sheet owner and enteredBy is the admin, even on a locked legacy paper", async () => {
     base({ exm_papers: [{ ...paper, locked: true }], exm_sheets: [sheet("Returned", { ownerId: "stf_owner", ownerName: "Owner Teacher" })], staff: [{ id: "stf_owner", name: "Owner Teacher" }] });
-    const { user } = renderUI(<ExamsPage />);
+    const { user } = renderUI(<ExamsPage initialTab="results" />);
     expect(theory("Aarav Sharma")).toBeEnabled();
     await user.type(theory("Aarav Sharma"), "74{Enter}");
     expect(getRow("exm_marks", "pap_m10__cand_stu_101")).toMatchObject({ paperId: "pap_m10", studentId: "stu_101", classId: "cls_10B", theory: 74, teacherId: "stf_owner", enteredBy: "admin_uid", verified: false });
@@ -207,5 +207,19 @@ describe("Mark sheets (contract: a paper × division with an exm_sheets row foll
     const w = writesTo("exm_marks")[1];
     expect(w.op).toBe("update");
     expect(w.data).toMatchObject({ internal: 18, teacherId: "stf_owner", enteredBy: "admin_uid" });
+  });
+
+  it("opens on Exams and moves between the four tabs; the cycles overview is gone", async () => {
+    base();
+    const { user } = renderUI(<ExamsPage />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Exams", "Timetables", "Results", "Exam duties & invigilation"]);
+    expect(screen.getByRole("tab", { name: "Exams" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("Aarav Sharma")).not.toBeInTheDocument();
+    expect(screen.queryByText(/EXAMINATION CYCLES/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Results" }));
+    expect(screen.getByLabelText("Exam")).toHaveValue("cyc_1");
+    expect(screen.getByText("Aarav Sharma")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Exam duties & invigilation" }));
+    expect(screen.queryByText("Aarav Sharma")).not.toBeInTheDocument();
   });
 });

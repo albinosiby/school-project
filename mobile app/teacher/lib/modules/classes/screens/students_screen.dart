@@ -7,7 +7,7 @@ import '../../../config/app_config.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
-import '../../attendance/models/attendance_models.dart' show AttCode, minimumAttendance, attendanceThresholdLabel, todayDate;
+import '../../attendance/models/attendance_models.dart' show AttCode, minimumAttendanceFor, attendanceThresholdLabelFor, todayDate;
 import '../../school/bloc/school_bloc.dart';
 import '../../school/models/school_models.dart';
 import '../bloc/class_hub_bloc.dart';
@@ -68,7 +68,8 @@ class _ClassViewState extends State<_ClassView> {
     final today = hub.todayOf(cls.id);
     final leaveToday = hub.onLeaveToday(roster);
     final leaves = ct ? hub.pendingLeaves(roster) : const [];
-    final low = [for (final s in roster) if (s.attendance > 0 && s.attendance < minimumAttendance) s];
+    final minimum = minimumAttendanceFor(cls.grade), minimumLabel = attendanceThresholdLabelFor(cls.grade);
+    final low = [for (final s in roster) if (s.attendance > 0 && s.attendance < minimum) s];
     final birthdays = _birthdays(roster);
     final noRoll = roster.where((s) => s.roll <= 0).length;
     AttCode? statusOf(Student s) => today?.marks.containsKey(s.id) == true ? today!.codeOf(s.id) : null;
@@ -76,7 +77,7 @@ class _ClassViewState extends State<_ClassView> {
     final filters = {
       'All': roster.length,
       'Absent today': roster.where((s) => statusOf(s) == AttCode.absent).length,
-      'Below $attendanceThresholdLabel%': low.length,
+      'Below $minimumLabel%': low.length,
       'On leave': leaveToday.length,
     };
     final q = _q.trim().toLowerCase();
@@ -134,7 +135,7 @@ class _ClassViewState extends State<_ClassView> {
                 child: _Stat(
                   label: 'Attendance',
                   value: cls.attendance > 0 ? '${cls.attendance.toStringAsFixed(1)}%' : '—',
-                  sub: low.isEmpty ? 'All above $attendanceThresholdLabel%' : '${low.length} below $attendanceThresholdLabel%',
+                  sub: low.isEmpty ? 'All above $minimumLabel%' : '${low.length} below $minimumLabel%',
                   tone: low.isEmpty ? Tone.success : Tone.danger,
                 ),
               ),
@@ -248,6 +249,7 @@ class _ClassViewState extends State<_ClassView> {
                       s: list[i],
                       today: statusOf(list[i]),
                       onLeave: leaveToday.contains(list[i].id),
+                      minimum: minimum,
                       onRoll: ct && AppConfig.isFirebase ? () => showDialog<void>(context: context, builder: (_) => _RollDialog(list[i])) : null,
                     ),
                   ],
@@ -374,14 +376,17 @@ class _Alert extends StatelessWidget {
 
 /// One student: photo, name, roll and admission number, today's mark and attendance.
 class _StudentRow extends StatelessWidget {
-  const _StudentRow({required this.s, required this.today, required this.onLeave, this.onRoll});
+  const _StudentRow({required this.s, required this.today, required this.onLeave, required this.minimum, this.onRoll});
   final Student s;
   final AttCode? today;
   final bool onLeave;
+
+  /// Minimum attendance % for the class's grade.
+  final double minimum;
   final VoidCallback? onRoll;
   @override
   Widget build(BuildContext context) {
-    final low = s.attendance > 0 && s.attendance < minimumAttendance;
+    final low = s.attendance > 0 && s.attendance < minimum;
     final (tag, tone) = onLeave
         ? ('On leave', Tone.purple)
         : switch (today) {

@@ -189,6 +189,7 @@ class _MarkViewState extends State<_MarkView> {
           st: st,
           code: s.marks[st.id] ?? AttCode.present,
           rate: s.rateOf(st.id),
+          minimum: minimumAttendanceFor(s.cls?.grade),
           onSet: (c) => context.read<MarkAttendanceBloc>().add(MarkAttendanceCodeSet(st.id, c)),
         ),
     ];
@@ -408,14 +409,17 @@ class _CountChips extends StatelessWidget {
 /// One line per student: roll, name and rate on the left, four letter toggles (P A L E) on the right.
 /// Tapping the name flips between Present and Absent, the two marks that cover almost every tap.
 class _StudentRow extends StatelessWidget {
-  const _StudentRow({required this.st, required this.code, required this.rate, required this.onSet});
+  const _StudentRow({required this.st, required this.code, required this.rate, required this.minimum, required this.onSet});
   final Student st;
   final AttCode code;
   final double rate;
+
+  /// Minimum attendance % for the class's grade.
+  final double minimum;
   final ValueChanged<AttCode> onSet;
   @override
   Widget build(BuildContext context) {
-    final atRisk = rate < minimumAttendance;
+    final atRisk = rate < minimum;
     final sub = switch (code) {
       AttCode.excused => 'Excused • leave or medical',
       AttCode.late => 'Late entry • ${rate.round()}% overall',

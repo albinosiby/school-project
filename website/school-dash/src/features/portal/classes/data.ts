@@ -1,6 +1,7 @@
 "use client";
 // Firestore reads of one class (teachers may read these collections whole; the queries keep them to the class and the
 // rows are filtered again client-side): its timetable, registers, marks (+ papers / cycles), leave requests, homework.
+import { minimumAttendanceFor } from "@/lib/attendancePolicy";
 import { useMemo } from "react";
 import type { AttRec, Period } from "@/features/ops/logic";
 import { useCollection } from "@/lib/useCollection";
@@ -9,10 +10,11 @@ import {
   classMarks, classRecords, classTimetable, type CycleDoc, type HomeworkDoc, type MarkDoc, type PaperDoc, type RosterStudent, type StudentLeave,
 } from "./logic";
 
-/** the school's attendance minimum (`school/mobile.minimumAttendance`, published from the attendance policy), else 75 */
-export const minimumOf = (policy: unknown) => {
-  const v = (policy as { minimumAttendance?: unknown } | undefined)?.minimumAttendance;
-  return typeof v === "number" && v >= 0 && v <= 100 ? v : 75;
+/** the class's attendance minimum: its grade's (`school/mobile.minimumAttendanceByGrade`), else the school's
+ * (`school/mobile.minimumAttendance`, published from the attendance policy), else 75 */
+export const minimumOf = (policy: unknown, grade?: string | null) => {
+  const p = policy as { minimumAttendance?: unknown; minimumAttendanceByGrade?: unknown } | undefined;
+  return minimumAttendanceFor({ minimumPercent: p?.minimumAttendance, byGrade: p?.minimumAttendanceByGrade }, grade);
 };
 
 export function useClassData(classId: string, want: { marks?: boolean; leaves?: boolean; homework?: boolean } = {}) {
@@ -39,6 +41,6 @@ export function useClassData(classId: string, want: { marks?: boolean; leaves?: 
   const ready = data.ready && (!mine || [periods, attendance, ...extra].every((c) => c.ready));
   return {
     data, mine, ready, cls: data.classOf(classId), classTeacher: data.isClassTeacher(classId), subjects: data.subjectsFor(classId),
-    roster, timetable, records, marks: marksOf, leaves: leaveRows, homework: homeworkRows, updateLeave: leaves.update, minimum: minimumOf(data.policy),
+    roster, timetable, records, marks: marksOf, leaves: leaveRows, homework: homeworkRows, updateLeave: leaves.update, minimum: minimumOf(data.policy, data.classOf(classId)?.grade),
   };
 }

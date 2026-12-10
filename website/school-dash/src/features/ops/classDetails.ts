@@ -121,10 +121,10 @@ export function attendanceHistory(records: ClassAttendanceRecord[], classId: str
   return [...days.values()].sort((a, b) => b.id.localeCompare(a.id));
 }
 
-function coversClass(paper: Paper, cls: ClassRow) {
+export function coversClass(paper: Paper, cls: ClassRow) {
   return paper.classIds?.length ? paper.classIds.includes(cls.id) : paper.grade === cls.grade;
 }
-function publishedFor(paper: Paper, cls: ClassRow) {
+export function publishedFor(paper: Paper, cls: ClassRow) {
   const label = sectionLabel(cls.grade, cls.section, classStream(cls) || streamFromClassId(cls.id));
   return (paper.published ?? []).some((value) => value === label || value === cls.id);
 }

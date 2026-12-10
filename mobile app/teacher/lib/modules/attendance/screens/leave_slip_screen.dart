@@ -42,6 +42,7 @@ class _SlipView extends StatelessWidget {
     final st = s.student(sl.studentId);
     final cls = s.classOf(st);
     final rate = st == null ? 0.0 : s.rateOf(st);
+    final minimum = minimumAttendanceFor(cls?.grade);
     final status = sl.status;
 
     void set(String v, String msg, {String? note}) {
@@ -159,9 +160,9 @@ class _SlipView extends StatelessWidget {
                   child: Row(
                     children: [
                       Icon(
-                        rate >= minimumAttendance ? Icons.verified_outlined : Icons.warning_amber_rounded,
+                        rate >= minimum ? Icons.verified_outlined : Icons.warning_amber_rounded,
                         size: 18.r,
-                        color: rate >= minimumAttendance ? C.successDark : C.danger,
+                        color: rate >= minimum ? C.successDark : C.danger,
                       ),
                       SizedBox(width: 6.w),
                       Expanded(
@@ -175,8 +176,8 @@ class _SlipView extends StatelessWidget {
                       Text('${rate.toStringAsFixed(1)}%', style: T.bodyStrong),
                       SizedBox(width: 6.w),
                       Pill(
-                        rate >= minimumAttendance ? 'Compliant (≥$attendanceThresholdLabel%)' : 'Below threshold',
-                        tone: rate >= minimumAttendance ? Tone.success : Tone.danger,
+                        rate >= minimum ? 'Compliant (≥${attendanceThresholdLabelFor(cls?.grade)}%)' : 'Below threshold',
+                        tone: rate >= minimum ? Tone.success : Tone.danger,
                       ),
                     ],
                   ),

@@ -50,6 +50,7 @@ void main() {
         '/more/documents': '/more/documents', // classShare.js document requests
         '/home/track': '/home/track', // transport.js
         '/more/tests/t_1': '/more/tests/t_1', // onlineTests.js
+        '/more/exams': '/more/exams', // examDayReminders.js: exam-day morning reminder
       };
       cases.forEach((route, location) => expect(mapNotificationRoute(route), location, reason: route));
       // the behaviour page was removed: its pushes open the notification itself

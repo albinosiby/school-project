@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { scheduleErrors, consolidated, readyForReport } = require("./examOperations");
+const { scheduleErrors, consolidated, readyForReport, stretchedSpan, scheduleNotice } = require("./examOperations");
 const { markFingerprint, overallResult, assessMark } = require("./examAssessment");
 const paper = { id: "p1", cycleId: "c1", subject: "English", grade: "11", classIds: ["home11A"], studentIds: ["s1", "s2"], date: "2026-12-02", start: "09:00", duration: 2, venue: "Hall 1", theory: 80, internal: 20, passMarks: 50, setupVersion: 1, invigilatorId: "t1" };
 const candidates = ["s1", "s2"].map((id) => ({ id: "cand_" + id, studentId: id, name: id, grade: "11", section: "A", cls: "11-Home Science-A", classId: "home11A" }));
@@ -44,4 +44,17 @@ test("grade-only and exemptions stay out of numeric totals; absence follows rule
   assert.equal(overallResult([{ paper, result }], { absentRule: "incomplete" }).complete, false);
   assert.equal(overallResult([{ paper, result }], { absentRule: "zero" }).pct, 0);
   assert.equal(assessMark({ theory: null, internal: 10, status: "Medical Slip" }, { ...paper, theory: 0 }).state, "medical");
+});
+test("a reschedule outside the exam's dates grows them in the academic calendar, and never shrinks them", () => {
+  const span = { start: "2026-12-10", end: "2026-12-17" };
+  assert.deepEqual(stretchedSpan(span, { start: "2026-12-10", end: "2026-12-18" }), { start: "2026-12-10", end: "2026-12-18" });
+  assert.deepEqual(stretchedSpan({ start: "2026-12-10", end: "" }, { start: "2026-12-08", end: "2026-12-10" }), { start: "2026-12-08", end: "2026-12-10" });
+  assert.equal(stretchedSpan(span, { start: "2026-12-11", end: "2026-12-16" }), null);
+  assert.equal(stretchedSpan(undefined, { start: "2026-12-11", end: "2026-12-16" }), null);
+});
+test("the reschedule notice names the new day and time in words", () => {
+  assert.equal(scheduleNotice({ scheduleStatus: "Scheduled", date: "2026-12-18", start: "09:00" }, "Heavy rain"), "Rescheduled to Fri, 18 Dec 2026 at 9:00 AM\nReason: Heavy rain");
+  assert.equal(scheduleNotice({ scheduleStatus: "Scheduled", date: "2026-12-18", start: "13:30", venue: "Hall 1" }), "Rescheduled to Fri, 18 Dec 2026 at 1:30 PM\nRoom: Hall 1");
+  assert.match(scheduleNotice({ scheduleStatus: "Postponed", date: "", start: "" }, "Strike"), /^Postponed: the new date will be told later\.\nReason: Strike$/);
+  assert.match(scheduleNotice({ scheduleStatus: "Cancelled" }), /cancelled/);
 });

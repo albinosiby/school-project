@@ -234,6 +234,18 @@ void main() {
       expect(_location(tester), startsWith('/academics/marks/'));
     });
 
+    testWidgets('Marks: a subject entered question by question opens its breakdown', (tester) async {
+      await pumpApp(tester, location: RoutePaths.marks('ex_a2'));
+      final link = find.byKey(const ValueKey('question_wise_Computer Science'));
+      await _reveal(tester, link);
+      expect(find.text('Question-wise marks · 14 of 14 attempted'), findsOneWidget);
+      await _tap(tester, link);
+      expect(find.text('47 / 50 · 14 of 14 questions attempted'), findsOneWidget);
+      expect(find.text('4 questions × 10 marks · best 3 count · 4 attempted'), findsOneWidget);
+      expect(find.text('5/10'), findsOneWidget); // the extra answer, crossed out
+      expect(find.text('Q14'), findsOneWidget);
+    });
+
     testWidgets('Timetable: day strip switches the day', (tester) async {
       await pumpApp(tester, location: RoutePaths.academicsSection('timetable'));
       const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];

@@ -17,7 +17,7 @@ export function PublicFormPortal() {
   const sections = form?.published.map((section) => ({ ...section, fields: section.fields.map((field) =>
     field.key === "grade" && field.type === "select" ? { ...field, options: [...new Set([...(field.options ?? []), ...courseOptions])] } : field,
   ) }));
-  const school = useCollection<{ id: string; name?: string; short?: string; city?: string; academicYear?: string }>("school").rows[0];
+  const school = useCollection<{ id: string; name?: string; short?: string; city?: string; academicYear?: string }>("school").rows.find((row) => row.id === "school");
   const toast = useToast();
   const today = useToday();
   const [origin, setOrigin] = useState("");

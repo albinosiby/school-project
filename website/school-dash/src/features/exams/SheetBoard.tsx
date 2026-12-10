@@ -104,8 +104,9 @@ export function OpenEntryButton({ cycle, size = "md", variant = "primary" }: { c
   return <Button size={size} variant={variant} onClick={open} disabled={busy}><ClipboardList size={16} />Open marks entry</Button>;
 }
 
-export function SheetBoard({ cycle, onSelect, selectedId }: { cycle: Cycle; onSelect?: (sheet: Sheet) => void; selectedId?: string }) {
-  const sheets = useCollection<Sheet>("exm_sheets", true, [["cycleId", "==", cycle.id]]).rows.filter((s) => s.cycleId === cycle.id);
+/** `paperIds`: only the sheets of these papers (one grade of the exam). */
+export function SheetBoard({ cycle, onSelect, selectedId, paperIds }: { cycle: Cycle; onSelect?: (sheet: Sheet) => void; selectedId?: string; paperIds?: Set<string> }) {
+  const sheets = useCollection<Sheet>("exm_sheets", true, [["cycleId", "==", cycle.id]]).rows.filter((s) => s.cycleId === cycle.id && (!paperIds || paperIds.has(s.paperId)));
   const staff = useCollection<StaffRow>("staff").rows.filter((s) => s.status !== "Inactive" && s.status !== "Left");
   const counts = sheetCounts(sheets);
   const rows = [...sheets].sort((a, b) => a.classLabel.localeCompare(b.classLabel, "en", { numeric: true }) || a.subject.localeCompare(b.subject));

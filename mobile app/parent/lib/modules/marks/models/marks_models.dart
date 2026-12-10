@@ -10,6 +10,60 @@ String gradeFor(double percent) {
   return 'E';
 }
 
+/// One question of a paper: its number, the score (null = not attempted) and whether it counts towards the total
+/// (in a section that asks for fewer answers than it has questions, only the best count).
+class QuestionMark extends Equatable {
+  const QuestionMark({required this.number, this.score, this.counts = true});
+  final int number;
+  final double? score;
+  final bool counts;
+  @override
+  List<Object?> get props => [number, score, counts];
+}
+
+/// One section of a paper's marking scheme with what the student scored in it.
+class SectionMark extends Equatable {
+  const SectionMark({required this.name, required this.marksEach, required this.attempt, required this.max, required this.scored, required this.attempted, required this.questions});
+  final String name;
+  /// marks of each question, how many answers count, the section's out-of marks and what counted
+  final double marksEach, max, scored;
+  final int attempt, attempted;
+  final List<QuestionMark> questions;
+  @override
+  List<Object?> get props => [name, marksEach, attempt, max, scored, attempted, questions];
+}
+
+/// The question-wise result of a subject (`par_results.questionWise`), for a paper that has a marking scheme.
+class QuestionWise extends Equatable {
+  const QuestionWise({required this.total, required this.max, required this.attempted, required this.count, required this.sections});
+  final double total, max;
+  /// questions attempted, of [count] on the paper
+  final int attempted, count;
+  final List<SectionMark> sections;
+
+  static QuestionWise? fromJson(Object? raw) {
+    if (raw is! Map || raw['sections'] is! List) return null;
+    double d(Object? v) => (v as num?)?.toDouble() ?? 0;
+    final sections = [
+      for (final s in raw['sections'] as List)
+        if (s is Map)
+          SectionMark(
+            name: '${s['name'] ?? ''}', marksEach: d(s['marks']), attempt: (s['attempt'] as num?)?.toInt() ?? 0, max: d(s['max']), scored: d(s['scored']),
+            attempted: (s['attempted'] as num?)?.toInt() ?? 0,
+            questions: [
+              for (final q in s['questions'] as List? ?? const [])
+                if (q is Map) QuestionMark(number: (q['n'] as num?)?.toInt() ?? 0, score: (q['score'] as num?)?.toDouble(), counts: q['counts'] == true),
+            ],
+          ),
+    ];
+    if (sections.isEmpty) return null;
+    return QuestionWise(total: d(raw['total']), max: d(raw['max']), attempted: (raw['attempted'] as num?)?.toInt() ?? 0, count: (raw['count'] as num?)?.toInt() ?? 0, sections: sections);
+  }
+
+  @override
+  List<Object?> get props => [total, max, attempted, count, sections];
+}
+
 class SubjectMark extends Equatable {
   const SubjectMark({
     required this.subject,
@@ -20,7 +74,12 @@ class SubjectMark extends Equatable {
     this.status = 'Present',
     this.weight = 1,
     this.incomplete = false,
+    this.questionWise,
   });
+  /// The question-wise breakdown, when the paper has a marking scheme and the teacher entered marks by question.
+  final QuestionWise? questionWise;
+  SubjectMark withQuestionWise(QuestionWise? q) => SubjectMark(subject: subject, obtained: obtained, max: max, recordedGrade: recordedGrade,
+      assessmentMode: assessmentMode, status: status, weight: weight, incomplete: incomplete, questionWise: q);
   final String subject;
   final double obtained, max;
   final String? recordedGrade;
@@ -33,7 +92,7 @@ class SubjectMark extends Equatable {
   String get grade => recordedGrade ?? gradeFor(percent);
 
   @override
-  List<Object?> get props => [subject, obtained, max, recordedGrade, assessmentMode, status, weight, incomplete];
+  List<Object?> get props => [subject, obtained, max, recordedGrade, assessmentMode, status, weight, incomplete, questionWise];
 }
 
 class ExamResult extends Equatable {

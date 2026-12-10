@@ -16,6 +16,7 @@ import 'modules/messages_routes.dart';
 import 'modules/notices_routes.dart';
 import 'modules/profile_routes.dart';
 import 'modules/student_routes.dart';
+import 'modules/calendar_routes.dart';
 import 'modules/tests_routes.dart';
 import 'routes.dart';
 
@@ -95,6 +96,7 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
     ...profileRoutes,
     ...studentRoutes,
     ...testsRoutes,
+    ...calendarRoutes,
   ],
   errorBuilder: (context, state) => DetailScaffold(
     title: 'Page not found',

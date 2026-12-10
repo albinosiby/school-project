@@ -40,6 +40,9 @@ String? mapNotificationRoute(String route) {
         RoutePaths.leaveApply ||
         RoutePaths.liveClasses ||
         RoutePaths.tests ||
+        RoutePaths.examTimetable ||
+        RoutePaths.academicCalendar ||
+        RoutePaths.assignmentMarks ||
         RoutePaths.newMessage ||
         RoutePaths.studentProfile ||
         RoutePaths.certificates ||

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:teacher_app/modules/attendance/models/marks_models.dart';
 import 'package:teacher_app/modules/engage/models/exam_duty_models.dart';
 import 'package:teacher_app/modules/engage/repositories/message_repository.dart';
 import 'package:teacher_app/utils/services/data_store.dart';
@@ -238,6 +239,34 @@ void main() {
       // marks entered before classId was stored: the class comes from the student
       final legacy = const MarksAdapter().build(ctx, {...fake, 'exm_marks': [{...w.data..remove('classId'), 'id': w.id}]}).single;
       expect(legacy['examId'], 'pap_1@cls_10B');
+    });
+    test('question-wise marks: the paper\'s marking scheme reaches the exam, and the scores go with the mark', () {
+      const pattern = [
+        {'key': 'a', 'name': 'Section A', 'questions': 4, 'marks': 1, 'attempt': 4},
+        {'key': 'b', 'name': 'Section B', 'questions': 3, 'marks': 5, 'attempt': 2},
+      ];
+      final remote = {
+        ...fake,
+        'exm_cycles': [{'id': 'cyc_2', 'short': 'Internal exam 1'}],
+        'exm_papers': [{'id': 'pap_1', 'cycleId': 'cyc_2', 'grade': '10', 'subject': 'Mathematics', 'theory': 14, 'date': '2026-11-18', 'classIds': ['cls_10B'], 'pattern': pattern}],
+      };
+      final ex = Exam.fromJson(const ExamsAdapter().build(ctx, remote).firstWhere((r) => r['paperId'] == 'pap_1'));
+      expect(ex.pattern.map((s) => [s.key, s.questions, s.marks, s.attempt, s.max]), [['a', 4, 1, 4, 4], ['b', 3, 5, 2, 10]]);
+      // the best 2 of Section B's three answers count: 1+0+1 and 5+4
+      final scores = {'a': [1, 0, null, 1], 'b': [3, 5, 4]};
+      final score = questionScore(ex.pattern, scores);
+      expect([score.total, score.max, score.attempted, score.questions], [11, 14, 6, 7]);
+      expect(score.bySection, {'a': 2, 'b': 9});
+      final mark = StudentMark(examId: ex.id, studentId: 'stu_101', marks: score.total, questions: scores);
+      expect(StudentMark.fromJson(mark.toJson()).questions, scores);
+      final w = const MarksAdapter().write(ctx, remote, mark.toJson()).single;
+      expect(w.data['theory'], 11);
+      expect(w.data['questions'], scores);
+      expect(const MarksAdapter().build(ctx, {...remote, 'exm_marks': [{...w.data, 'id': w.id}]}).single['questions'], scores);
+      // an absent student's scores are cleared; a paper without a scheme never carries them
+      expect(const MarksAdapter().write(ctx, remote, {...mark.toJson(), 'status': 'Absent', 'marks': null}).single.data['questions'], isEmpty);
+      expect(const MarksAdapter().write(ctx, fake, mark.toJson()).single.data.containsKey('questions'), isFalse);
+      expect(ex.id, 'pap_1@cls_10B');
     });
     test('exams come from admin papers for the classes and subjects the teacher teaches', () {
       final remote = {

@@ -20,7 +20,7 @@ export function Topbar() {
   const { rows: me } = useCollection<Me>("me");
   const { rows: students } = useCollection<Student>("students");
   const { rows: notifs } = useCollection<Notif>("notifications");
-  const ay = useCollection<School>("school").rows[0]?.academicYear;
+  const ay = useCollection<School>("school").rows.find((row) => row.id === "school")?.academicYear;
   const [menu, setMenu] = useState(false);
   const path = usePathname();
   const [menuPath, setMenuPath] = useState(path);

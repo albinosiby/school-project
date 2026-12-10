@@ -35,9 +35,11 @@ class ClassManagementBloc extends Bloc<ClassManagementEvent, ClassManagementStat
     final id = state.classId;
     final roster = (await _school.getStudents(classId: id))..sort((a, b) => (a.roll <= 0 ? 9999 : a.roll).compareTo(b.roll <= 0 ? 9999 : b.roll));
     final ids = {for (final s in roster) s.id};
+    final grade = (await _school.getClasses()).where((c) => c.id == id).firstOrNull?.grade ?? '';
     final records = [for (final r in await _attendance.getRecords(classId: id)) if (r.submitted) r]..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.period.compareTo(b.period));
     emit(state.copyWith(
       status: ClassManagementStatus.loaded,
+      grade: grade,
       roster: roster,
       records: records,
       leaves: [for (final l in await _attendance.getLeaveSlips()) if (ids.contains(l.studentId)) l],

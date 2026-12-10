@@ -3,7 +3,7 @@
 // (overriding the leave policy totals) and the monthly base salary. Timings and quotas are set_role_policies/{slug}; base
 // salaries live in the private payroll area and go through the admin-only manageStaffPayroll callable.
 // The "Default (all roles)" row edits set_leave_policy/policy: checkInBy (late after, for roles without a check-in) and the
-// days per year of each leave type (types[].total, for roles without a quota). The Leave Policy section edits only the types.
+// days per year of each leave type (types[].total, for roles without a quota). The Leave Types section edits only the types.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { doc, writeBatch } from "firebase/firestore";
 import { Save } from "lucide-react";

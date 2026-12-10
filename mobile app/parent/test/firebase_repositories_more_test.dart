@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart'
     show ActionCodeSettings, FirebaseAuth, FirebaseAuthException, UserCredential;
@@ -843,6 +844,9 @@ void main() {
 
   group('leave overview and behaviour', () {
     test('leave overview: history plus the attendance base from par_attendance', () async {
+      // the published policy: the child's grade has its own minimum attendance
+      await put('school', 'mobile', {'minimumAttendance': 75, 'minimumAttendanceByGrade': {'7': 85}});
+      await db.doc('schools/$sid/students/$child').set({'grade': '7'}, SetOptions(merge: true));
       await put('par_attendance', '${child}_2026-10', {
         'studentId': child,
         'days': {'2026-10-26': 'A', '2026-10-27': 'P', '2026-10-28': 'H', '2026-10-29': 'L'},
@@ -858,6 +862,7 @@ void main() {
       expect(o.history.single.reason, 'Family function');
       expect(o.workingDays, 4);
       expect(o.attendedDays, 2.5);
+      expect(o.minAttendance, 85);
     });
   });
 }

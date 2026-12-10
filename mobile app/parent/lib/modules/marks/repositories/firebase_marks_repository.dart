@@ -51,7 +51,15 @@ class FirebaseMarksRepository implements IMarksRepository, PublishedReportReposi
         reportBatchId: '${report['batchId']}', rank: report['rank'] as int?,
         remarks: (report['remarks'] as Map?)?['classTeacher'] as String?,
         calculation: '${rules?['calculation'] ?? 'total'}', rounding: '${rules?['rounding'] ?? 'none'}', absentRule: '${rules?['absentRule'] ?? 'incomplete'}', gradingScale: '${report['scale'] ?? ''}',
-        subjects: [for (final entry in report['entries'] as List? ?? []) _snapshotSubject(entry as Map)],
+        // the published report replaces the live results; the question-wise breakdown stays with each subject
+        subjects: [
+          for (final entry in report['entries'] as List? ?? [])
+            () {
+              final subject = _snapshotSubject(entry as Map);
+              final live = byCycle[e.key]?.subjects.where((s) => s.subject == subject.subject).firstOrNull;
+              return live?.questionWise == null ? subject : subject.withQuestionWise(live!.questionWise);
+            }(),
+        ],
       );
     }
     return byCycle.values.toList()..sort((a, b) => b.date.compareTo(a.date));
@@ -110,6 +118,7 @@ class FirebaseMarksRepository implements IMarksRepository, PublishedReportReposi
                 status: '${p['status'] ?? 'Present'}',
                 weight: (p['weight'] as num?)?.toDouble() ?? 1,
                 incomplete: p['obtained'] == null && p['assessmentMode'] != 'grade',
+                questionWise: QuestionWise.fromJson(p['questionWise']),
               ),
           ],
         ),

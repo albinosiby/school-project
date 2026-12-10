@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:intl/intl.dart';
+import 'package:school_sync/school_sync.dart';
 import '../../../utils/exceptions/app_exception.dart';
 import '../../../utils/helpers/date_helper.dart';
 import '../../../utils/services/firebase/parent_session.dart';
@@ -33,7 +34,8 @@ class FirebaseLeaveRepository implements ILeaveRepository {
         return list;
       });
 
-  /// History plus the attendance base for the impact projection (from `par_attendance`).
+  /// History plus the attendance base for the impact projection (from `par_attendance`), against the
+  /// minimum attendance of the child's grade.
   @override
   Stream<LeaveOverview> watchOverview(String childId) =>
       combineLatest<Object>([
@@ -42,7 +44,11 @@ class FirebaseLeaveRepository implements ILeaveRepository {
             .col('par_attendance')
             .where('studentId', isEqualTo: childId)
             .snapshots(),
+        _session.watchPolicy(),
+        _session.col('students').doc(childId).snapshots(),
       ]).map((both) {
+        final policy = both[2] as SchoolPolicy;
+        final child = (both[3] as DocumentSnapshot<Json>).data() ?? const {};
         var attended = 0.0, working = 0;
         for (final doc in (both[1] as QuerySnapshot<Json>).docs) {
           final days = doc.data()['days'];
@@ -57,6 +63,7 @@ class FirebaseLeaveRepository implements ILeaveRepository {
           history: both[0] as List<LeaveRequest>,
           attendedDays: attended,
           workingDays: working,
+          minAttendance: policy.minimumAttendanceFor('${child['grade'] ?? ''}'),
         );
       });
 

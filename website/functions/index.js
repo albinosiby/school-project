@@ -511,6 +511,8 @@ Object.assign(exports, require("./teachingAccess"));
 
 exports.onAppPushQueued = require("./appMessaging").onAppPushQueued;
 exports.sendCalendarAppReminders = require("./eventReminders").sendCalendarAppReminders;
+// Evening-before reminders for the academic calendar's holidays, exams and terms (calendarReminders.js).
+exports.sendAcademicCalendarReminders = require("./calendarReminders").sendAcademicCalendarReminders;
 
 exports.manageAdminMfa = require("./adminMfa").manageAdminMfa;
 
@@ -518,6 +520,12 @@ exports.manageAcademicRollover = require("./academicRollover").manageAcademicRol
 exports.onAcademicRolloverStarted = require("./academicRollover").onAcademicRolloverStarted;
 
 Object.assign(exports, require("./examPublication")({ db, ...shared }));
+// The academic calendar and each division's exam timetable, for the apps (mobileCalendar.js).
+Object.assign(exports, require("./mobileCalendar")({ db }));
+// Graded assignments: the plan for the apps and each student's marks for parents (assignmentPlan.js).
+Object.assign(exports, require("./assignmentPlan")({ db }));
+// Exam-day morning reminder to parents: subject and time (examDayReminders.js).
+Object.assign(exports, require("./examDayReminders")({ db, ...shared }));
 exports.manageExamination = require("./examManagement").manageExamination;
 exports.downloadExamReport = require("./examReportPdf").downloadExamReport;
 exports.openExamReport = require("./examReportPdf").openExamReport;

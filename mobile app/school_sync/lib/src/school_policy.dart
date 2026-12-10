@@ -30,6 +30,7 @@ class SchoolPolicy {
   const SchoolPolicy({
     this.academicYear = '',
     this.minimumAttendance = 75,
+    this.minimumAttendanceByGrade = const {},
     this.rangeStart,
     this.rangeEnd,
     this.workingDays = const [1, 2, 3, 4, 5, 6],
@@ -39,7 +40,11 @@ class SchoolPolicy {
     this.terms = const [],
   });
   final String academicYear, version;
+  /// School-wide default minimum attendance %, used for grades without their own value.
   final double minimumAttendance;
+
+  /// Per-grade minimum attendance %, keyed by the bare grade (`"10"`, `"LKG"`).
+  final Map<String, double> minimumAttendanceByGrade;
   final DateTime? rangeStart, rangeEnd;
   final List<int> workingDays;
   final int utcOffsetMinutes;
@@ -66,10 +71,24 @@ class SchoolPolicy {
         ),
       );
     }
-    final min = (value['minimumAttendance'] as num?)?.toDouble();
+    double? percent(Object? raw) {
+      final v = raw is num ? raw.toDouble() : null;
+      return v != null && v.isFinite && v >= 0 && v <= 100 ? v : null;
+    }
+
+    final byGrade = <String, double>{};
+    final rawByGrade = value['minimumAttendanceByGrade'];
+    if (rawByGrade is Map) {
+      for (final e in rawByGrade.entries) {
+        final grade = normalizeGrade('${e.key}');
+        final v = percent(e.value);
+        if (grade.isNotEmpty && v != null) byGrade[grade] = v;
+      }
+    }
     return SchoolPolicy(
       academicYear: '${value['academicYear'] ?? ''}',
-      minimumAttendance: min != null && min.isFinite && min >= 0 && min <= 100 ? min : 75,
+      minimumAttendance: percent(value['minimumAttendance']) ?? 75,
+      minimumAttendanceByGrade: Map.unmodifiable(byGrade),
       rangeStart: DateTime.tryParse('${range['start'] ?? ''}'),
       rangeEnd: DateTime.tryParse('${range['end'] ?? ''}'),
       workingDays: value['workingDays'] is List
@@ -82,7 +101,8 @@ class SchoolPolicy {
           if (row is Map && DateTime.tryParse('${row['start']}') != null && DateTime.tryParse('${row['end']}') != null)
             SchoolTerm('${row['name'] ?? row['id'] ?? 'Term'}', DateTime.parse('${row['start']}'), DateTime.parse('${row['end']}')),
       ],
-      version: jsonEncode(value),
+      // NaN / Infinity (valid in Firestore) are not JSON; encode them as text so parsing never throws.
+      version: jsonEncode(value, toEncodable: (o) => '$o'),
     );
   }
   bool includes(DateTime date, {DateTime? admissionDate}) {
@@ -106,8 +126,20 @@ class SchoolPolicy {
     return academicYear.isEmpty ? 'Academic calendar' : 'AY $academicYear';
   }
 
-  String get thresholdLabel =>
-      minimumAttendance == minimumAttendance.roundToDouble() ? minimumAttendance.toInt().toString() : minimumAttendance.toString();
+  /// Bare grade as stored in `classes.grade` / `students.grade`: trimmed, without a leading "Grade ".
+  static String normalizeGrade(String? grade) =>
+      (grade ?? '').trim().replaceFirst(RegExp(r'^grade\s+', caseSensitive: false), '').trim();
+
+  /// Minimum attendance % for [grade]; the school default when the grade has no value of its own.
+  double minimumAttendanceFor(String? grade) => minimumAttendanceByGrade[normalizeGrade(grade)] ?? minimumAttendance;
+
+  /// School default threshold as display text (`75`, `82.5`).
+  String get thresholdLabel => _label(minimumAttendance);
+
+  /// [minimumAttendanceFor] as display text.
+  String thresholdLabelFor(String? grade) => _label(minimumAttendanceFor(grade));
+
+  static String _label(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 }
 
 /// Compatibility bridge for the teacher app's existing synchronous timetable helpers.

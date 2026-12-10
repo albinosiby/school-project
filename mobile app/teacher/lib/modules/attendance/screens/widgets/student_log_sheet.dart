@@ -43,6 +43,9 @@ class _StudentLogState extends State<_StudentLog> {
     final e = codes.values.where((c) => c == AttCode.excused).length;
     final total = codes.length;
     final rate = total == 0 ? 100.0 : p * 100 / total;
+    final grade = widget.cls?.grade;
+    final minimum = minimumAttendanceFor(grade);
+    final minimumLabel = attendanceThresholdLabelFor(grade);
     final nAbs = a + e;
     bool keep(AttCode c) => switch (filter) {
       'Absences Only' => c == AttCode.absent || c == AttCode.excused,
@@ -59,7 +62,7 @@ class _StudentLogState extends State<_StudentLog> {
       children: [
         Row(
           children: [
-            Avatar(st.name, size: 52, tone: rate < minimumAttendance ? Tone.danger : Tone.brand),
+            Avatar(st.name, size: 52, tone: rate < minimum ? Tone.danger : Tone.brand),
             SizedBox(width: 10.w),
             Expanded(
               child: Column(
@@ -75,12 +78,12 @@ class _StudentLogState extends State<_StudentLog> {
               children: [
                 Pill(
                   '${rate.round()}% Attendance',
-                  tone: rate < minimumAttendance ? Tone.danger : Tone.success,
-                  icon: rate < minimumAttendance ? Icons.warning_amber_rounded : null,
+                  tone: rate < minimum ? Tone.danger : Tone.success,
+                  icon: rate < minimum ? Icons.warning_amber_rounded : null,
                 ),
-                if (rate < minimumAttendance)
+                if (rate < minimum)
                   Text(
-                    '< minimumAttendance% Min. Threshold',
+                    '< $minimumLabel% Min. Threshold',
                     style: T.small.copyWith(fontSize: 10.5.sp, color: C.danger),
                   ),
               ],
@@ -88,12 +91,12 @@ class _StudentLogState extends State<_StudentLog> {
           ],
         ),
         SizedBox(height: 12.h),
-        AppProgress(rate / 100, tone: rate < minimumAttendance ? Tone.danger : Tone.brand),
+        AppProgress(rate / 100, tone: rate < minimum ? Tone.danger : Tone.brand),
         SizedBox(height: 4.h),
         Row(
           children: [
             Expanded(child: Text('Progress: $p / $total Recorded Days', style: T.small)),
-            Text('Target: $attendanceThresholdLabel%', style: T.smallStrong),
+            Text('Target: $minimumLabel%', style: T.smallStrong),
           ],
         ),
         SizedBox(height: 12.h),

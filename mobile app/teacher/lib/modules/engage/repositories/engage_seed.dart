@@ -127,6 +127,39 @@ List<Rec> _meetings() => [
     ];
 
 // ---------------------------------------------------------------- exam duties
+/// Demo `asg_slots`: Mathematics in 9-A has three assignments a term out of 20; the first is marked.
+List<Rec> _assignmentSlots() => [
+  for (final (pid, pname) in const [('t1', 'Term 1'), ('t2', 'Term 2')])
+    for (var n = 1; n <= 3; n++)
+      {
+        'id': 'cls_9A__mathematics__${pid}__$n', 'classId': 'cls_9A', 'cls': '9-A', 'subject': 'Mathematics', 'periodId': pid, 'periodName': pname, 'number': n, 'of': 3, 'maxMarks': 20,
+        'title': pid == 't1' && n == 1 ? 'Linear equations worksheet' : '', 'date': pid == 't1' && n == 1 ? plusDays(-20) : '',
+        'marks': pid == 't1' && n == 1 ? {for (final (i, s) in schoolSeed['students']!.where((s) => s['classId'] == 'cls_9A').take(5).indexed) '${s['id']}': 12 + i} : <String, int>{},
+      },
+];
+
+/// Demo `cal_year`: an exam running this week, and the year's terms, exams and holidays.
+List<Rec> _year() {
+  Rec paper(String id, String subject, String cls, int plus, {String status = 'Scheduled'}) => {
+    'id': id, 'kind': 'paper', 'exam': 'Mid-term exam', 'subject': subject, 'cls': cls, 'date': plusDays(plus), 'start': '10:00', 'end': '11:30', 'status': status,
+  };
+  Rec entry(String id, String kind, String name, int a, int b, [String note = '']) => {'id': id, 'kind': kind, 'name': name, 'note': note, 'start': plusDays(a), 'end': plusDays(b)};
+  return [
+    paper('p_mid_mat10', 'Mathematics', '10-A, 10-B', 0),
+    paper('p_mid_mat9', 'Mathematics', '9-A', 1),
+    paper('p_mid_phy8', 'Physics', '8-C', 3, status: 'Postponed'),
+    paper('p_ut_mat9', 'Mathematics', '9-A', -30),
+    entry('term_1', 'term', 'Term 1', -90, 40),
+    entry('term_2', 'term', 'Term 2', 55, 200),
+    entry('exam_mid', 'exam', 'Mid-term exam', 0, 4, 'Term 1'),
+    entry('exam_annual', 'exam', 'Annual exam', 180, 192, 'Term 2'),
+    entry('holiday_1', 'holiday', 'Founders\' Day', -20, -20),
+    entry('holiday_2', 'holiday', 'Festival holiday', 12, 14),
+    entry('event_sports', 'event', 'Annual sports day', 8, 8, 'School ground'),
+    {'id': 'off_school', 'kind': 'off', 'name': 'School', 'line': '2nd & 4th Saturday off · Sunday off', 'rule': {'0': 'all', '6': [2, 4]}},
+  ];
+}
+
 List<Rec> _duties() {
   Rec d(String id, String code, String subject, String sub, int plus, String start, String end, String hall, String venue, String role, String partner, String partnerRole, int cands, String status,
           {String report = '', String swap = '', String swapWith = '', String? cls, String control = 'Control Room 102'}) =>
@@ -293,6 +326,8 @@ final Seed engageSeed = {
   'ptm_requests': _ptmRequests(),
   ...meetingRoomRows('pm_1'),
   'ed_duties': _duties(),
+  'cal_year': _year(),
+  'asg_slots': _assignmentSlots(),
   'ed_candidates': _candidates(),
   'ms_contacts': _contacts(),
   'ms_messages': _threads(),

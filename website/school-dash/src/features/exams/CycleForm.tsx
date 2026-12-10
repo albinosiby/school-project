@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Plus, Trash2, X } from "lucide-react";
 import { LoadingSkeleton,
   Button,
@@ -37,6 +37,14 @@ import { assessmentsFromScheme, schemeId, type ExamType, type SubjectScheme } fr
 import { isActiveStudent, paperEnd, subjectTeacherId, type StudentRow } from "./logic";
 import { saveExamSetup } from "./saveExamSetup";
 import type { Candidate, Cycle, Paper } from "./types";
+import { hierarchySittings, readCalendar, readWeeklyOff, useYearStructure, weeklyOffFromText, type AcademicHierarchy } from "@/features/settings/academicStructure";
+import { workingDay } from "@/features/ops/classActivity";
+import { fmtDate } from "@/lib/format";
+import { paperQuestions, paperTotal, type AssessmentPlan, type ExamSitting } from "./assessmentPlan";
+import { offDayOf, setupFromSitting } from "./examFromCalendar";
+
+/** the planned exam (a hierarchy's sitting) a new exam is created from: `/exams/new?hierarchy=…&sitting=…` */
+type Planned = { h: AcademicHierarchy; sitting: ExamSitting; plans: Partial<AssessmentPlan>[]; isOff: (iso: string) => boolean };
 
 type Assignment = {
   id: string;
@@ -83,7 +91,11 @@ export function CycleForm({ cycleId }: { cycleId?: string }) {
   const examTypes = useCollection<ExamType>("set_exam_types");
   const schemes = useCollection<SubjectScheme>("set_subject_schemes");
   const terms = useCollection<Term>("set_terms");
+  const year = useYearStructure();
+  const plans = useCollection<Partial<AssessmentPlan> & { id: string }>("set_assessment_plans");
+  const query = useSearchParams();
   if (
+    !year.ready || !plans.ready ||
     !catalog.ready ||
     ![
       cycles,
@@ -108,9 +120,17 @@ export function CycleForm({ cycleId }: { cycleId?: string }) {
         Exam not found. <Link href="/exams">Back to exams</Link>
       </p>
     );
+  const fromH = cycleId ? undefined : year.hierarchies.find((h) => h.id === query?.get("hierarchy"));
+  const fromSitting = fromH && hierarchySittings(fromH).find((k) => k.key === query?.get("sitting"));
+  const week = (regional.rows.find((row) => row.id === "regional") as { workingWeek?: string } | undefined)?.workingWeek?.trim() || "Mon – Sat";
+  const planned: Planned | undefined = fromH && fromSitting ? {
+    h: fromH, sitting: fromSitting, plans: plans.rows,
+    isOff: offDayOf(fromH, readWeeklyOff(year.calendar?.weeklyOff) ?? weeklyOffFromText(week, workingDay), readCalendar({ holidays: year.calendar?.holidays }).holidays),
+  } : undefined;
   return (
     <ExamSetupForm
-      key={cycleId ?? "new"}
+      key={cycleId ?? (planned ? `${planned.h.id}|${planned.sitting.key}` : "new")}
+      planned={planned}
       cycle={cycle}
       papers={papers.rows}
       classes={classes.rows}
@@ -119,7 +139,7 @@ export function CycleForm({ cycleId }: { cycleId?: string }) {
       staff={teachingStaff(staff.rows)}
       assignments={assignments.rows}
       subjectCatalog={catalog.subjects.filter((subject) => subject.active).map((subject) => subject.name)}
-      academicYear={school.rows[0]?.academicYear ?? ""}
+      academicYear={school.rows.find((row) => row.id === "school")?.academicYear ?? ""}
       timeZone={regional.rows.find((row) => row.id === "regional")?.timezone ?? "Asia/Kolkata"}
       examTypes={examTypes.rows
         .filter((type) => type.active || type.id === cycle?.examTypeId)
@@ -144,7 +164,9 @@ function ExamSetupForm({
   examTypes,
   schemes,
   terms,
+  planned,
 }: {
+  planned?: Planned;
   cycle?: Cycle;
   papers: Paper[];
   classes: AcademicClass[];
@@ -161,15 +183,19 @@ function ExamSetupForm({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [setup, setSetup] = useState(() => ({
-    ...initialSetup(
-      cycle,
-      papers.filter((paper) => paper.cycleId === cycle?.id),
-      classes,
-      academicYear,
-    ),
-    timeZone: cycle?.publicationTimezone ?? timeZone,
-  }));
+  const [setup, setSetup] = useState(() => {
+    const base = {
+      ...initialSetup(
+        cycle,
+        papers.filter((paper) => paper.cycleId === cycle?.id),
+        classes,
+        academicYear,
+      ),
+      timeZone: cycle?.publicationTimezone ?? timeZone,
+    };
+    // a planned exam starts with its dates, classes, subjects, marks and marking schemes
+    return !cycle && planned ? setupFromSitting(base, { ...planned, classes, schemes, assignments, catalog: subjectCatalog }) : base;
+  });
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -367,6 +393,13 @@ function ExamSetupForm({
           </Button>
         ))}
       </nav>
+      {!cycle && planned && (
+        <p role="note" aria-label="From the academic calendar" className="rounded-lg bg-info-container p-3 text-sm">
+          <b>{planned.sitting.name}</b> of {planned.h.name} ({planned.sitting.termName}), from the academic calendar
+          {setup.start ? <>: {fmtDate(setup.start)}{setup.end && setup.end !== setup.start ? ` – ${fmtDate(setup.end)}` : ""}</> : <>. It has no dates yet</>}.
+          {" "}Its classes, subjects, marks and qn paper marking schemes are filled in from Settings; papers are laid out on the working days. Check each step, then publish.
+        </p>
+      )}
       {locked && (
         <p role="status" className="rounded-lg bg-info-container p-3 text-sm">
           This exam is published. Its participant and assessment configuration is locked.
@@ -385,8 +418,8 @@ function ExamSetupForm({
                 required
                 hint={
                   examTypes.length
-                    ? "Sets the term, weightage and marks pattern (Settings → Assessment Scheme)"
-                    : "Add exam types under Settings → Assessment Scheme to set term weightage"
+                    ? "Sets the term, weightage and marks pattern (Settings → Exams & Assignments)"
+                    : "Add exam types under Settings → Exams & Assignments to set term weightage"
                 }
               >
                 {examTypes.length ? (
@@ -710,7 +743,7 @@ function ExamSetupForm({
                       ) : (
                         <p className="text-sm text-on-surface-variant">
                           No subject scheme for {classGroupTitle(rows[0])}. Add one under Settings →
-                          Assessment Scheme to pre-fill subjects next time.
+                          Exams &amp; Assignments to pre-fill subjects next time.
                         </p>
                       )}
                       <Field label={"Add subject for " + classGroupTitle(rows[0])}>
@@ -829,6 +862,12 @@ function ExamSetupForm({
                         <p className="self-center text-sm">
                           Maximum marks: {paper.theory + paper.practical + paper.internal}
                         </p>
+                        {paper.pattern?.length ? (
+                          <p className={`self-center text-sm ${paperTotal(paper.pattern) === paper.theory ? "text-on-surface-variant" : "text-error"}`}>
+                            Qn paper marking scheme: {paper.pattern.length} section{paper.pattern.length === 1 ? "" : "s"} · {paperQuestions(paper.pattern)} questions · {paperTotal(paper.pattern)} marks
+                            {paperTotal(paper.pattern) === paper.theory ? "" : ` (does not add up to the theory maximum of ${paper.theory})`}
+                          </p>
+                        ) : null}
                         {setup.rules.passCriteria === "components" && (
                           <>
                             {number(paper, "theoryPass", "Theory pass marks")}

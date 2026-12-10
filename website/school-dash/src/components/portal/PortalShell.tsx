@@ -87,7 +87,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const { logout } = useAuth();
   const profile = useStaffProfile();
   const { name, designation, record, staffId } = profile;
-  const ay = useCollection<School>("school").rows[0]?.academicYear;
+  const ay = useCollection<School>("school").rows.find((row) => row.id === "school")?.academicYear;
   const notes = useCollection<Note>("hm_notifications", !!staffId && !profile.crew && !!profile.user, [["teacherId", "==", staffId]] as const);
   const unread = notes.rows.filter((n) => n.teacherId === staffId && !n.read).length;
   const [menu, setMenu] = useState(false);

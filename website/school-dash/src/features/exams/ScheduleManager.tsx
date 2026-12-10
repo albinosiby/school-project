@@ -56,7 +56,7 @@ export function ScheduleManager({
           }
         />
         <DataTable
-          rows={papers}
+          rows={[...papers].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || (a.start || "").localeCompare(b.start || "") || a.subject.localeCompare(b.subject))}
           columns={[
             {
               key: "subject",
@@ -87,14 +87,9 @@ export function ScheduleManager({
                 ),
             },
             {
-              key: "venue",
-              header: "Room / chief",
-              render: (p) => (
-                <div>
-                  {p.venue || "Unassigned"}
-                  <span className="block text-xs text-outline">{p.invigilator || "Chief unassigned"}</span>
-                </div>
-              ),
+              key: "invigilator",
+              header: "Invigilator",
+              render: (p) => p.invigilator || <span className="text-outline">Not assigned</span>,
             },
             {
               key: "state",
@@ -148,13 +143,13 @@ export function ScheduleManager({
               key: "previous",
               header: "Previous",
               render: (h) =>
-                `${h.previous.date || "Unscheduled"} ${h.previous.start || ""} · ${h.previous.venue || "No room"}`,
+                `${h.previous.date || "Unscheduled"} ${h.previous.start || ""}`,
             },
             {
               key: "next",
               header: "New schedule",
               render: (h) =>
-                `${h.next.scheduleStatus} · ${h.next.date || "Date pending"} ${h.next.start || ""} · ${h.next.venue || "No room"}`,
+                `${h.next.scheduleStatus} · ${h.next.date || "Date pending"} ${h.next.start || ""}`,
             },
             {
               key: "reason",
@@ -225,7 +220,6 @@ function RescheduleDialog({
     chosen.map((p) => ({ ...p, scheduleStatus: "Scheduled" as NonNullable<Paper["scheduleStatus"]> })),
   );
   const [mode, setMode] = useState("Scheduled");
-  const [window, setWindow] = useState({ start: cycle.start, end: cycle.end });
   const [reason, setReason] = useState(""),
     [notes, setNotes] = useState("");
   const [notify, setNotify] = useState(true),
@@ -238,6 +232,11 @@ function RescheduleDialog({
     setError("");
     if (reason.trim().length < 5) return setError("Enter a reason with at least five characters.");
     const next = changes.map((p) => ({ ...p, scheduleStatus: mode as Paper["scheduleStatus"] }));
+    // Any date may be chosen: the exam's dates grow to hold the new days and every paper that stays where it is.
+    const moved = new Set(next.map((p) => p.id));
+    const days = [cycle.start, cycle.end, ...(mode === "Scheduled" ? next.map((p) => p.date) : []),
+      ...allPapers.filter((p) => p.cycleId === cycle.id && !moved.has(p.id) && !["Cancelled", "Postponed"].includes(p.scheduleStatus || "")).map((p) => p.date)].filter(Boolean).sort();
+    const window = { start: days[0] ?? cycle.start, end: days[days.length - 1] ?? cycle.end };
     const errors = scheduleErrors(next, allPapers, duties, window);
     if (errors.length) return setError(errors.join("\n"));
     setBusy(true);
@@ -289,7 +288,7 @@ function RescheduleDialog({
       <div className="space-y-5">
         <Field label="Action">
           <Select value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="Scheduled">Reschedule / change room or chief</option>
+            <option value="Scheduled">Reschedule / change the chief invigilator</option>
             <option value="Postponed">Postpone without a new date</option>
             {!all && <option value="Cancelled">Cancel paper</option>}
           </Select>
@@ -298,7 +297,7 @@ function RescheduleDialog({
           <div className="rounded border border-outline-variant/60 p-4">
             <Field
               label="Move the first paper to"
-              hint="Moves all selected papers by the same number of days and shifts the exam window."
+              hint="Moves all selected papers by the same number of days. Any date may be chosen, also outside the dates of the exam."
             >
               <Input
                 type="date"
@@ -313,29 +312,7 @@ function RescheduleDialog({
                   const shift = (date: string) =>
                     date ? new Date(Date.parse(date + "T12:00:00Z") + delta).toISOString().slice(0, 10) : "";
                   setChanges(chosen.map((p) => ({ ...p, date: shift(p.date), scheduleStatus: "Scheduled" })));
-                  setWindow({
-                    start: [cycle.start, shift(cycle.start)].sort()[0],
-                    end: [cycle.end, shift(cycle.end)].sort().at(-1)!,
-                  });
                 }}
-              />
-            </Field>
-          </div>
-        )}
-        {mode === "Scheduled" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Examination window starts">
-              <Input
-                type="date"
-                value={window.start}
-                onChange={(e) => setWindow({ ...window, start: e.target.value })}
-              />
-            </Field>
-            <Field label="Examination window ends">
-              <Input
-                type="date"
-                value={window.end}
-                onChange={(e) => setWindow({ ...window, end: e.target.value })}
               />
             </Field>
           </div>
@@ -347,12 +324,11 @@ function RescheduleDialog({
             </p>
             <p className="mt-1 text-xs text-outline">
               Existing: {chosen.find((c) => c.id === p.id)?.date || "Date pending"} ·{" "}
-              {chosen.find((c) => c.id === p.id)?.start || "Time pending"} ·{" "}
-              {chosen.find((c) => c.id === p.id)?.venue || "Room unassigned"}
+              {chosen.find((c) => c.id === p.id)?.start || "Time pending"}
             </p>
             {mode === "Scheduled" && (
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <Field label="New date">
+                <Field label="New date" hint="Any date, also outside the dates of the exam.">
                   <Input
                     type="date"
                     value={p.date}
@@ -375,10 +351,7 @@ function RescheduleDialog({
                     onChange={(e) => update(p.id, { duration: Number(e.target.value) / 60 })}
                   />
                 </Field>
-                <Field label="Room">
-                  <Input value={p.venue} onChange={(e) => update(p.id, { venue: e.target.value })} />
-                </Field>
-                <Field label="Chief invigilator" className="sm:col-span-2">
+                <Field label="Chief invigilator" className="sm:col-span-3">
                   <Select
                     value={p.invigilatorId || ""}
                     onChange={(e) => update(p.id, { invigilatorId: e.target.value })}

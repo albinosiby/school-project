@@ -1,9 +1,9 @@
 const { createHash } = require("node:crypto");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, FieldPath } = require("firebase-admin/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { requireAdminSession, verifiedAdminSession } = require("./adminSession");
 const { clsLabel } = require("./classIdentity");
-const { consolidated, readyForReport, scheduleErrors, participates, mins, end } = require("./examOperations");
+const { consolidated, readyForReport, scheduleErrors, stretchedSpan, participates, mins, end } = require("./examOperations");
 const { assessMark, markFingerprint } = require("./examAssessment");
 const sheets = require("./examSheets");
 const results = require("./examResults");
@@ -273,12 +273,18 @@ function createExamManager({ db, now = () => new Date() }) {
       if (action === "schedule" || action === "duty") {
         if (cycle.status === "Draft" || cycle.publicationState === "scheduled")
           fail("Publish the examination setup before managing its live timetable.");
-        const [paperSnap, dutySnap, guard, calendar, staffSnap] = await Promise.all([
+        // the set of grades the exam belongs to: its academic calendar follows a reschedule
+        const patternRef =
+          action === "schedule" && validId(cycle.hierarchyId) && typeof cycle.sittingKey === "string" && cycle.sittingKey
+            ? school.collection("set_academic_patterns").doc(cycle.hierarchyId)
+            : null;
+        const [paperSnap, dutySnap, guard, calendar, staffSnap, pattern] = await Promise.all([
           tx.get(paperQuery),
           tx.get(school.collection("exm_duties")),
           tx.get(school.collection("exm_config").doc("schedule_guard")),
           tx.get(school.collection("calendar_events")),
           tx.get(school.collection("staff")),
+          patternRef ? tx.get(patternRef) : null,
         ]);
         const papers = rows(paperSnap),
           duties = rows(dutySnap),
@@ -415,6 +421,11 @@ function createExamManager({ db, now = () => new Date() }) {
               : "Scheduled",
             ...operation,
           });
+          // A paper moved outside the exam's dates: the dates in the academic calendar grow to hold it, so the
+          // calendar of the apps (school/calendar, rebuilt from the hierarchy) shows the new days too.
+          const dated = pattern?.exists ? pattern.get(new FieldPath("calendar", "exams", cycle.sittingKey)) : null;
+          const wider = stretchedSpan(dated, window);
+          if (wider) tx.update(patternRef, new FieldPath("calendar", "exams", cycle.sittingKey), wider, "updatedAt", stamp.updatedAt, "updatedBy", uid);
           audit({
             action: changes.every((p) => p.scheduleStatus === "Postponed")
               ? "Exam postponed"

@@ -965,6 +965,12 @@ class ExamsAdapter extends StoreAdapter {
 
   static String localId(String paperId, String classId) => '$paperId@$classId';
   static String sheetId(String paperId, String classId) => '${paperId}__$classId';
+
+  /// The paper's qn paper marking scheme (`exm_papers.pattern`), for question-wise marks entry; empty for a paper
+  /// without one or a grade-only paper.
+  static List<Rec> patternOf(Rec? paper) => paper == null || paper['assessmentMode'] == 'grade'
+      ? const []
+      : [for (final s in paper['pattern'] as List? ?? const []) if (s is Map) Rec.from(s)];
   static ({String paperId, String? classId}) parse(String localId) {
     final i = localId.indexOf('@');
     return i < 0 ? (paperId: localId, classId: null) : (paperId: localId.substring(0, i), classId: localId.substring(i + 1));
@@ -1014,6 +1020,7 @@ class ExamsAdapter extends StoreAdapter {
       'status': status,
       'submittedAt': s['submittedAt'],
       'sections': const <Rec>[],
+      'pattern': patternOf(paper),
       'date': paper?['date'],
       'paperId': paperId,
       'studentIds': roster,
@@ -1066,6 +1073,7 @@ class ExamsAdapter extends StoreAdapter {
           'status': locked ? 'Locked' : '${st?['status'] ?? 'Draft'}',
           'submittedAt': st?['submittedAt'],
           'sections': const <Rec>[],
+          'pattern': patternOf(p),
           'date': p['date'],
           'paperId': p['id'],
           'studentIds': p['studentIds'],
@@ -1145,10 +1153,18 @@ class MarksAdapter extends StoreAdapter {
       'gradeValue': '${d['gradeValue'] ?? ''}',
       'tag': d['tag'] ?? '',
       'note': d['note'] ?? '',
+      if (d['questions'] is Map) 'questions': d['questions'],
     };
   }
 
   static int? _int(Object? v) => (v as num?)?.toInt();
+
+  /// Question-wise scores go with the mark only for a paper that has a marking scheme (`exm_papers.pattern`); an
+  /// absent student's are cleared.
+  static Rec _questions(Remote remote, String paperId, Rec row) {
+    if (ExamsAdapter.patternOf(_byId(remote, 'exm_papers', paperId)).isEmpty) return const {};
+    return {'questions': row['status'] == 'Present' && row['questions'] is Map ? row['questions'] : const <String, dynamic>{}};
+  }
 
   @override
   List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
@@ -1179,6 +1195,7 @@ class MarksAdapter extends StoreAdapter {
           'status': row['status'],
           'tag': row['tag'] ?? '',
           'note': row['note'] ?? '',
+          ..._questions(remote, ex.paperId, row),
           'teacherId': ctx.staffId,
           'enteredAt': now,
           'updatedAt': now,
@@ -1194,6 +1211,7 @@ class MarksAdapter extends StoreAdapter {
         // internal marks, medical flag and verification belong to the admin's exam cell: never sent, so never overwritten
         'paperId': ex.paperId, 'candId': 'cand_$st', 'studentId': st, 'classId': ?ex.classId, 'theory': row['marks'],
         'status': row['status'], 'tag': row['tag'] ?? '', 'note': row['note'] ?? '', 'teacherId': ctx.staffId,
+        ..._questions(remote, ex.paperId, row),
         'enteredAt': now, 'updatedAt': now, 'updatedBy': ctx.authUid,
       }),
     ];
@@ -2700,6 +2718,227 @@ class ExamDutiesAdapter extends StoreAdapter {
   ];
 }
 
+/// `cal_year` <- the school's academic calendar (`school/calendar`, functions/mobileCalendar.js) and the published
+/// exam papers of the teacher's classes (`exm_papers` of published `exm_cycles`). Read-only. Rows by `kind`:
+///   paper   {exam, subject, cls, date, start, end, status}
+///   term | exam | holiday   {name, note, start, end}               note = the hierarchy ("" for a school holiday)
+///   off     {name, line}                                           the weekly off days of the school or a hierarchy
+/// The calendar shows the hierarchies of the grades the teacher teaches (every hierarchy when none matches).
+class SchoolYearAdapter extends StoreAdapter {
+  const SchoolYearAdapter() : super('cal_year');
+
+  @override
+  bool get readOnly => true;
+  @override
+  Set<String> get sources => {'school', 'exm_papers', 'exm_cycles', 'calendar_events', 'assignments', 'ops_periods', 'classes'};
+
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
+    const RemoteQuery('school'),
+    const RemoteQuery('exm_papers'),
+    const RemoteQuery('exm_cycles'),
+    const RemoteQuery('calendar_events'),
+    RemoteQuery('assignments', eq: {'teacherId': ctx.staffId}),
+    RemoteQuery('ops_periods', eq: {'teacherId': ctx.staffId}),
+    RemoteQuery('classes', eq: {'classTeacherId': ctx.staffId}),
+  ];
+
+  /// "Sunday off · 2nd & 4th Saturday off" from {weekday "0"…"6": "all" | [weeks]}.
+  static String offLine(Object? weeklyOff) {
+    if (weeklyOff is! Map) return '';
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const nth = ['1st', '2nd', '3rd', '4th', '5th'];
+    final days = [for (final k in weeklyOff.keys) if (int.tryParse('$k') case final d? when d >= 0 && d <= 6) d]..sort((a, b) => ((a + 6) % 7).compareTo((b + 6) % 7));
+    return [
+      for (final d in days)
+        if (weeklyOff['$d'] == 'all')
+          '${names[d]} off'
+        else if (weeklyOff['$d'] is List && (weeklyOff['$d'] as List).isNotEmpty)
+          '${[for (final w in weeklyOff['$d'] as List) if (w is num && w >= 1 && w <= 5) nth[w.toInt() - 1]].join(' & ')} ${names[d]} off',
+    ].join(' · ');
+  }
+
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) {
+    final mine = myClassIds(ctx, remote).toSet();
+    final rows = <Rec>[];
+    // exam papers of my classes, once their exam is published
+    for (final p in _docs(remote, 'exm_papers')) {
+      if (p['deleted'] == true || p['setupPublished'] == false || '${p['date'] ?? ''}'.isEmpty) continue;
+      final cycle = _byId(remote, 'exm_cycles', '${p['cycleId'] ?? ''}');
+      if (cycle == null || cycle['deleted'] == true || cycle['publicationState'] != 'published') continue;
+      final classIds = [for (final c in p['classIds'] as List? ?? const []) if (mine.contains('$c')) '$c'];
+      if (classIds.isEmpty) continue;
+      final start = '${p['start'] ?? ''}';
+      final length = (((p['duration'] as num?)?.toDouble() ?? 0) * 60).round();
+      rows.add({
+        'id': 'p_${p['id']}',
+        'kind': 'paper',
+        'exam': '${cycle['title'] ?? 'Exam'}',
+        'subject': '${p['subject'] ?? ''}',
+        'cls': [for (final c in classIds) classLabelOf(c)].join(', '),
+        'date': '${p['date']}',
+        'start': start,
+        'end': start.isEmpty || length <= 0 ? '' : _hhmm(_mins(start) + length),
+        'status': '${p['scheduleStatus'] ?? 'Scheduled'}',
+      });
+    }
+    // published school events (sports day, PTA meeting, …)
+    for (final e in _docs(remote, 'calendar_events')) {
+      if (e['deleted'] == true || e['status'] != 'published' || '${e['start'] ?? ''}'.isEmpty) continue;
+      rows.add({
+        'id': 'event_${e['id']}',
+        'kind': 'event',
+        'name': '${e['title'] ?? ''}',
+        'note': '${e['venue'] ?? ''}'.trim(),
+        'start': '${e['start']}',
+        'end': '${e['end'] ?? ''}'.isEmpty ? '${e['start']}' : '${e['end']}',
+      });
+    }
+    // the academic calendar of the grades I teach
+    final cal = _byId(remote, 'school', 'calendar');
+    if (cal != null) {
+      final grades = {
+        for (final id in mine) '${_byId(remote, 'classes', id)?['grade'] ?? gradeSectionOf(id).grade}'.trim(),
+      }..remove('');
+      final all = [for (final h in cal['hierarchies'] as List? ?? const []) if (h is Map) h];
+      final own = [for (final h in all) if ((h['grades'] as List? ?? const []).any((g) => grades.contains('$g'.trim()))) h];
+      final shown = own.isEmpty ? all : own;
+      void entries(String kind, Object? list, String note, String prefix) {
+        for (final e in list is List ? list : const []) {
+          if (e is! Map || '${e['start'] ?? ''}'.isEmpty) continue;
+          rows.add({
+            'id': '${kind}_${prefix}_${e['id'] ?? e['key'] ?? e['start']}',
+            'kind': kind,
+            'name': '${e['name'] ?? ''}',
+            'note': [if ('${e['termName'] ?? ''}'.isNotEmpty) '${e['termName']}', if (note.isNotEmpty && shown.length > 1) note].join(' · '),
+            'start': '${e['start']}',
+            'end': '${e['end'] ?? e['start']}',
+          });
+        }
+      }
+
+      entries('holiday', cal['holidays'], '', 'school');
+      final schoolOff = offLine(cal['weeklyOff']);
+      if (shown.every((h) => h['weeklyOff'] is Map) && shown.isNotEmpty) {
+        // every shown hierarchy sets its own days: the school's line would describe nobody here
+      } else {
+        rows.add({'id': 'off_school', 'kind': 'off', 'name': 'School', 'line': schoolOff, 'rule': cal['weeklyOff'] is Map ? cal['weeklyOff'] : const {}});
+      }
+      for (final h in shown) {
+        final name = '${h['name'] ?? ''}', id = '${h['id'] ?? name}';
+        entries('term', h['terms'], name, id);
+        entries('exam', h['exams'], name, id);
+        entries('holiday', h['holidays'], name, id);
+        if (h['weeklyOff'] is Map) rows.add({'id': 'off_$id', 'kind': 'off', 'name': name, 'line': offLine(h['weeklyOff']), 'rule': h['weeklyOff']});
+      }
+    }
+    rows.sort((a, b) => '${a['date'] ?? a['start'] ?? ''} ${a['start'] ?? ''}'.compareTo('${b['date'] ?? b['start'] ?? ''} ${b['start'] ?? ''}'));
+    return rows;
+  }
+}
+
+/// `asg_slots` <- the graded assignments the teacher owes: for each class and subject they teach, the numbered
+/// assignments the grade's plan sets (`school/assignment_plan`, functions/assignmentPlan.js), with the marks saved in
+/// `exm_assignments/{classId}__{subject}__{periodId}__{number}`. Homework is separate and never counts here.
+/// Row: {classId, cls, subject, periodId, periodName, number, of, maxMarks, title, date, marks: {studentId: marks}}.
+/// Saving a row writes the whole assignment (the rules check the slot against the plan and that the teacher teaches
+/// the subject to the class).
+class AssignmentSlotsAdapter extends StoreAdapter {
+  const AssignmentSlotsAdapter() : super('asg_slots');
+
+  static String slug(String subject) => subject.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_|_$'), '');
+  static String docId(String classId, String subject, String periodId, int number) => '${classId}__${slug(subject)}__${periodId}__$number';
+
+  /// (classId, subject) pairs the teacher teaches: teaching assignments and own timetable periods.
+  static Set<(String, String)> _teaching(AdapterContext ctx, Remote remote) => {
+    for (final c in const ['assignments', 'ops_periods'])
+      for (final a in _docs(remote, c))
+        if (a['teacherId'] == ctx.staffId && a['deleted'] != true && '${a['classId'] ?? ''}'.isNotEmpty && '${a['subject'] ?? ''}'.isNotEmpty) ('${a['classId']}', '${a['subject']}'),
+  };
+
+  @override
+  Set<String> get sources => {'school', 'assignments', 'ops_periods', 'exm_assignments'};
+
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
+    const RemoteQuery('school'),
+    RemoteQuery('assignments', eq: {'teacherId': ctx.staffId}),
+    RemoteQuery('ops_periods', eq: {'teacherId': ctx.staffId}),
+    ...inQueries('exm_assignments', 'classId', {for (final t in _teaching(ctx, remote)) t.$1}),
+  ];
+
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) {
+    final plan = _byId(remote, 'school', 'assignment_plan')?['classes'];
+    if (plan is! Map) return const [];
+    final rows = <Rec>[];
+    final teaching = _teaching(ctx, remote).toList()..sort((a, b) => '${a.$1} ${a.$2}'.compareTo('${b.$1} ${b.$2}'));
+    for (final (classId, subject) in teaching) {
+      final cls = plan[classId];
+      final rule = cls is Map && cls['subjects'] is Map ? (cls['subjects'] as Map)[subject] : null;
+      if (rule is! Map) continue;
+      final count = (rule['count'] as num?)?.toInt() ?? 0, maxMarks = (rule['maxMarks'] as num?)?.toInt() ?? 0;
+      for (final period in (cls as Map)['periods'] as List? ?? const []) {
+        if (period is! Map) continue;
+        for (var n = 1; n <= count; n++) {
+          final id = docId(classId, subject, '${period['id']}', n);
+          final saved = _byId(remote, 'exm_assignments', id);
+          rows.add({
+            'id': id,
+            'classId': localClassId(classId),
+            'cls': classLabelOf(classId),
+            'subject': subject,
+            'periodId': '${period['id']}',
+            'periodName': '${period['name'] ?? ''}',
+            'number': n,
+            'of': count,
+            'maxMarks': maxMarks,
+            'title': '${saved?['title'] ?? ''}',
+            'date': '${saved?['date'] ?? ''}',
+            'marks': {
+              if (saved?['deleted'] != true)
+                for (final e in (saved?['marks'] as Map? ?? const {}).entries)
+                  if (e.value is num) '${e.key}': (e.value as num).toInt(),
+            },
+          });
+        }
+      }
+    }
+    return rows;
+  }
+
+  @override
+  List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
+    // only a slot of the plan can be saved (rows are never created locally)
+    if (row['classId'] == null || row['number'] is! int || row['subject'] == null) return const [];
+    final classId = remoteClassId('${row['classId']}');
+    final max = (row['maxMarks'] as num?)?.toInt() ?? 0;
+    return [
+      RemoteWrite(
+        'exm_assignments',
+        '${row['id']}',
+        stamp(ctx, {
+          'classId': classId,
+          'grade': gradeSectionOf(classId).grade,
+          'subject': row['subject'],
+          'periodId': row['periodId'],
+          'periodName': row['periodName'],
+          'number': row['number'],
+          'maxMarks': max,
+          'title': '${row['title'] ?? ''}'.trim(),
+          'date': '${row['date'] ?? ''}',
+          // whole marks within the maximum only
+          'marks': {
+            for (final e in (row['marks'] as Map? ?? const {}).entries)
+              if (e.value is int && (e.value as int) >= 0 && (e.value as int) <= max) '${e.key}': e.value,
+          },
+        }),
+      ),
+    ];
+  }
+}
+
 /// `ed_candidates` <- `exm_candidates` of each duty's paper classes, seated in roll order (desk D-01…), with the
 /// teacher's per-candidate state (`ed_cand_state`: attendance, supplementary sheets, malpractice). Local id `{dutyId}__{candId}`.
 class ExamCandidatesAdapter extends StoreAdapter {
@@ -2786,6 +3025,8 @@ List<StoreAdapter> defaultAdapters() => const [
   StaffTimingAdapter(),
   RegularizationsAdapter(),
   ExamDutiesAdapter(),
+  SchoolYearAdapter(),
+  AssignmentSlotsAdapter(),
   ExamCandidatesAdapter(),
   LeaveQuotaAdapter(),
   LeaveBalanceAdapter(),

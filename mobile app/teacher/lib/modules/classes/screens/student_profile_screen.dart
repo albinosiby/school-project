@@ -100,7 +100,7 @@ class _ProfileViewState extends State<_ProfileView> {
           else
             switch (tab) {
               ProfileTab.overview => _Overview(st: st, s: s, ct: ct, onTab: (t) => setState(() => _tab = t)),
-              ProfileTab.attendance => _AttendanceTab(s: s),
+              ProfileTab.attendance => _AttendanceTab(s: s, grade: cls?.grade),
               ProfileTab.academics => _AcademicsTab(s: s),
               ProfileTab.details => const StudentDetailsTab(),
             },
@@ -132,7 +132,7 @@ class _Header extends StatelessWidget {
     final age = st.ageOn(DateTime.now());
     final digits = st.phone.replaceAll(RegExp(r'[^0-9+]'), '');
     final rate = s.attendance.days > 0 ? s.attendanceRate : st.attendance;
-    final low = rate > 0 && rate < minimumAttendance;
+    final low = rate > 0 && rate < minimumAttendanceFor(cls?.grade);
     return AppCard(
       radius: R.xxl,
       padding: EdgeInsets.all(16.r),
@@ -492,8 +492,11 @@ class _LeaveRow extends StatelessWidget {
 
 /// Month calendar of the student's marks (navigable), counts and the list of absences.
 class _AttendanceTab extends StatefulWidget {
-  const _AttendanceTab({required this.s});
+  const _AttendanceTab({required this.s, required this.grade});
   final StudentProfileState s;
+
+  /// Grade of the student's class (null when unknown: the school minimum applies).
+  final String? grade;
   @override
   State<_AttendanceTab> createState() => _AttendanceTabState();
 }
@@ -585,9 +588,9 @@ class _AttendanceTabState extends State<_AttendanceTab> {
                   children: [
                     Row(
                       children: [
-                        Text('${s.attendanceRate.toStringAsFixed(1)}%', style: T.title.copyWith(color: s.attendanceRate < minimumAttendance ? C.danger : C.successDark)),
+                        Text('${s.attendanceRate.toStringAsFixed(1)}%', style: T.title.copyWith(color: s.attendanceRate < minimumAttendanceFor(widget.grade) ? C.danger : C.successDark)),
                         SizedBox(width: 8.w),
-                        Expanded(child: Text('of ${a.days} school days • minimum $attendanceThresholdLabel%', style: T.small)),
+                        Expanded(child: Text('of ${a.days} school days • minimum ${attendanceThresholdLabelFor(widget.grade)}%', style: T.small)),
                       ],
                     ),
                     SizedBox(height: 10.h),

@@ -125,7 +125,7 @@ export function AttendanceView() {
         <Card>
           <CardHeader title="Class summary" />
           <div className="space-y-4 p-5 pt-2">
-            <div><div className="mb-1 flex justify-between text-sm"><span>Attendance on {date}</span><span className="font-mono">{pct}%</span></div><ProgressBar value={pct} tone={!attendancePolicy.ready ? "muted" : pct >= attendancePolicy.minimumPercent ? "success" : "danger"} /></div>
+            <div><div className="mb-1 flex justify-between text-sm"><span>Attendance on {date}</span><span className="font-mono">{pct}%</span></div><ProgressBar value={pct} tone={!attendancePolicy.ready ? "muted" : pct >= attendancePolicy.minimumFor(grade) ? "success" : "danger"} /></div>
             <div><h4 className="t-label-caps mb-2 text-on-surface-variant">Records for this day</h4>
               {recs.length === 0 ? <p className="text-on-surface-variant">Nothing submitted yet.</p> : (
                 <ul className="space-y-1.5 text-sm">{[...periodRecs, ...(saved ? [saved] : [])].map((r) => { const d = derive(r);

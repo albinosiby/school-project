@@ -422,6 +422,8 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
       grade: assessment.grade, percent: assessment.pct, assessmentMode: paper.assessmentMode ?? "marks", status: m.status ?? "Present", resultRules: paper.resultRules ?? {}, weight: paper.weight ?? 1, scale: paper.scale ?? "",
       obtained: assessment.total, max: theoryMax + internalMax + (paper.practical ?? 0),
       medical: m.medical === true, updatedAt: nowIso(),
+      // question-wise breakdown of a paper with a marking scheme (questionMarks.js): what the parent app shows
+      questionWise: (m.status ?? "Present") === "Present" ? require("./questionMarks").questionResult(paper, m) : null,
       ...(expectedPapers === undefined ? {} : { expectedPapers }),
     };
   }

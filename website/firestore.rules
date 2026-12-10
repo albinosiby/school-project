@@ -199,12 +199,40 @@ service cloud.firestore {
         && (!('submitted' in d) || d.submitted is bool) && (!('deleted' in d) || d.deleted is bool)
         && optionalText(d, 'grade', 30) && optionalText(d, 'section', 30) && optionalText(d, 'updatedAt', 50) && optionalText(d, 'updatedBy', 128);
     }
+    // Question-wise scores of a paper with a marking scheme (exm_papers.pattern): {section key: [score | null, …]}.
+    // The theory total they add up to is range-checked like any theory mark.
+    // A graded assignment's marks (exm_assignments/{classId}__{subject}__{periodId}__{number}), entered by the subject
+    // teacher of the class. The slot must be one the plan allows (school/assignment_plan, functions/assignmentPlan.js):
+    // the subject has assignments for the class, the number is within its count, the marks are out of its maximum and
+    // the term is one of the class's. Each mark's range is checked by the function that copies marks to parents.
+    function validTeacherAssignment(sid, docId, staff, creating) {
+      let d = request.resource.data;
+      let plan = get(/databases/$(database)/documents/schools/$(sid)/school/assignment_plan).data.get('classes', {}).get(d.get('classId', 'none'), {});
+      let rule = plan.get('subjects', {}).get(d.get('subject', 'none'), {});
+      let allowed = ['classId', 'grade', 'subject', 'periodId', 'periodName', 'number', 'maxMarks', 'title', 'date', 'marks', 'teacherId', 'updatedAt', 'updatedBy'];
+      // an assignment first saved by the office carries the web's own stamp fields: a teacher's update leaves them alone
+      return (creating ? d.keys().hasOnly(allowed) : d.diff(resource.data).affectedKeys().hasOnly(allowed))
+        && d.classId is string && docId.matches('^' + d.classId + '__[a-z0-9_]+__[A-Za-z0-9_]+__[0-9]+$')
+        && d.number is int && d.number >= 1 && d.number <= rule.get('count', 0) && docId.matches('.*__' + string(d.number) + '$')
+        && d.maxMarks == rule.get('maxMarks', -1)
+        && d.periodId is string && docId.matches('.*__' + d.periodId + '__[0-9]+$')
+        && d.marks is map && d.marks.size() <= 200
+        && d.get('title', '') is string && d.get('title', '').size() <= 120
+        && d.get('date', '') is string && d.get('date', '').size() <= 10
+        && d.get('teacherId', '') == staff
+        && teachesSubject(sid, d.classId, d.subject, staff)
+        && (creating || !d.diff(resource.data).affectedKeys().hasAny(['classId', 'subject', 'periodId', 'number', 'grade']));
+    }
+    function validQuestionScores(d) {
+      return !('questions' in d) || (d.questions is map && d.questions.size() <= 30);
+    }
     function validTeacherMarks(sid, d, staff) {
       let paper = get(/databases/$(database)/documents/schools/$(sid)/exm_papers/$(d.get('paperId', 'none'))).data;
       let student = studentDoc(sid, d.get('studentId', 'none'));
       let cls = get(/databases/$(database)/documents/schools/$(sid)/classes/$(d.get('classId', 'none'))).data;
       return d.keys().hasAll(['paperId', 'studentId', 'classId', 'candId', 'teacherId', 'theory'])
-        && d.keys().hasOnly(['id', 'paperId', 'studentId', 'classId', 'candId', 'teacherId', 'theory', 'internal', 'medical', 'verified', 'status', 'tag', 'note', 'enteredAt', 'updatedAt', 'updatedBy', '_o'])
+        && d.keys().hasOnly(['id', 'paperId', 'studentId', 'classId', 'candId', 'teacherId', 'theory', 'internal', 'medical', 'verified', 'status', 'tag', 'note', 'questions', 'enteredAt', 'updatedAt', 'updatedBy', '_o'])
+        && validQuestionScores(d)
         && d.teacherId == staff && d.candId == 'cand_' + d.studentId && student.get('classId', '') == d.classId
         && student.get('deleted', false) != true && student.get('status', 'Active') == 'Active'
         && (d.theory == null || (d.theory is number && d.theory >= 0 && d.theory <= paper.get('theory', 100)))
@@ -247,16 +275,17 @@ service cloud.firestore {
         ? validSheetMarks(sid, d, creating, staff)
         : (validTeacherMarks(sid, d, staff)
           && (creating ? !d.keys().hasAny(['internal', 'medical', 'verified'])
-            : onlyKeys(['theory', 'status', 'tag', 'note', 'enteredAt', 'updatedAt', 'updatedBy'])));
+            : onlyKeys(['theory', 'status', 'tag', 'note', 'questions', 'enteredAt', 'updatedAt', 'updatedBy'])));
     }
     function validSheetMarks(sid, d, creating, staff) {
       let sheet = sheetOf(sid, d);
       let c = sheet.get('components', {});
       return d.keys().hasAll(['paperId', 'studentId', 'classId', 'candId', 'teacherId'])
-        && d.keys().hasOnly(['id', 'paperId', 'studentId', 'classId', 'candId', 'teacherId', 'theory', 'practical', 'internal', 'gradeValue', 'status', 'tag', 'note',
+        && d.keys().hasOnly(['id', 'paperId', 'studentId', 'classId', 'candId', 'teacherId', 'theory', 'practical', 'internal', 'gradeValue', 'status', 'tag', 'note', 'questions',
                              'medical', 'verified', 'verificationFingerprint', 'enteredBy', 'enteredAt', 'updatedAt', 'updatedBy', 'operationId', '_o'])
         && (creating ? !d.keys().hasAny(['medical', 'verified', 'verificationFingerprint', 'enteredBy', 'operationId'])
-          : onlyKeys(['theory', 'practical', 'internal', 'gradeValue', 'status', 'tag', 'note', 'enteredAt', 'updatedAt', 'updatedBy']))
+          : onlyKeys(['theory', 'practical', 'internal', 'gradeValue', 'status', 'tag', 'note', 'questions', 'enteredAt', 'updatedAt', 'updatedBy']))
+        && validQuestionScores(d)
         && sheet.get('ownerId', '') == staff && sheet.get('status', '') in ['NotStarted', 'InProgress', 'Returned']
         && d.studentId in sheet.get('rosterIds', []) && d.candId == 'cand_' + d.studentId
         && (d.get('theory', null) == null || (d.theory is number && d.theory >= 0 && d.theory <= c.get('theory', 0)))
@@ -695,7 +724,7 @@ service cloud.firestore {
             col in ['school', 'staff', 'classes', 'assignments', 'students', 'ops_periods', 'ops_substitutions',
                     'exm_cycles', 'exm_papers', 'exm_candidates', 'com_notices', 'calendar_events',
                     'ops_attendance', 'ops_homework', 'exm_marks', 'live_classes', 'student_leaves',
-                    'exm_duties', 'set_leave_policy']
+                    'exm_duties', 'set_leave_policy', 'exm_assignments']
             // own leave requests, check-in days and regularization requests only (contract section 12)
             || (col in ['staff_leaves', 'staff_attendance', 'staff_regularizations'] && resource.data.get('staffId', '') == staff)
             // own mark sheets (EXAMS_SHEETS_RESULTS_CONTRACT.md section 1)
@@ -722,6 +751,7 @@ service cloud.firestore {
             : ((col == 'staff_leaves' && validStaffLeave(request.resource.data, staff) && !request.resource.data.keys().hasAny(['decidedBy', 'decidedAt', 'decisionNote']))
             // own check-in day: staff_attendance/{date}_{staffId}
             || (col == 'staff_attendance' && ownDay(docId, staff))
+            || (col == 'exm_assignments' && validTeacherAssignment(sid, docId, staff, true))
             // a regularization request always starts pending
             || (col == 'staff_regularizations' && ownRequest(staff) && request.resource.data.get('status', '') == 'Pending')
             // the mirrored row that puts a leave request into the admin approvals queue (always starts pending)
@@ -751,6 +781,7 @@ service cloud.firestore {
             : ((col == 'staff_leaves' && resource.data.get('staffId', '') == staff && resource.data.status == 'Pending'
                 && validStaffLeave(request.resource.data, staff) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['staffId', 'teacherId', 'createdAt', 'decidedBy', 'decidedAt', 'decisionNote']))
             || (col == 'staff_attendance' && resource.data.get('staffId', '') == staff && ownDay(docId, staff))
+            || (col == 'exm_assignments' && validTeacherAssignment(sid, docId, staff, false))
             // a regularization can be edited only while pending, and cannot be decided by its owner
             || (col == 'staff_regularizations' && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending'
                 && ownRequest(staff) && request.resource.data.get('status', '') == 'Pending')
@@ -809,8 +840,8 @@ service cloud.firestore {
           (col == 'students' && docId in myStudents())
           || (col == 'classes' && docId in myClasses())
           || col == 'school'
-          || (col in ['ops_periods', 'live_classes'] && resource.data.get('classId', '') in myClasses())
-          || (col in ['par_attendance', 'par_homework', 'par_results', 'student_leaves', 'ptm_bookings', 'ptm_requests', 'fee_claims', 'par_hw_submissions']
+          || (col in ['ops_periods', 'live_classes', 'par_exam_timetables'] && resource.data.get('classId', '') in myClasses())
+          || (col in ['par_attendance', 'par_homework', 'par_results', 'par_assignments', 'student_leaves', 'ptm_bookings', 'ptm_requests', 'fee_claims', 'par_hw_submissions']
               && resource.data.get('studentId', '') in myStudents())
           // online tests (contract 13.10): the child's copy of a published test (no answer key) and the child's answer sheet
           || (col in ['par_tests', 'par_test_submissions'] && resource.data.get('studentId', '') in myStudents())
