@@ -33,7 +33,7 @@ describe("Question-wise marks", () => {
       students: [{ id: "stu_101", name: "Aarav Sharma", grn: "G1", grade: "10", section: "B", classId: "cls_10B", roll: 1, status: "Active" }],
       assignments: [{ id: "asg_1", classId: "cls_10B", subject: "Physics", teacherId: "stf_025" }],
     });
-    const { user } = renderUI(<ExamsPage initialTab="results" />);
+    const { user } = renderUI(<ExamsPage embedded />);
     expect(screen.queryByLabelText("Theory marks for Aarav Sharma")).not.toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Question-wise marks for Aarav Sharma" }));
     const box = dialog("Aarav Sharma · Physics");

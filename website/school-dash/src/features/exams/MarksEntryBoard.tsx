@@ -64,6 +64,15 @@ export function MarksEntryBoard({ papers, candidates, marks, sheets, teaching }:
     try { await publishSubject({ paper, cls, roster, marks, teaching }); toast(`${paper.subject}: results of ${cls} published to families`); }
     catch (cause) { toast(cause instanceof Error ? cause.message : "Could not publish the results", "error"); } finally { setBusy(""); }
   };
+  /** Lock: nobody (teachers in the app, or the office here) can change the marks of these papers until they are reopened. */
+  const lock = async (list: Paper[]) => {
+    setBusy(list.length === 1 ? list[0]!.id : "all");
+    try {
+      for (const paper of list) await examAction(paper.cycleId, "lock", { paperId: paper.id, locked: true, reason: "" });
+      toast(list.length === 1 ? `${list[0]!.subject}: marks entry locked; teachers are told` : `Marks entry locked for ${list.length} subjects; teachers are told`);
+    } catch (cause) { toast(cause instanceof Error ? cause.message : "Could not lock the marks entry", "error"); } finally { setBusy(""); }
+  };
+  const lockable = subjects.filter((p) => !p.locked && !(p.published ?? []).includes(cls) && p.setupPublished !== false && p.scheduleStatus !== "Postponed" && !sheets.some((s) => s.paperId === p.id && s.classId === classId));
   const reopenNow = async () => {
     if (!reopen) return;
     setBusy(reopen.id);
@@ -74,7 +83,12 @@ export function MarksEntryBoard({ papers, candidates, marks, sheets, teaching }:
   return <div className="space-y-5">
     <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
       <div><p className="font-semibold">Marks entry</p><p className="text-sm text-on-surface-variant">Every subject of the division, with a box for each part of its paper. A mark is saved when you leave its box.</p></div>
-      <Select aria-label="Division" className="w-56" value={cls} onChange={(e) => setPicked(e.target.value)}>{classes.map((c) => <option key={c} value={c}>{c} ({candidates.filter((x) => x.cls === c).length} students)</option>)}</Select>
+      <div className="flex flex-wrap items-center gap-2">
+        {lockable.length > 0
+          ? <Button size="sm" variant="outline" disabled={!!busy} title="Teachers can no longer change the marks of these subjects" onClick={() => lock(lockable)}><Lock size={14} />{busy === "all" ? "Locking…" : `Lock marks entry (${lockable.length} subject${lockable.length === 1 ? "" : "s"})`}</Button>
+          : subjects.length > 0 && <Badge tone="neutral"><Lock size={12} />Marks entry is locked</Badge>}
+        <Select aria-label="Division" className="w-56" value={cls} onChange={(e) => setPicked(e.target.value)}>{classes.map((c) => <option key={c} value={c}>{c} ({candidates.filter((x) => x.cls === c).length} students)</option>)}</Select>
+      </div>
     </Card>
 
     {subjects.map((paper) => {
@@ -96,10 +110,12 @@ export function MarksEntryBoard({ papers, candidates, marks, sheets, teaching }:
             <Badge tone={entered === roster.length && roster.length ? "success" : "neutral"}>{entered} of {roster.length} entered</Badge>
             {sheet ? <><Badge tone={sheetTone(sheet.status)}>{sheetStatusLabel[sheet.status]}</Badge><SheetActions sheet={sheet} size="sm" /></>
               : published ? <><Badge tone="success">Published</Badge><Button size="sm" variant="outline" disabled={!!busy} onClick={() => setReopen(paper)}><LockOpen size={14} />Edit marks</Button></>
-                : locked ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setReopen(paper)}><LockOpen size={14} />Reopen</Button>
-                  : <Button size="sm" disabled={!!busy || !roster.length} aria-label={`Publish ${paper.subject}`} onClick={() => publish(paper, roster)}><Send size={14} />{busy === paper.id ? "Publishing…" : "Publish"}</Button>}
+                : <>
+                  {locked ? <><Badge tone="neutral"><Lock size={12} />Locked</Badge><Button size="sm" variant="outline" disabled={!!busy} aria-label={`Reopen ${paper.subject}`} onClick={() => setReopen(paper)}><LockOpen size={14} />Reopen</Button></>
+                    : paper.setupPublished !== false && paper.scheduleStatus !== "Postponed" && <Button size="sm" variant="outline" disabled={!!busy} aria-label={`Lock ${paper.subject}`} onClick={() => lock([paper])}><Lock size={14} />Lock</Button>}
+                  <Button size="sm" disabled={!!busy || !roster.length} aria-label={`Publish ${paper.subject}`} onClick={() => publish(paper, roster)}><Send size={14} />{busy === paper.id ? "Publishing…" : "Publish"}</Button></>}
           </div>} />
-        {readOnly && <p className="px-5 pb-3 text-xs font-medium text-on-surface-variant"><Lock size={12} className="mr-1 inline" />{sheet && locked ? sheetLockedMessage(sheet.status) : published ? "Published to families. Choose Edit marks to change a mark; the results are withdrawn until you publish again." : paper.scheduleStatus === "Postponed" ? "This paper is postponed." : "Marks entry is locked for this paper."}</p>}
+        {readOnly && <p className="px-5 pb-3 text-xs font-medium text-on-surface-variant"><Lock size={12} className="mr-1 inline" />{sheet && locked ? sheetLockedMessage(sheet.status) : published ? "Published to families. Choose Edit marks to change a mark; the results are withdrawn until you publish again." : paper.scheduleStatus === "Postponed" ? "This paper is postponed." : "Marks entry is locked: teachers cannot change these marks. Choose Reopen to allow changes, or Publish to show the results to families."}</p>}
         <div className="overflow-x-auto"><table className="w-full border-t border-outline-variant/50 text-left text-sm">
           <thead className="bg-surface-container-low text-xs text-on-surface-variant">
             {pattern && <tr><th className="sticky left-0 z-10 bg-surface-container-low px-3 pt-2" /><th />

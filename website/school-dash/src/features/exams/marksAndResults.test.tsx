@@ -50,6 +50,31 @@ describe("Marks entry: every subject, a box per question", () => {
     await user.click(await screen.findByRole("button", { name: "Publish Maths" }));
     await vi.waitFor(() => expect(callableCalls.at(-1)).toEqual(["manageExamination", expect.objectContaining({ action: "subjectPublish", paperId: "p2", classId: "cls_10A" })]));
     expect(getRow("exm_marks", "p2__cand_s1")).toMatchObject({ verified: true });
+    // wait for the publish to finish, so its write cannot land in the next test
+    expect(await screen.findByText(/Maths: results of .* published to families/)).toBeInTheDocument();
+  });
+});
+
+describe("Locking the marks entry", () => {
+  it("locks one subject, or every open subject of the division at once", async () => {
+    seed({ ...data, exm_marks: marks }); setUrl("/exams/c1?tab=marks", { id: "c1" });
+    const { user } = renderUI(<ExamDetailPage />);
+    await user.click(await screen.findByRole("button", { name: "Lock Maths" }));
+    expect(await screen.findByText("Maths: marks entry locked; teachers are told")).toBeInTheDocument();
+    await vi.waitFor(() => expect(getRow("exm_papers", "p2")).toMatchObject({ locked: true }));
+    await user.click(await screen.findByRole("button", { name: /^Lock marks entry \(/ }));
+    await vi.waitFor(() => expect(callableCalls.some(([, call]) => (call as { action: string; paperId: string }).action === "lock" && (call as { paperId: string }).paperId === "p1")).toBe(true));
+  });
+
+  it("shows a locked subject as read-only, with Reopen, and it can still be published", async () => {
+    seed({ ...data, exm_papers: [english, { ...maths, locked: true }], exm_marks: marks }); setUrl("/exams/c1?tab=marks", { id: "c1" });
+    renderUI(<ExamDetailPage />);
+    const card = await screen.findByRole("region", { name: "Maths marks" });
+    expect(card).toHaveTextContent("Marks entry is locked: teachers cannot change these marks.");
+    expect(within(card).getByLabelText("Theory marks of Asha, Maths")).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Reopen Maths" })).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Publish Maths" })).toBeEnabled();
+    expect(within(card).queryByRole("button", { name: "Lock Maths" })).not.toBeInTheDocument();
   });
 });
 

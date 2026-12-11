@@ -2,114 +2,151 @@
 import Link from "next/link";
 import { useSchoolClock } from "@/lib/useSchoolClock";
 import { useMemo, useState } from "react";
-import { ArrowRight, Bus, CheckCheck, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Download, MessageSquare, TrendingUp, UserX, UserCheck, AlertTriangle } from "lucide-react";
-import { LoadingSkeleton, Avatar, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Modal, ProgressBar, Select, Tabs, useToast } from "@/components/ui";
+import { ArrowRight, Bus, CheckCheck, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, GraduationCap, Megaphone, MessageSquare, UserPlus, UserX, UserCheck } from "lucide-react";
+import { Avatar, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Modal, ProgressBar, Select, Tabs, useToast } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
 import { cn } from "@/lib/cn";
 import { inr } from "@/lib/format";
-import { GROUPS, groupOfGrade } from "@/features/admissions/types";
 import { isTeachingStaff } from "@/features/people/staffProfiles";
+import { isWeeklyOff, runningPeriods, type CalendarEntry } from "@/features/settings/academicStructure";
+import { entriesOn, upcomingEntries, useSchoolYear } from "@/features/settings/schoolYear";
+import { useCalendarActivities } from "./activities";
 import { DashHeader } from "./DashHeader";
-import { ReasonModal, useApprovalActions, useApprovalRows } from "./approvals-shared";
+import { ReasonModal, useApprovalActions } from "./approvals-shared";
 import { CrewDecideModal } from "@/features/transport/CrewLeaveDecision";
 import type { CrewLeave } from "@/features/transport/types";
 import {
-  catOf, downloadCsv, errMsg, useHydrated, eventsOn, fmtDay, fmtSubmitted, KIND_LABEL, KIND_ORDER, MON, MONTHS, monthGrid, parse, pctOf, upcomingEvents, useEvents,
+  errMsg, fmtDay, fmtSubmitted, KIND_LABEL, KIND_ORDER, MON, MONTHS, monthGrid, parse, pctOf,
   type Alert, type Notif, type Staff, nowLocal } from "./data";
-import { admittedStudents, checkedInStaff, openAdmissionEnquiries, latestDayRecords, dayAttendance, deriveAlerts, isOverdue, pendingCount, staffOnLeave, type AttRec, type BusLite, type InvoiceLite, type LeaveLite, type LiveAlert, type PeriodLite, type SubLite } from "./logic";
+import { checkedInStaff, latestDayRecords, dayAttendance, deriveAlerts, isOverdue, staffOnLeave, type AttRec, type BusLite, type InvoiceLite, type LeaveLite, type LiveAlert, type PeriodLite, type SubLite } from "./logic";
 
 type Student = { id: string; status?: string; deleted?: boolean; admissionNumber?: string; admissionDate?: string; offerId?: string; grade?: string; section?: string; classId?: string };
 type Payment = { id: string; amount: number; date: string };
-type Invoice = InvoiceLite;
-type Enq = { id: string; stage?: string; studentId?: string; applicationId?: string };
-type App = { id: string; enquiryId?: string; studentId?: string; grade: string; status: string; testSlotId?: string; interviewSlotId?: string; panelStatus?: string | null };
-type Seat = { id: string; grade: string; capacity: number };
+type FeeInvoice = InvoiceLite & { no?: string; student?: string; grade?: string; section?: string };
+type ClassLite = { id: string; grade: string; section: string };
+type PaperLite = { id: string; cycleId: string; grade: string; subject: string; date: string; start?: string; scheduleStatus?: string };
 
-/* ---------------- KPI strip (all derived from live collections) ---------------- */
-const K = ({ label, icon, value, unit, tag, tone, href }: { label: string; icon: React.ReactNode; value: React.ReactNode; unit?: string; tag?: string; tone?: "danger" | "success" | "neutral" | "warning"; href?: string }) => {
-  const body = (
-    <Card className={cn("h-full p-4", href && "hover:bg-surface-container-low")}><div className="flex items-start justify-between gap-2 text-xs text-on-surface-variant"><span>{label}</span>{icon}</div>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-2"><span className="t-headline-md whitespace-nowrap !text-[24px] !leading-8">{value}{unit && <span className="ml-1 text-sm font-normal text-outline">{unit}</span>}</span>
-        {tag && <Badge tone={tone}>{tag}</Badge>}</div></Card>);
-  return href ? <Link href={href} className="block">{body}</Link> : body;
-};
-
-function Kpis() {
-  const { date: TODAY } = useSchoolClock();
-  const { rows: students } = useCollection<Student>("students");
-  const { rows: staff } = useCollection<Staff>("staff");
-  const { rows: att } = useCollection<AttRec>("ops_attendance", true, [["date", "==", TODAY]]);
-  const { rows: pays } = useCollection<Payment>("fee_payments", true, [["date", "==", TODAY]]);
-  const { rows: invs } = useCollection<Invoice>("fee_invoices", true, [["balance", ">", 0]]);
-  const { rows: enq } = useCollection<Enq>("adm_enquiries");
-  const { rows: apps } = useCollection<App>("adm_applications");
-  const { rows: leaves } = useCollection<LeaveLite>("staff_leaves");
-  const { rows: approvals } = useApprovalRows();
-  const activeStudents = students.filter((s) => !s.deleted && (!s.status || s.status === "Active"));
-  const active = activeStudents.length;
-  const staffAttendance = useCollection<{ id: string; staffId?: string; date?: string; in?: string; out?: string; status?: string }>("staff_attendance", true, [["date", "==", TODAY]]);
-  const checkedIn = checkedInStaff(staff, staffAttendance.rows, TODAY);
-  const classIds = new Set(activeStudents.map((student) => student.classId || (student.grade && student.section ? `cls_${student.grade}${student.section}` : "")).filter(Boolean));
-  const marked = [...latestDayRecords(att, TODAY).keys()].filter((id) => classIds.has(id)).length;
-  // today's roll: per class the latest submitted record (contract 9: newest updatedAt, ties higher period)
-  const { absent, pct: attPct } = dayAttendance(activeStudents.length ? (classIds.size ? att.filter((record) => classIds.has(record.classId)) : att) : [], TODAY);
-  // fee_payments.date is the LOCAL yyyy-mm-dd (fees todayIso), same as TODAY
-  const feesToday = pays.filter((p) => p.date === TODAY).reduce((a, p) => a + (Number(p.amount) || 0), 0);
-  const overdue = invs.filter((i) => isOverdue(i, TODAY));
-  const overdueAmt = overdue.reduce((a, i) => a + (Number(i.balance) || 0), 0);
-  // status "On leave" or an approved staff_leaves row covering today
-  const onLeave = staffOnLeave(staff, leaves, TODAY).size;
-  const pending = pendingCount(approvals);
-  const enrolled = admittedStudents(students).length;
-  const openEnquiries = openAdmissionEnquiries(enq, apps).length;
+/* ---------------- quick actions ---------------- */
+const ACTIONS = [
+  { href: "/admissions", label: "Admit student", icon: UserPlus },
+  { href: "/fees", label: "Collect fee", icon: CircleDollarSign },
+  { href: "/communication", label: "Send circular", icon: Megaphone },
+  { href: "/tasks", label: "Assign task", icon: ClipboardList },
+  { href: "/attendance", label: "Attendance", icon: UserCheck },
+  { href: "/exams", label: "Exams & results", icon: GraduationCap },
+] as const;
+function QuickActions() {
   return (
-    <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
-      <K label="Today's Attendance" icon={<UserCheck size={16} className="text-success" />} value={attPct === null ? "—" : `${attPct.toFixed(1)}%`}
-        tag={classIds.size ? `${marked} / ${classIds.size} classes marked` : attPct === null ? (active ? "Not marked yet" : "No students") : `${absent} Absent`} tone={attPct === null ? "neutral" : absent ? "danger" : "success"} />
-      <K label="Fee Collections" href="/fees" icon={<CircleDollarSign size={16} />} value={inr(feesToday)} tag="Today" tone="success" />
-      <K label="Fees Overdue" href="/fees" icon={<AlertTriangle size={16} className="text-error" />} value={inr(overdueAmt)} tag={`${overdue.length} Account${overdue.length === 1 ? "" : "s"}`} tone={overdue.length ? "danger" : "success"} />
-      <K label="Admissions Enquiries" href="/admissions" icon={<TrendingUp size={16} className="text-secondary" />} value={openEnquiries} tag={`${enrolled} Enrolled`} tone="success" />
-      <K label="Staff on Leave" href="/staff" icon={<UserX size={16} className="text-warning" />} value={onLeave} unit={`/${staff.length}`} tag={`${checkedIn} Checked in`} tone={onLeave ? "warning" : "success"} />
-      <K label="Pending Approvals" href="/approvals" icon={<ClipboardList size={16} />} value={pending} tag={pending ? "Action needed" : "All clear"} tone={pending ? "danger" : "success"} />
-    </div>
+    <nav aria-label="Quick actions" className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      {ACTIONS.map(({ href, label, icon: I }) => (
+        <Link key={href} href={href} className="flex items-center gap-2.5 rounded-xl border border-outline-variant/60 bg-surface px-3.5 py-3 text-sm font-semibold hover:bg-surface-container-low">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><I size={16} /></span>{label}</Link>))}
+    </nav>
   );
 }
 
-/* ---------------- admissions pipeline (adm_enquiries / adm_applications / adm_seats) ---------------- */
-function Pipeline() {
-  const enquiries = useCollection<Enq>("adm_enquiries");
-  const applications = useCollection<App>("adm_applications");
-  const students = useCollection<Student>("students");
-  const seats = useCollection<Seat>("adm_seats");
-  const toast = useToast();
-  const ready = useHydrated() && enquiries.ready && applications.ready && students.ready && seats.ready;
-  if (!ready) return <LoadingSkeleton variant="card" label="Loading admission pipeline…" className="mb-6 min-h-64" />;
-  const open = openAdmissionEnquiries(enquiries.rows, applications.rows);
-  const admitted = admittedStudents(students.rows);
-  const capacity = GROUPS.map((group) => ({
-    label: `${group.label} (${group.sub})`,
-    enrolled: admitted.filter((student) => (!student.status || student.status === "Active") && groupOfGrade(student.grade || "") === group.id).length,
-    cap: seats.rows.filter((seat) => groupOfGrade(seat.grade) === group.id).reduce((total, seat) => total + (Number(seat.capacity) || 0), 0),
-  })).filter((row) => row.cap > 0 || row.enrolled > 0);
-  return <Card className="mb-6 p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold">Admissions overview</h2>
-      <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => {
-        downloadCsv("admissions-overview.csv", [["Metric", "Count"], ["Open enquiries", open.length], ["Admitted students", admitted.length]]);
-        toast("Admissions overview exported");
-      }}><Download size={14} />Export overview</Button><Link href="/admissions"><Button size="sm" variant="secondary">Manage admissions</Button></Link></div>
-    </div>
-    <p className="mt-1 text-sm text-on-surface-variant">Admission requests and students saved through the current admission process.</p>
-    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-      <Link href="/admissions" className="rounded-lg border border-outline-variant/60 bg-surface-container-low p-4 hover:border-secondary/30"><p className="text-xs font-semibold text-on-surface-variant">Open enquiries</p><p className="mt-2 text-2xl font-semibold">{open.length}</p><p className="mt-2 text-xs text-on-surface-variant">Converted admission requests are excluded.</p></Link>
-      <Link href="/admissions/admission" className="rounded-lg border border-secondary/20 bg-info-container/40 p-4 hover:border-secondary/40"><p className="text-xs font-semibold text-on-surface-variant">Admitted students</p><p className="mt-2 text-2xl font-semibold">{admitted.length}</p><p className="mt-2 text-xs text-on-surface-variant">Includes direct admissions and converted enquiries.</p></Link>
-    </div>
-    <h3 className="mt-6 font-semibold">Admission intake capacity</h3>
-    {!capacity.length ? <p className="mt-3 text-sm text-on-surface-variant">No intake capacity configured.</p> : <div className="mt-3 space-y-3">{capacity.map((row) => <div key={row.label}>
-      <div className="flex flex-wrap justify-between gap-2 text-sm"><span>{row.label}</span><span className="text-xs tabular-nums">{row.enrolled} / {row.cap || "Not configured"} active admitted students</span></div>
-      {row.cap > 0 && <ProgressBar value={Math.min(100, Math.round(pctOf(row.enrolled, row.cap)))} tone={row.enrolled > row.cap ? "muted" : "brand"} className="mt-1" />}
-    </div>)}</div>}
-  </Card>;
+/* ---------------- today at school (attendance, staff, cover, exams) ---------------- */
+const t12 = (t?: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); if (!m) return t ?? ""; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`; };
+const Fact = ({ label, value, note, tone, href }: { label: string; value: React.ReactNode; note: string; tone?: "danger" | "success" | "neutral" | "warning"; href?: string }) => {
+  const body = <div className={cn("h-full rounded-lg bg-surface-container-low p-3", href && "hover:bg-surface-container")}>
+    <p className="text-xs text-on-surface-variant">{label}</p>
+    <p className="mt-1 text-xl font-semibold">{value}</p>
+    <Badge tone={tone} className="mt-1">{note}</Badge></div>;
+  return href ? <Link href={href} className="block">{body}</Link> : body;
+};
+function TodayAtSchool() {
+  const { date: TODAY } = useSchoolClock();
+  const { rows: students } = useCollection<Student>("students");
+  const { rows: classes } = useCollection<ClassLite>("classes");
+  const { rows: staff } = useCollection<Staff>("staff");
+  const { rows: att } = useCollection<AttRec>("ops_attendance", true, [["date", "==", TODAY]]);
+  const { rows: staffAtt } = useCollection<{ id: string; staffId?: string; date?: string; in?: string; out?: string; status?: string }>("staff_attendance", true, [["date", "==", TODAY]]);
+  const { rows: leaves } = useCollection<LeaveLite>("staff_leaves");
+  const { rows: periods } = useCollection<PeriodLite>("ops_periods");
+  const { rows: subs } = useCollection<SubLite>("ops_substitutions");
+  const { rows: papers } = useCollection<PaperLite>("exm_papers", true, [["date", "==", TODAY]]);
+  const activeStudents = students.filter((s) => !s.deleted && (!s.status || s.status === "Active"));
+  const classIds = new Set(activeStudents.map((s) => s.classId || (s.grade && s.section ? `cls_${s.grade}${s.section}` : "")).filter(Boolean));
+  const markedIds = new Set([...latestDayRecords(att, TODAY).keys()].filter((id) => classIds.has(id)));
+  const { absent, pct } = dayAttendance(activeStudents.length ? (classIds.size ? att.filter((r) => classIds.has(r.classId)) : att) : [], TODAY);
+  const nameOf = (id: string) => { const c = classes.find((x) => x.id === id); return c ? `${c.grade}-${c.section}` : id.replace(/^cls_/, ""); };
+  const unmarked = [...classIds].filter((id) => !markedIds.has(id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
+  const onLeave = staffOnLeave(staff, leaves, TODAY).size;
+  const checkedIn = checkedInStaff(staff, staffAtt, TODAY);
+  const cover = deriveAlerts({ today: TODAY, staff, leaves, periods, subs, invoices: [], buses: [] }).filter((a) => a.kind === "substitute" && a.status === "open").length;
+  const exams = papers.filter((p) => p.date === TODAY && p.scheduleStatus !== "Cancelled" && p.scheduleStatus !== "Postponed").sort((a, b) => `${a.start}`.localeCompare(`${b.start}`) || `${a.grade}`.localeCompare(`${b.grade}`, undefined, { numeric: true }));
+  return (
+    <Card className="mb-6 p-5">
+      <section aria-label="Today at school">
+        <h2 className="font-semibold">Today at school</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Fact label="Student attendance" href="/attendance" value={pct === null ? "—" : `${pct.toFixed(1)}%`}
+            note={pct === null ? (activeStudents.length ? "Not marked yet" : "No students") : `${absent} absent`} tone={pct === null ? "neutral" : absent ? "danger" : "success"} />
+          <Fact label="Classes marked" href="/attendance" value={<>{markedIds.size}<span className="ml-1 text-sm font-normal text-outline">/ {classIds.size}</span></>}
+            note={unmarked.length ? `${unmarked.length} to mark` : classIds.size ? "All marked" : "No classes"} tone={unmarked.length ? "warning" : "success"} />
+          <Fact label="Staff checked in" href="/staff" value={<>{checkedIn}<span className="ml-1 text-sm font-normal text-outline">/ {staff.length}</span></>}
+            note={`${onLeave} on leave`} tone={onLeave ? "warning" : "success"} />
+          <Fact label="Periods needing cover" value={cover} note={cover ? "Assign a substitute" : "All covered"} tone={cover ? "danger" : "success"} />
+        </div>
+        {unmarked.length > 0 && <div className="mt-4">
+          <p className="text-xs font-semibold text-on-surface-variant">Attendance not marked</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {unmarked.slice(0, 12).map((id) => <Link key={id} href={`/classes/${id}`} className="rounded-full border border-outline-variant/60 px-2.5 py-0.5 text-xs hover:bg-surface-container-low">{nameOf(id)}</Link>)}
+            {unmarked.length > 12 && <span className="px-1 py-0.5 text-xs text-outline">+{unmarked.length - 12} more</span>}</div></div>}
+        <div className="mt-4">
+          <p className="text-xs font-semibold text-on-surface-variant">Exams today</p>
+          {exams.length === 0 ? <p className="mt-1.5 text-sm text-outline">No exam papers today.</p> : <ul className="mt-1.5 divide-y divide-outline-variant/40">
+            {exams.map((p) => <li key={p.id}><Link href={`/exams/${p.cycleId}`} className="flex items-center justify-between gap-3 py-2 text-sm hover:text-primary">
+              <span className="min-w-0 truncate"><span className="font-semibold">Grade {p.grade}</span> · {p.subject}</span>
+              <span className="shrink-0 font-mono text-xs text-outline">{t12(p.start)}</span></Link></li>)}</ul>}
+        </div>
+      </section>
+    </Card>
+  );
+}
+
+/* ---------------- fees summary (fee_payments / fee_invoices) ---------------- */
+const Fig = ({ label, value, tone }: { label: string; value: string; tone?: string }) => <div><p className="text-xs text-on-surface-variant">{label}</p><p className={cn("mt-0.5 text-lg font-semibold", tone)}>{value}</p></div>;
+function FeesSummary() {
+  const { date: TODAY } = useSchoolClock();
+  const monthStart = `${TODAY.slice(0, 7)}-01`;
+  const monthEnd = `${TODAY.slice(0, 7)}-31`;
+  // fee_payments.date is the LOCAL yyyy-mm-dd (fees todayIso), same as TODAY
+  const { rows: pays } = useCollection<Payment>("fee_payments", true, [["date", ">=", monthStart]]);
+  const { rows: invs } = useCollection<FeeInvoice>("fee_invoices", true, [["balance", ">", 0]]);
+  const sum = (xs: number[]) => xs.reduce((a, x) => a + (Number(x) || 0), 0);
+  const month = pays.filter((p) => p.date >= monthStart && p.date <= monthEnd);
+  const collectedToday = sum(month.filter((p) => p.date === TODAY).map((p) => p.amount));
+  const collectedMonth = sum(month.map((p) => p.amount));
+  const outstanding = sum(invs.map((i) => i.balance));
+  const overdue = invs.filter((i) => isOverdue(i, TODAY)).sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+  const overdueAmt = sum(overdue.map((i) => i.balance));
+  // still to collect on invoices due by the end of this month (overdue ones included)
+  const dueByMonthEnd = sum(invs.filter((i) => isOverdue(i, TODAY) || (!!i.due && i.due <= monthEnd)).map((i) => i.balance));
+  const target = collectedMonth + dueByMonthEnd;
+  return (
+    <Card className="mb-6 p-5">
+      <section aria-label="Fees summary">
+        <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Fees summary</h2><Link href="/fees" className="flex items-center gap-1 text-xs font-semibold text-primary">Open fees <ArrowRight size={12} /></Link></div>
+        <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Fig label="Collected today" value={inr(collectedToday)} />
+          <Fig label={`Collected in ${MONTHS[Number(TODAY.slice(5, 7)) - 1]}`} value={inr(collectedMonth)} />
+          <Fig label="Outstanding" value={inr(outstanding)} />
+          <Fig label="Overdue" value={inr(overdueAmt)} tone={overdue.length ? "text-error" : undefined} />
+        </div>
+        <div className="mt-4">
+          <div className="mb-1 flex justify-between text-xs text-on-surface-variant"><span>Collected this month against what is due by month end</span><span className="font-mono">{target ? `${Math.round(pctOf(collectedMonth, target))}%` : "—"}</span></div>
+          <ProgressBar value={pctOf(collectedMonth, target)} tone="success" />
+        </div>
+        <p className="mt-4 text-xs font-semibold text-on-surface-variant">Overdue accounts{overdue.length ? ` (${overdue.length})` : ""}</p>
+        {overdue.length === 0 ? <p className="mt-1.5 text-sm text-outline">No overdue accounts.</p> : <ul className="mt-1.5 divide-y divide-outline-variant/40">
+          {overdue.slice(0, 5).map((i) => <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span className="min-w-0 truncate"><span className="font-semibold">{i.student || i.no || i.id}</span>{i.grade && <span className="text-outline"> · {i.grade}{i.section ? `-${i.section}` : ""}</span>}</span>
+            <span className="shrink-0 text-right"><span className="font-semibold text-error">{inr(Number(i.balance) || 0)}</span>{i.due && <span className="ml-2 font-mono text-xs text-outline">due {fmtDay(i.due)}</span>}</span></li>)}</ul>}
+        {overdue.length > 5 && <Link href="/fees" className="mt-2 inline-block text-xs font-semibold text-primary">See all {overdue.length} overdue accounts</Link>}
+      </section>
+    </Card>
+  );
 }
 
 /* ---------------- approvals inbox ---------------- */
@@ -222,44 +259,58 @@ function Alerts() {
   );
 }
 
-/* ---------------- academic milestones ---------------- */
-function Milestones() {
+/* ---------------- academic calendar (the year set in Settings, and the events added by hand) ---------------- */
+const KIND: Record<CalendarEntry["kind"], { name: string; dot: string; chip: string }> = {
+  exam: { name: "Exam", dot: "bg-warning", chip: "bg-warning-container text-on-surface" },
+  holiday: { name: "Holiday", dot: "bg-success", chip: "bg-success-container text-success" },
+  term: { name: "Term", dot: "bg-secondary", chip: "bg-info-container text-secondary" },
+  event: { name: "Event", dot: "bg-violet-500", chip: "bg-violet-100 text-violet-800" },
+  meeting: { name: "Meeting", dot: "bg-sky-500", chip: "bg-sky-100 text-sky-800" },
+  live: { name: "Live class", dot: "bg-pink-500", chip: "bg-pink-100 text-pink-800" },
+};
+function YearCalendarCard() {
   const { date: TODAY } = useSchoolClock();
-  const { rows: events } = useEvents();
-  const [mode, setMode] = useState<"month" | "agenda">("month");
+  const year = useSchoolYear();
+  const activities = useCalendarActivities();
   const [ym, setYm] = useState(() => { const d = parse(TODAY); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [pick, setPick] = useState<string | null>(null);
   const grid = useMemo(() => monthGrid(ym.y, ym.m), [ym]);
-  const published = events.filter((e) => e.status === "published");
-  const list = pick ? eventsOn(published, pick) : upcomingEvents(published, TODAY).slice(0, 5);
+  const entries = [...year.entries, ...activities.entries];
+  const list = pick ? entriesOn(entries, pick) : upcomingEntries(entries, TODAY).slice(0, 6);
+  const terms = runningPeriods(year.hierarchies, TODAY);
   const shift = (d: number) => setYm((x) => { const n = x.m + d; return n < 0 ? { y: x.y - 1, m: 11 } : n > 11 ? { y: x.y + 1, m: 0 } : { ...x, m: n }; });
   return (
     <Card className="p-5">
-      <div className="flex items-start justify-between gap-2">
-        <div><h2 className="font-semibold">Academic Milestones</h2><p className="text-xs text-outline">{MONTHS[ym.m]!.slice(0, 3)} {ym.y}</p></div>
-        <div className="flex rounded bg-surface-container p-0.5 text-xs font-semibold" role="tablist">
-          {(["month", "agenda"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("cursor-pointer rounded px-3 py-1 capitalize", mode === m ? "bg-surface-container-lowest shadow-card" : "text-on-surface-variant")}>{m}</button>)}</div>
-      </div>
-      {mode === "month" && (<>
+      <section aria-label="Academic calendar">
+        <div className="flex items-start justify-between gap-2">
+          <div><h2 className="font-semibold">Academic calendar</h2>
+            <p className="text-xs text-outline">{year.dates ? `${fmtDay(year.dates.start)} – ${fmtDay(year.dates.end)}` : "The academic year has no dates yet"}{terms.length ? ` · ${terms.join(", ")}` : ""}</p></div>
+          <Link href="/calendar" className="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">Open <ArrowRight size={12} /></Link>
+        </div>
+        {year.ready && !year.dates && entries.length === 0 && <p className="mt-3 rounded-lg bg-warning-container/60 p-3 text-sm">Nothing is set for the year. <Link href="/settings?section=year" className="font-semibold text-secondary hover:underline">Set the academic year</Link>.</p>}
         <div className="mt-3 flex items-center justify-between text-sm font-semibold"><span>{MONTHS[ym.m]} {ym.y}</span>
           <span><button aria-label="Previous month" onClick={() => shift(-1)} className="cursor-pointer p-1"><ChevronLeft size={16} /></button><button aria-label="Next month" onClick={() => shift(1)} className="cursor-pointer p-1"><ChevronRight size={16} /></button></span></div>
         <div className="mt-2 grid grid-cols-7 gap-y-1 text-center text-xs">
           {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className="py-1 font-mono text-outline">{d}</span>)}
-          {grid.map((c) => { const evs = eventsOn(published, c.iso); const isToday = c.iso === TODAY, isPick = c.iso === pick; return (
-            <button key={c.iso} onClick={() => setPick(isPick ? null : c.iso)} aria-label={`${fmtDay(c.iso)}${evs.length ? `, ${evs.length} events` : ""}`}
-              className={cn("relative mx-auto grid size-8 cursor-pointer place-items-center rounded-lg", !c.inMonth && "text-outline/40", c.dow > 4 && c.inMonth && "text-error",
-                isToday && "bg-secondary font-bold !text-on-secondary", isPick && !isToday && "bg-info-container font-bold !text-secondary")}>
-              {c.day}{evs.length > 0 && <span className={cn("absolute bottom-0.5 size-1 rounded-full", catOf(evs[0]!.category).dot, isToday && "!bg-white")} />}</button>); })}
+          {grid.map((c) => { const on = entriesOn(entries, c.iso); const off = isWeeklyOff(c.iso, year.schoolOff); const isToday = c.iso === TODAY, isPick = c.iso === pick;
+            const mark = on.find((e) => e.kind === "holiday") ?? on.find((e) => e.kind === "exam") ?? on[0]; return (
+            <button key={c.iso} onClick={() => setPick(isPick ? null : c.iso)} aria-label={`${fmtDay(c.iso)}${on.length ? `: ${on.map((e) => e.label).join(", ")}` : ""}`}
+              className={cn("relative mx-auto grid size-8 cursor-pointer place-items-center rounded-lg", !c.inMonth && "text-outline/40", off && c.inMonth && "text-outline",
+                mark?.kind === "holiday" && c.inMonth && "bg-success-container/70", mark?.kind === "exam" && c.inMonth && "bg-warning-container/70",
+                isToday && "!bg-secondary font-bold !text-on-secondary", isPick && !isToday && "!bg-info-container font-bold !text-secondary")}>
+              {c.day}{mark && <span className={cn("absolute bottom-0.5 size-1 rounded-full", KIND[mark.kind].dot, isToday && "!bg-white")} />}</button>); })}
         </div>
-      </>)}
-      <div className="mt-4 space-y-2">
-        {pick && <p className="flex items-center justify-between text-xs font-semibold text-on-surface-variant">Events on {fmtDay(pick)}<button className="cursor-pointer text-secondary" onClick={() => setPick(null)}>Clear</button></p>}
-        {list.length === 0 && <p className="rounded-lg bg-surface-container-low p-3 text-sm text-outline">No events {pick ? "on this day" : "scheduled"}.</p>}
-        {list.map((e) => { const d = parse(e.start); return (
-          <Link key={e.id} href="/calendar" className="flex items-center gap-3 rounded-lg bg-surface-container-low p-2.5 hover:bg-surface-container">
-            <span className={cn("grid w-11 shrink-0 place-items-center rounded py-1 text-center", catOf(e.category).chip)}><span className="text-[10px] font-bold">{MON[d.getMonth()]}</span><span className="text-base font-bold leading-4">{String(d.getDate()).padStart(2, "0")}</span></span>
-            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{e.title}</span><span className="block truncate text-xs text-outline">{e.desc || e.venue}</span></span></Link>); })}
-      </div>
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-on-surface-variant">{(["exam", "holiday", "term", "event", "meeting", "live"] as const).map((k) => <span key={k} className="flex items-center gap-1"><span className={cn("size-2 rounded-full", KIND[k].dot)} />{KIND[k].name}</span>)}</div>
+        <div className="mt-4 space-y-2">
+          <p className="flex items-center justify-between text-xs font-semibold text-on-surface-variant">{pick ? `On ${fmtDay(pick)}` : "Coming up"}{pick && <button className="cursor-pointer text-secondary" onClick={() => setPick(null)}>Clear</button>}</p>
+          {list.length === 0 && <p className="rounded-lg bg-surface-container-low p-3 text-sm text-outline">{pick ? "Nothing on this day." : "Nothing coming up."}</p>}
+          {list.map((e) => { const d = parse(e.start); const last = e.end && e.end !== e.start ? e.end : ""; return (
+            <Link key={e.key} href="/calendar" className="flex items-center gap-3 rounded-lg bg-surface-container-low p-2.5 hover:bg-surface-container">
+              <span className={cn("grid w-11 shrink-0 place-items-center rounded py-1 text-center", KIND[e.kind].chip)}><span className="text-[10px] font-bold">{MON[d.getMonth()]}</span><span className="text-base font-bold leading-4">{String(d.getDate()).padStart(2, "0")}</span></span>
+              <span className="min-w-0"><span className="block truncate text-sm font-semibold">{e.label}{e.kind === "term" ? " begins" : ""}</span>
+                <span className="block truncate text-xs text-outline">{[KIND[e.kind].name, last ? `to ${fmtDay(last)}` : "", e.tag].filter(Boolean).join(" · ")}</span></span></Link>); })}
+        </div>
+      </section>
     </Card>
   );
 }
@@ -268,10 +319,10 @@ export function DashboardView() {
   return (
     <>
       <DashHeader active="dashboard" />
-      <Kpis />
+      <QuickActions />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0"><Pipeline /><ApprovalsInbox /></div>
-        <div className="min-w-0"><Alerts /><Milestones /></div>
+        <div className="min-w-0"><TodayAtSchool /><FeesSummary /><ApprovalsInbox /></div>
+        <div className="min-w-0"><Alerts /><YearCalendarCard /></div>
       </div>
     </>
   );

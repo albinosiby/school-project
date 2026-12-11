@@ -1,13 +1,16 @@
 "use client";
+// Invigilation of an exam (exm_duties, data contract section 12.3): for each paper, who invigilates and how many
+// minutes before the paper they report. Nothing else is asked: the first teacher assigned is the paper's chief
+// invigilator (exm_papers.invigilatorId), the others are invigilators; the reporting time is the paper's start less
+// the minutes chosen, the same for everyone on the paper. Teachers see their duties in the app and are notified.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, Search, X } from "lucide-react";
 import { teachingStaff } from "@/features/ops/shared";
-// Exams > Exam duties: invigilation allocation per paper (exm_duties, data contract section 12.3).
-// The paper's chief invigilator (exm_papers.invigilatorId) is shown as its Chief row; editing it updates the paper.
-import { useMemo, useState } from "react";
-import { AlertTriangle, Plus, Printer, Trash2, UserPlus } from "lucide-react";
-import { examAction } from "./examService";
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, useToast } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, Select, useToast } from "@/components/ui";
+import { compareGrades } from "@/lib/academicStreams";
 import { useCollection } from "@/lib/useCollection";
 import { fmtDate } from "@/lib/format";
+import { examAction } from "./examService";
 import { labelToClassId, fromMin, paperEnd, rosterOf, studentIdOf, staffClashes, toMin, type Slot, type StudentRow } from "./logic";
 import type { Candidate, Cycle, Paper } from "./types";
 
@@ -17,12 +20,21 @@ export type Duty = {
   grade: string; subject: string; code: string; classIds: string[]; candidates: number; status: "upcoming" | "completed"; reportBy: string; note?: string; createdAt: string;
 };
 type StaffRow = { id: string; name: string; department: string; staffRole?: string; status?: string };
-const ROLES: DutyRole[] = ["Chief Invigilator", "Invigilator", "Reliever"];
+/** The teacher's own notes on a duty (teacher app, ed_duty_state/{dutyId}_{staffId}); `swap` is set while a swap is asked for. */
+type DutyState = { id: string; dutyId?: string; teacherId?: string; swap?: string; swapWith?: string; swapReason?: string; swapDecision?: string; swapGivenTo?: string; swapDecidedAt?: string; updatedAt?: string };
+/** someone on a paper: a duty, or the paper's chief when the paper names one without a duty of its own */
+type Entry = { key: string; staffId: string; duty?: Duty };
 
-const t12 = (t?: string) => { if (!t || !t.includes(":")) return "--:--"; const [h, m] = t.split(":").map(Number); return `${String(h % 12 || 12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
-/** draft papers may have no date yet */
-const dateLabel = (d?: string) => (d ? fmtDate(d) : "Date TBD");
+const MINUTES = [10, 15, 20, 30, 45, 60];
+const DEFAULT_MINUTES = 30;
+const t12 = (t?: string) => { if (!t || !t.includes(":")) return "--:--"; const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
+const gradeName = (g: string) => (/^\d+$/.test(g) ? `Grade ${g}` : g);
+/** "Term exam 2" of "Term exam 2 · Secondary classes": one exam of the year is one cycle per set of grades */
+const examName = (c: Cycle) => c.title.split(" · ")[0] ?? c.title;
 const classOf = (c: Candidate) => c.classId || labelToClassId(c.cls);
+
+/** one line of the table: a paper, or one division of it when the paper is sat by more than one division */
+type Row = { key: string; p: Paper; div?: { id: string; name: string }; count: number };
 
 export function ExamDuties({ cycles, papers, defaultCycleId, initialGrade = "all" }: { cycles: Cycle[]; papers: Paper[]; defaultCycleId: string; initialGrade?: string }) {
   const toast = useToast();
@@ -31,167 +43,219 @@ export function ExamDuties({ cycles, papers, defaultCycleId, initialGrade = "all
   const students = useCollection<StudentRow>("students").rows;
   const cands = useMemo(() => rosterOf(candRows, students), [candRows, students]);
   const staff = teachingStaff(useCollection<StaffRow>("staff").rows);
-  const [cycleId, setCycleId] = useState("");
+  const states = useCollection<DutyState>("ed_duty_state");
+  const [exam, setExam] = useState("");
   const [grade, setGrade] = useState(initialGrade);
-  const [form, setForm] = useState<{ paper: Paper; edit?: Duty } | null>(null);
-  const [del, setDel] = useState<Duty | null>(null);
-  const [print, setPrint] = useState(false);
-  const curId = cycleId || defaultCycleId;
+  const [busy, setBusy] = useState("");
+  /** minutes chosen for a line nobody is assigned to yet */
+  const [chosen, setChosen] = useState<Record<string, number>>({});
+  /** the Exams & Results page: every exam of the year, so the exam is chosen first, then one of its grades */
+  const picker = cycles.length > 1;
+  const examNames = [...new Set(cycles.map(examName))];
+  const [today] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10));
+  const examCards = examNames.map((n) => {
+    const ids = new Set(cycles.filter((c) => examName(c) === n).map((c) => c.id));
+    const own = papers.filter((p) => ids.has(p.cycleId) && !["Postponed", "Cancelled"].includes(p.scheduleStatus || ""));
+    const days = own.map((p) => p.date).filter(Boolean).sort(), start = days[0] ?? "", end = days[days.length - 1] ?? "";
+    return { name: n, start, end, papers: own.length, grades: new Set(own.map((p) => p.grade)).size, open: own.filter((p) => !p.invigilatorId && !duties.rows.some((d) => d.paperId === p.id)).length,
+      state: !start ? "" : today < start ? "Upcoming" : today > end ? "Over" : "Ongoing" };
+  });
+  const examCycles = picker ? cycles.filter((c) => examName(c) === exam) : cycles.filter((c) => c.id === defaultCycleId);
+  /** opened for one grade (the exam page of a grade): no choice of grade, only of its divisions */
+  const oneGrade = initialGrade !== "all";
   const name = (id?: string) => staff.find((s) => s.id === id)?.name ?? (id || "");
+  const sitting = (p: Paper) => p.studentIds ? cands.filter((candidate) => p.studentIds!.includes(studentIdOf(candidate))) : p.classIds?.length ? cands.filter((c) => p.classIds!.includes(classOf(c))) : cands.filter((c) => c.grade === p.grade);
 
-  const candidatesOf = (p: Paper) => p.studentIds ? cands.filter((candidate) => p.studentIds!.includes(studentIdOf(candidate))).length : p.classIds?.length ? cands.filter((c) => p.classIds!.includes(classOf(c))).length : cands.filter((c) => c.grade === p.grade).length;
-
-  // every assignment in every cycle, timed from the paper (duty rows keep a copy for the teacher app)
+  // everyone's time on every paper of every exam: a teacher is offered only for papers at which they are free
   const slots: Slot[] = useMemo(() => {
     const byId = new Map(papers.map((p) => [p.id, p]));
     const out: Slot[] = [];
-    for (const p of papers) if (p.invigilatorId) out.push({ key: `chief_${p.id}`, staffId: p.invigilatorId, paperId: p.id, date: p.date, start: p.start, end: paperEnd(p), label: `Grade ${p.grade} ${p.subject}` });
+    for (const p of papers) if (p.invigilatorId) out.push({ key: `chief_${p.id}`, staffId: p.invigilatorId, paperId: p.id, date: p.date, start: p.start, end: paperEnd(p), label: `${gradeName(p.grade)} ${p.subject}` });
     for (const d of duties.rows) {
       const p = byId.get(d.paperId);
-      out.push({ key: d.id, staffId: d.staffId, paperId: d.paperId, date: p?.date ?? d.date, start: p?.start ?? d.start, end: p ? paperEnd(p) : d.end, label: p ? `Grade ${p.grade} ${p.subject}` : `Grade ${d.grade} ${d.subject}` });
+      out.push({ key: d.id, staffId: d.staffId, paperId: d.paperId, date: p?.date ?? d.date, start: p?.start ?? d.start, end: p ? paperEnd(p) : d.end, label: p ? `${gradeName(p.grade)} ${p.subject}` : `${gradeName(d.grade)} ${d.subject}` });
     }
     return out;
   }, [papers, duties.rows]);
-  /** Other assignments of this staff member on the same date with overlapping time (other papers only). */
-  const clashes = (staffId: string, p: Pick<Paper, "id" | "date" | "start"> & { end: string }, exceptKey?: string) => staffClashes(slots, staffId, p, exceptKey);
+  const clashes = (staffId: string, p: Paper) => staffClashes(slots, staffId, { ...p, end: paperEnd(p) });
 
-  const cyclePapers = papers.filter((p) => p.cycleId === curId && !["Postponed", "Cancelled"].includes(p.scheduleStatus || ""));
-  const grades = [...new Set(cyclePapers.map((p) => p.grade))].sort((a, b) => +a - +b);
-  const view = cyclePapers.filter((p) => grade === "all" || p.grade === grade).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.start ?? "").localeCompare(b.start ?? "") || +a.grade - +b.grade);
-  const dutiesOf = (p: Paper) => duties.rows.filter((d) => d.paperId === p.id).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.hall ?? "").localeCompare(b.hall ?? ""));
-  const cycleDuties = duties.rows.filter((d) => cyclePapers.some((p) => p.id === d.paperId));
-  const dutySummary = staff.map((s) => {
-    const assigned = cyclePapers.filter((p) => p.invigilatorId === s.id || cycleDuties.some((d) => d.paperId === p.id && d.staffId === s.id));
-    return { ...s, count: assigned.length, hours: assigned.reduce((sum, p) => sum + p.duration, 0), chief: assigned.filter((p) => p.invigilatorId === s.id).length };
-  }).filter((s) => s.count > 0);
-  const noChief = cyclePapers.filter((p) => !p.invigilatorId).length;
-  const clashCount = cyclePapers.reduce((n, p) => n + (p.invigilatorId && clashes(p.invigilatorId, { ...p, end: paperEnd(p) }, `chief_${p.id}`).length ? 1 : 0)
-    + dutiesOf(p).filter((d) => clashes(d.staffId, { ...p, end: paperEnd(p) }, d.id).length).length, 0);
-
-  const setChief = async (p: Paper, staffId: string) => {
-    try {
-      if (!staffId) await examAction(p.cycleId, "schedule", { changes: [{ paperId: p.id, revision: p.scheduleRevision || 0, date: p.date, start: p.start, duration: p.duration, venue: p.venue, invigilatorId: "", scheduleStatus: "Scheduled" }], reason: "Chief invigilator cleared", notify: true });
-      else await examAction(p.cycleId, "duty", { paperId: p.id, dutyId: `chief_${p.id}`, staffId, role: "Chief Invigilator", hall: p.venue, venue: p.venue, candidates: candidatesOf(p) });
-      toast(staffId ? `${name(staffId)} is chief invigilator; teacher notified` : "Chief invigilator cleared");
-    } catch (e) { toast(e instanceof Error ? e.message : "Could not update the paper", "error"); }
+  const cyclePapers = papers.filter((p) => examCycles.some((c) => c.id === p.cycleId) && !["Postponed", "Cancelled"].includes(p.scheduleStatus || ""));
+  const grades = [...new Set(cyclePapers.map((p) => p.grade))].sort(compareGrades);
+  const shownGrade = grade === "all" || grades.includes(grade) ? grade : "all";
+  const view = cyclePapers.filter((p) => (shownGrade === "all" ? !picker : p.grade === shownGrade)).sort((a, b) => (a.date || "9").localeCompare(b.date || "9") || (a.start ?? "").localeCompare(b.start ?? "") || compareGrades(a.grade, b.grade));
+  const allRows: Row[] = view.flatMap((p) => {
+    const who = sitting(p), by = new Map<string, { id: string; name: string; count: number }>();
+    for (const c of who) { const id = classOf(c), d = by.get(id) ?? { id, name: c.section || c.cls.split("-").pop() || "", count: 0 }; d.count++; by.set(id, d); }
+    const divs = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return divs.length < 2 ? [{ key: p.id, p, count: who.length }] : divs.map((d) => ({ key: `${p.id}|${d.id}`, p, div: d, count: d.count }));
+  });
+  const divisions = shownGrade === "all" ? [] : [...new Set(allRows.flatMap((r) => (r.div ? [r.div.name] : [])))].sort();
+  const rows = allRows;
+  // one grade with more than one division: each division is listed on its own, under its name
+  const groups = divisions.length > 1
+    ? [...divisions.map((d) => ({ title: `${gradeName(shownGrade)} ${d}`, list: rows.filter((r) => r.div?.name === d) })), { title: `${gradeName(shownGrade)}: all divisions together`, list: rows.filter((r) => !r.div) }].filter((g) => g.list.length)
+    : [{ title: "", list: rows }];
+  const titleOf = (r: Row) => `${r.p.subject}, ${gradeName(r.p.grade)}${r.div ? ` ${r.div.name}` : ""}`;
+  /** a duty without classes, or with all of the paper's, covers every division */
+  const entriesOf = (r: Row): Entry[] => {
+    const p = r.p;
+    const own = duties.rows.filter((d) => d.paperId === p.id && (!r.div || !d.classIds?.length || d.classIds.includes(r.div.id)))
+      .sort((a, b) => (a.role === "Chief Invigilator" ? 0 : 1) - (b.role === "Chief Invigilator" ? 0 : 1) || name(a.staffId).localeCompare(name(b.staffId)));
+    return [...(p.invigilatorId && !duties.rows.some((d) => d.paperId === p.id && d.staffId === p.invigilatorId) ? [{ key: `paper_${p.id}`, staffId: p.invigilatorId }] : []), ...own.map((d) => ({ key: d.id, staffId: d.staffId, duty: d }))];
   };
+  /** teachers free for this paper: not on it already (any division), and on no other paper at that date and time */
+  const freeFor = (p: Paper) => {
+    const on = new Set([p.invigilatorId, ...duties.rows.filter((d) => d.paperId === p.id).map((d) => d.staffId)]);
+    return staff.filter((s) => !on.has(s.id) && !clashes(s.id, p).length);
+  };
+  // Swap requests of this exam: a teacher asked in the app to hand a duty to a colleague. The office decides here.
+  const requests = states.rows.filter((st) => st.swap && st.dutyId && st.teacherId).flatMap((st) => {
+    const duty = duties.rows.find((d) => d.id === st.dutyId && d.staffId === st.teacherId);
+    const p = cyclePapers.find((x) => x.id === (duty?.paperId ?? st.dutyId!.replace(/^chief_/, "")));
+    if (!p || (!duty && p.invigilatorId !== st.teacherId) || (shownGrade !== "all" && p.grade !== shownGrade)) return [];
+    const wanted = staff.find((s) => s.name.trim().toLowerCase() === (st.swapWith ?? "").trim().toLowerCase());
+    return [{ st, duty, p, wanted, from: st.teacherId! }];
+  });
+  const asked = new Set(requests.map((q) => `${q.p.id}|${q.from}`));
+  const decide = (q: (typeof requests)[number], to?: StaffRow) => run(q.st.id, async () => {
+    if (to) await examAction(q.p.cycleId, "duty", {
+      paperId: q.p.id, dutyId: q.duty?.id ?? `chief_${q.p.id}`, staffId: to.id, role: q.duty?.role ?? "Chief Invigilator", reportBy: q.duty?.reportBy || reportBy(q.p, DEFAULT_MINUTES),
+      hall: q.duty?.hall ?? "", venue: q.duty?.venue ?? q.p.venue ?? "", note: q.duty?.note ?? "", candidates: q.duty?.candidates ?? sitting(q.p).length, ...(q.duty?.classIds?.length ? { classIds: q.duty.classIds } : {}),
+    });
+    await states.update(q.st.id, { swap: "", swapWith: "", swapDecision: to ? "approved" : "declined", swapGivenTo: to?.name ?? "", swapDecidedAt: new Date().toISOString() });
+  }, to ? `${q.p.subject}: duty moved from ${name(q.from)} to ${to.name}; both are told` : `Swap request of ${name(q.from)} declined; the teacher is told`);
+  const minutesOf = (r: Row, entries: Entry[]) => {
+    const saved = entries.find((e) => e.duty?.reportBy)?.duty?.reportBy;
+    return chosen[r.key] ?? (saved && r.p.start ? Math.max(0, toMin(r.p.start) - toMin(saved)) : DEFAULT_MINUTES);
+  };
+  const reportBy = (p: Paper, minutes: number) => fromMin(Math.max(0, toMin(p.start) - minutes));
+  const unassigned = rows.filter((r) => !entriesOf(r).length).length;
 
-  const saveDuty = async (p: Paper, v: { staffId: string; role: DutyRole; hall: string; venue: string; candidates: number; note: string; reportBy: string }, edit?: Duty) => {
-    try {
-      await examAction(p.cycleId, "duty", { paperId: p.id, ...v, ...(edit ? { dutyId: edit.id } : {}) });
-      toast(edit ? "Duty updated" : `${name(v.staffId)} assigned; teacher notified`); setForm(null);
-    } catch (e) { toast(e instanceof Error ? e.message : "Could not save the duty", "error"); }
+  const run = async (key: string, work: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    try { await work(); toast(done); } catch (e) { toast(e instanceof Error ? e.message : "Could not update the invigilation", "error"); } finally { setBusy(""); }
+  };
+  const dutyOf = (r: Row, staffId: string, role: DutyRole, minutes: number, old?: Duty, fresh = false) => ({
+    paperId: r.p.id, staffId, role, reportBy: reportBy(r.p, minutes), hall: old?.hall ?? "", venue: old?.venue ?? r.p.venue ?? "", note: old?.note ?? "",
+    candidates: old?.candidates ?? (fresh ? r.count : sitting(r.p).length),
+    ...(old ? { classIds: old.classIds ?? [] } : fresh && r.div ? { classIds: [r.div.id] } : {}),
+    ...(old ? { dutyId: old.id } : role === "Chief Invigilator" ? { dutyId: `chief_${r.p.id}` } : {}),
+  });
+  const assign = (r: Row, staffId: string, minutes: number) => run(r.key, () => examAction(r.p.cycleId, "duty", dutyOf(r, staffId, r.p.invigilatorId ? "Invigilator" : "Chief Invigilator", minutes, undefined, true)), `${name(staffId)} assigned to ${titleOf(r)}; teacher notified`);
+  const remove = (r: Row, e: Entry) => run(r.key, () => e.duty
+    ? examAction(r.p.cycleId, "duty", { paperId: r.p.id, dutyId: e.duty.id, remove: true })
+    : examAction(r.p.cycleId, "schedule", { changes: [{ paperId: r.p.id, revision: r.p.scheduleRevision || 0, date: r.p.date, start: r.p.start, duration: r.p.duration, venue: r.p.venue, invigilatorId: "", scheduleStatus: "Scheduled" }], reason: "Invigilator removed", notify: true }),
+  `${name(e.staffId)} removed from ${titleOf(r)}`);
+  /** The reporting time is the same for everyone on the line: each duty is saved again with the new time. */
+  const setMinutes = (r: Row, entries: Entry[], minutes: number) => {
+    setChosen((old) => ({ ...old, [r.key]: minutes }));
+    if (!entries.length) return;
+    return run(r.key, async () => {
+      for (const e of entries) await examAction(r.p.cycleId, "duty", dutyOf(r, e.staffId, e.duty?.role ?? "Chief Invigilator", minutes, e.duty));
+    }, `${titleOf(r)}: report ${minutes} minutes before, by ${t12(reportBy(r.p, minutes))}`);
   };
 
   return (
-    <Card className="mt-6" id="duties">
-      <CardHeader title="EXAM DUTIES & INVIGILATION" subtitle="Allocate chief invigilators, invigilators and relievers per paper. Teachers see their duties in the app and are notified."
-        actions={<span className="flex flex-wrap items-center gap-2 text-on-surface-variant"><span><b className="text-on-surface">{cycleDuties.length}</b> duties</span>
-          {noChief > 0 && <Badge tone="warning">{noChief} without chief</Badge>}{clashCount > 0 && <Badge tone="danger"><AlertTriangle size={12} />{clashCount} clash{clashCount > 1 ? "es" : ""}</Badge>}</span>} />
-      <div className="flex flex-wrap items-center gap-3 px-5 pb-4">
-        <Button size="sm" variant="outline" onClick={() => setPrint(true)}><Printer size={14} />Print duty sheet</Button>
-        <Select aria-label="Exam cycle" value={curId} onChange={(e) => { setCycleId(e.target.value); setGrade("all"); }} className="!w-72">
-          {cycles.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</Select>
-        <Select aria-label="Filter grade" value={grade} onChange={(e) => setGrade(e.target.value)} className="!w-40">
-          <option value="all">All Grades</option>{grades.map((g) => <option key={g} value={g}>Grade {g}</option>)}</Select>
-      </div>
-      {view.length === 0 ? <div className="pb-5"><EmptyState title="No papers in this cycle" hint="Add paper slots to the cycle first." /></div> : (
-        <div className="space-y-4 px-5 pb-5">{view.map((p) => {
-          const end = paperEnd(p), list = dutiesOf(p), n = candidatesOf(p);
-          const chiefClash = p.invigilatorId ? clashes(p.invigilatorId, { ...p, end }, `chief_${p.id}`) : [];
-          return (
-            <div key={p.id} className="rounded-lg border border-outline-variant/60">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-outline-variant/50 bg-surface-container-low px-4 py-2.5">
-                <span className="font-semibold">Grade {p.grade} · {p.subject}</span>
-                <span className="font-mono text-xs text-on-surface-variant">{p.code}</span>
-                <span className="text-sm">{dateLabel(p.date)} · {t12(p.start)} – {t12(end)}</span>
-                <span className="text-sm text-on-surface-variant">{p.venue}</span>
-                <span className="text-sm text-on-surface-variant">{n} candidates</span>
-                {p.status === "Completed" && <Badge tone="success">Completed</Badge>}
-                <Button size="sm" variant="outline" className="ml-auto" onClick={() => setForm({ paper: p })}><UserPlus size={14} />Add invigilator</Button>
-              </div>
-              <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-                <thead className="t-label-caps !text-[11px] text-on-surface-variant"><tr><th className="px-4 py-2">Role</th><th className="px-4 py-2">Staff</th><th className="px-4 py-2">Hall</th><th className="px-4 py-2">Venue</th><th className="px-4 py-2">Candidates</th><th className="px-4 py-2">Report by</th><th className="px-4 py-2" /></tr></thead>
-                <tbody>
-                  <tr className="border-t border-outline-variant/40">
-                    <td className="px-4 py-2"><Badge tone="brand">Chief Invigilator</Badge></td>
-                    <td className="px-4 py-2"><Select aria-label={`Chief invigilator for ${p.subject} grade ${p.grade}`} value={p.invigilatorId ?? ""} onChange={(e) => setChief(p, e.target.value)} className="!h-9 min-w-56">
-                      <option value="">{p.invigilator && !p.invigilatorId ? `${p.invigilator} (not linked)` : "Not assigned"}</option>
-                      {staff.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.department}</option>)}</Select>
-                      <ClashNote list={chiefClash} /></td>
-                    <td className="px-4 py-2 text-outline">Paper</td><td className="px-4 py-2">{p.venue}</td><td className="px-4 py-2">{n}</td><td className="px-4 py-2 font-mono">{t12(fromMin(toMin(p.start) - 30))}</td>
-                    <td className="px-4 py-2 text-right text-xs text-outline">from the paper</td>
-                  </tr>
-                  {list.map((d) => (
-                    <tr key={d.id} className="border-t border-outline-variant/40">
-                      <td className="px-4 py-2"><Badge tone={d.role === "Chief Invigilator" ? "brand" : d.role === "Reliever" ? "neutral" : "info"}>{d.role}</Badge></td>
-                      <td className="px-4 py-2"><div className="font-medium">{name(d.staffId)}</div><ClashNote list={clashes(d.staffId, { ...p, end }, d.id)} /></td>
-                      <td className="px-4 py-2">{d.hall || "—"}</td><td className="px-4 py-2">{d.venue || "—"}</td><td className="px-4 py-2">{d.candidates}</td><td className="px-4 py-2 font-mono">{t12(d.reportBy)}</td>
-                      <td className="px-4 py-2 text-right whitespace-nowrap">
-                        <Button size="sm" variant="ghost" onClick={() => setForm({ paper: p, edit: d })}>Edit</Button>
-                        <Button size="sm" variant="ghost" aria-label="Remove duty" onClick={() => setDel(d)}><Trash2 size={14} className="text-error" /></Button></td>
-                    </tr>))}
-                </tbody></table></div>
-            </div>);
-        })}</div>)}
-
-      {dutySummary.length > 0 && <div className="px-5 pb-5"><h3 className="mb-3 font-semibold">Staff duty summary</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{dutySummary.map((s) => <div key={s.id} className="rounded border border-outline-variant/60 p-3"><p className="font-semibold">{s.name}</p><p className="mt-1 text-xs text-outline">{s.count} papers · {s.hours.toFixed(1)} hours · {s.chief} chief duties</p></div>)}</div></div>}
-      {form && <DutyForm key={form.edit?.id ?? form.paper.id} paper={form.paper} edit={form.edit} staff={staff} candidates={candidatesOf(form.paper)}
-        taken={[form.edit?.role === "Chief Invigilator" && form.edit.staffId === form.paper.invigilatorId ? "" : form.paper.invigilatorId ?? "", ...dutiesOf(form.paper).filter((d) => d.id !== form.edit?.id).map((d) => d.staffId)].filter(Boolean)}
-        clashFor={(sid) => clashes(sid, { ...form.paper, end: paperEnd(form.paper) }, form.edit?.id)}
-        onClose={() => setForm(null)} onSave={(v) => saveDuty(form.paper, v, form.edit)} />}
-      <Modal open={!!del} onClose={() => setDel(null)} title="Remove duty?" subtitle={del ? `${name(del.staffId)} · ${del.role}` : undefined}
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" onClick={async () => {
-          try { await examAction(del!.cycleId, "duty", { paperId: del!.paperId, dutyId: del!.id, remove: true }); toast("Duty removed"); } catch (e) { toast(e instanceof Error ? e.message : "Could not remove the duty", "error"); } setDel(null); }}>Remove</Button></>}>
-        <p className="text-on-surface-variant">The duty disappears from the teacher&apos;s Exam duties screen.</p></Modal>
-      <Modal open={print} onClose={() => setPrint(false)} title="Invigilation duty sheet" width="max-w-4xl" footer={<Button onClick={() => window.print()}><Printer size={15} />Print A4 duty sheet</Button>}>
-        <style>{`@media print { @page { size: A4; margin: 15mm; } body * { visibility: hidden; } #exam-duty-print, #exam-duty-print * { visibility: visible; } #exam-duty-print { position: absolute; inset: 0; background: white; color: black; } #exam-duty-print tr { break-inside: avoid; } }`}</style>
-        <div id="exam-duty-print"><h2 className="mb-4 text-lg font-semibold">{cycles.find((c) => c.id === curId)?.title} · Invigilation duties</h2><table className="w-full text-left text-xs"><thead><tr><th>Staff / role</th><th>Paper</th><th>Schedule</th><th>Hall</th><th>Report by</th><th>Candidates</th></tr></thead><tbody>{cyclePapers.flatMap((p) => [{ id: `chief_${p.id}`, staffId: p.invigilatorId || "", role: "Chief Invigilator", hall: p.venue, reportBy: fromMin(Math.max(0, toMin(p.start) - 30)), candidates: candidatesOf(p) }, ...dutiesOf(p).filter((d) => d.role !== "Chief Invigilator")].filter((d) => d.staffId).map((d) => <tr key={d.id} className="border-t border-outline-variant"><td className="py-3">{name(d.staffId)}<br />{d.role}</td><td>{p.subject} · Grade {p.grade}</td><td>{p.date}<br />{p.start}–{paperEnd(p)}</td><td>{d.hall}</td><td>{d.reportBy}</td><td>{d.candidates}</td></tr>))}</tbody></table></div>
-      </Modal>
+    <Card className="min-w-0 overflow-hidden" id="duties" role="region" aria-label="Invigilation">
+      <CardHeader title="Invigilation" subtitle="Assign the invigilators of each paper and how early they report. Teachers see their duties in the app and are notified."
+        actions={<div className="flex flex-wrap items-center gap-2">
+          {unassigned > 0 && <Badge tone="warning">{unassigned} paper{unassigned === 1 ? "" : "s"} without an invigilator</Badge>}
+          {!picker && !oneGrade && grades.length > 1 && <Select aria-label="Grade" value={shownGrade} onChange={(e) => setGrade(e.target.value)} className="!w-40"><option value="all">All grades</option>{grades.map((g) => <option key={g} value={g}>{gradeName(g)}</option>)}</Select>}
+        </div>} />
+      {picker && <div className="space-y-3 px-5 pb-4">
+        <div role="group" aria-label="Exam"><p className="t-label-caps mb-1.5 !text-[11px] text-on-surface-variant">1. Choose the exam</p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{examCards.map((x) => <button key={x.name} type="button" aria-pressed={x.name === exam} aria-label={x.name} onClick={() => { setExam(x.name); setGrade("all"); }}
+            className={`rounded-lg border p-4 text-left transition ${x.name === exam ? "border-secondary bg-secondary/10 ring-1 ring-secondary" : "border-outline-variant/70 bg-surface-container-lowest hover:border-secondary"}`}>
+            <span className="flex items-start justify-between gap-2"><span className="font-semibold">{x.name}</span>{x.state && <Badge tone={x.state === "Ongoing" ? "success" : x.state === "Upcoming" ? "info" : "neutral"}>{x.state}</Badge>}</span>
+            <span className="mt-1 block text-sm text-on-surface-variant">{x.start ? `${fmtDate(x.start)}${x.end && x.end !== x.start ? ` – ${fmtDate(x.end)}` : ""}` : "Dates not set"}</span>
+            <span className="mt-2 block text-xs text-on-surface-variant">{x.grades} grade{x.grades === 1 ? "" : "s"} · {x.papers} paper{x.papers === 1 ? "" : "s"}</span>
+            {x.papers > 0 && <span className={`mt-1 block text-xs font-medium ${x.open ? "text-warning" : "text-success"}`}>{x.open ? `${x.open} without an invigilator` : "All papers assigned"}</span>}
+          </button>)}</div></div>
+        {exam && <div role="group" aria-label="Grade"><p className="t-label-caps mb-1.5 !text-[11px] text-on-surface-variant">2. Choose the grade</p>
+          <div className="flex flex-wrap gap-2">{grades.map((g) => <Pill key={g} on={g === shownGrade} onClick={() => { setGrade(g); }}>{gradeName(g)}</Pill>)}
+            {!grades.length && <span className="text-sm text-on-surface-variant">This exam has no published timetable yet.</span>}</div></div>}
+      </div>}
+      {requests.length > 0 && <section aria-label="Swap requests" className="mx-5 mb-4 rounded-lg border border-warning/40 bg-warning-container/40 p-4">
+        <h4 className="font-semibold">Swap requests <Badge tone="warning">{requests.length}</Badge></h4>
+        <ul className="mt-2 divide-y divide-outline-variant/50">{requests.map((q) => {
+          const free = freeFor(q.p), ok = !!q.wanted && free.some((s) => s.id === q.wanted!.id), working = busy === q.st.id;
+          return <li key={q.st.id} aria-label={`Swap request of ${name(q.from)}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+            <div className="min-w-64 flex-1">
+              <p><b>{name(q.from)}</b> asks to give <b>{q.p.subject}, {gradeName(q.p.grade)}</b> ({q.p.date ? fmtDate(q.p.date) : "date pending"}, {t12(q.p.start)}) to <b>{q.st.swapWith || "a colleague"}</b></p>
+              <p className="mt-0.5 text-sm text-on-surface-variant">Reason: {q.st.swapReason || "none given"}</p>
+              {!ok && <p className="mt-0.5 text-xs text-warning">{q.wanted ? `${q.wanted.name} is not free at this date and time. Give the duty to another teacher, or decline.` : "This colleague is not in the list of teachers. Give the duty to another teacher, or decline."}</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {ok && <Button size="sm" disabled={working} onClick={() => void decide(q, q.wanted)}>Approve: give to {q.wanted!.name}</Button>}
+              <StaffPicker label={`Give the duty of ${name(q.from)} to another teacher`} text={working ? "Saving…" : "Give to another teacher"} disabled={working || !free.length} options={free} onPick={(id) => void decide(q, staff.find((s) => s.id === id))} />
+              <Button size="sm" variant="outline" disabled={working} onClick={() => void decide(q)}>Decline</Button>
+            </div>
+          </li>;
+        })}</ul>
+      </section>}
+      {picker && (!exam || shownGrade === "all") ? <div className="pb-5"><EmptyState title={exam ? "Choose a grade" : "Choose an exam"} hint={exam ? `The papers of ${exam} for that grade show here.` : "Then choose a grade to assign its invigilators."} /></div>
+      : rows.length === 0 ? <div className="pb-5"><EmptyState title="No papers to invigilate" hint="Papers show here once the timetable of the exam is published." /></div> : (
+        <div className={groups.length > 1 ? "space-y-5 pb-5" : ""}>{groups.map((g) => <section key={g.title} aria-label={g.title || "Papers"} className={g.title ? "mx-5 overflow-hidden rounded-lg border border-outline-variant/60" : ""}>
+          {g.title && <h4 className="flex items-center justify-between gap-3 bg-surface-container px-4 py-2.5 font-semibold">{g.title}<span className="text-xs font-normal text-on-surface-variant">{g.list[0]?.count ?? 0} students · {g.list.length} paper{g.list.length === 1 ? "" : "s"}</span></h4>}
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+          <thead className="bg-surface-container-low t-label-caps !text-[11px] text-on-surface-variant"><tr><th className="p-3">Paper</th><th className="p-3">Date &amp; time</th><th className="p-3">Invigilators</th><th className="p-3">Report before</th></tr></thead>
+          <tbody>{g.list.map((r) => {
+            const p = r.p, entries = entriesOf(r), minutes = minutesOf(r, entries), free = freeFor(p), working = busy === r.key, title = titleOf(r);
+            return <tr key={r.key} aria-label={title} className="border-t border-outline-variant/50 align-top">
+              <td className="p-3"><span className="font-semibold">{p.subject}</span><span className="block text-xs text-on-surface-variant">{gradeName(p.grade)}{r.div ? ` ${r.div.name}` : ""} · {r.count} student{r.count === 1 ? "" : "s"}</span></td>
+              <td className="p-3 whitespace-nowrap">{p.date ? fmtDate(p.date) : "Date pending"}<span className="block text-xs text-on-surface-variant">{t12(p.start)} – {t12(paperEnd(p))}</span></td>
+              <td className="p-3"><div className="flex flex-wrap items-center gap-1.5">
+                {entries.map((e) => {
+                  const clash = clashes(e.staffId, p).filter((s) => s.key !== e.key);
+                  return <span key={e.key} className="inline-flex items-center gap-1 rounded-full border border-outline-variant/60 bg-surface-container-low py-1 pl-2.5 pr-1 text-sm">
+                    {name(e.staffId)}{asked.has(`${p.id}|${e.staffId}`) && <Badge tone="warning">Swap asked</Badge>}{clash.length > 0 && <span title={`Also on ${clash.map((s) => `${s.label} ${t12(s.start)}`).join(", ")}`} className="text-warning"><AlertTriangle size={13} aria-label="Has another paper at this time" /></span>}
+                    <button type="button" disabled={working} aria-label={`Remove ${name(e.staffId)} from ${title}`} onClick={() => remove(r, e)} className="grid size-5 place-items-center rounded-full text-on-surface-variant hover:bg-error-container hover:text-error disabled:opacity-50"><X size={13} /></button>
+                  </span>;
+                })}
+                <StaffPicker label={`Assign an invigilator to ${title}`} disabled={working || !free.length} options={free}
+                  text={working ? "Saving…" : !free.length ? "No teacher is free" : entries.length ? "Add another" : "Assign invigilator"} onPick={(id) => void assign(r, id, minutes)} /></div></td>
+              <td className="p-3"><Select aria-label={`Report before ${title}`} className="!h-9 w-36" disabled={working || !p.start} value={minutes} onChange={(e) => void setMinutes(r, entries, Number(e.target.value))}>
+                {[...new Set([...MINUTES, minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} minutes</option>)}</Select>
+                <span className="mt-1 block text-xs text-on-surface-variant">Report by {t12(reportBy(p, minutes))}</span></td>
+            </tr>;
+          })}</tbody></table></div></section>)}</div>)}
     </Card>
   );
 }
 
-function ClashNote({ list }: { list: Slot[] }) {
-  if (!list.length) return null;
-  return <span className="mt-0.5 flex items-center gap-1 text-xs text-warning"><AlertTriangle size={12} />Clash: {list.map((s) => `${s.label} ${t12(s.start)}`).join(", ")}</span>;
+function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return <button type="button" aria-pressed={on} onClick={onClick} className={`rounded-full border px-3.5 py-1.5 text-sm font-medium ${on ? "border-secondary bg-secondary text-on-secondary" : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-secondary hover:text-secondary"}`}>{children}</button>;
 }
 
-function DutyForm({ paper, edit, staff, candidates, taken, clashFor, onClose, onSave }: {
-  paper: Paper; edit?: Duty; staff: StaffRow[]; candidates: number; taken: string[]; clashFor: (staffId: string) => Slot[]; onClose: () => void;
-  onSave: (v: { staffId: string; role: DutyRole; hall: string; venue: string; candidates: number; note: string; reportBy: string }) => Promise<void>;
-}) {
-  const [v, setV] = useState({ staffId: edit?.staffId ?? "", role: edit?.role ?? "Invigilator" as DutyRole, hall: edit?.hall ?? "", venue: edit?.venue ?? paper.venue, candidates: edit?.candidates ?? candidates, note: edit?.note ?? "", reportBy: edit?.reportBy || fromMin(Math.max(0, toMin(paper.start) - 30)) });
-  const [err, setErr] = useState("");
-  const [saving, setSaving] = useState(false);
-  const clash = v.staffId ? clashFor(v.staffId) : [];
-  const dup = taken.includes(v.staffId);
-  const submit = async () => {
-    if (!v.staffId) return setErr("Pick a staff member");
-    if (dup) return setErr("This staff member already has a duty on this paper");
-    if (clash.length) return setErr("This staff member has an overlapping duty. Choose another invigilator.");
-    if (!v.hall.trim()) return setErr("Enter the hall / room");
-    if (!Number.isInteger(v.candidates) || v.candidates < 0) return setErr("Candidates must be a whole number");
-    setErr(""); setSaving(true);
-    try { await onSave(v); } finally { setSaving(false); }
-  };
-  return (
-    <Modal open onClose={onClose} title={edit ? "Edit exam duty" : "Add invigilator"} subtitle={`Grade ${paper.grade} · ${paper.subject} · ${dateLabel(paper.date)} ${paper.start ?? ""}`}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={submit} disabled={saving}><Plus size={14} />{saving ? "Saving…" : edit ? "Save duty" : "Assign duty"}</Button></>}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Staff member" required className="sm:col-span-2"><Select value={v.staffId} onChange={(e) => { setV({ ...v, staffId: e.target.value }); setErr(""); }}>
-          <option value="">Select a teacher</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.department}{taken.includes(s.id) ? " (on this paper)" : ""}</option>)}</Select></Field>
-        {clash.length > 0 && <div className="sm:col-span-2 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-container/60 p-3 text-sm text-warning">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>Overlapping duty on {dateLabel(paper.date)}: {clash.map((s) => `${s.label} (${s.start}–${s.end})`).join(", ")}. Choose another staff member or change the timetable.</span></div>}
-        <Field label="Role"><Select value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as DutyRole })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</Select></Field>
-        <Field label="Hall / room" required><Input value={v.hall} onChange={(e) => setV({ ...v, hall: e.target.value })} placeholder="e.g. Hall 3" /></Field>
-        <Field label="Reporting time"><Input type="time" value={v.reportBy} onChange={(e) => setV({ ...v, reportBy: e.target.value })} /></Field>
-        <Field label="Venue" hint="From the paper"><Input value={v.venue} onChange={(e) => setV({ ...v, venue: e.target.value })} /></Field>
-        <Field label="Candidates" hint="From the paper's classes"><Input type="number" min={0} value={Number.isNaN(v.candidates) ? "" : v.candidates} onChange={(e) => setV({ ...v, candidates: e.target.value === "" ? NaN : Number(e.target.value) })} /></Field>
-        <Field label="Note" className="sm:col-span-2"><Input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="Optional instructions for the teacher" /></Field>
-      </div>
-      <p className="mt-3 text-xs text-outline">Report by {t12(fromMin(toMin(paper.start) - 30))} (30 minutes before the paper starts).</p>
-      {err && <p className="mt-2 text-xs text-error">{err}</p>}
-    </Modal>
-  );
+/** A dropdown of teachers with a search box: type a part of the name or the department, Enter takes the first match. */
+function StaffPicker({ label, text, options, disabled, onPick }: { label: string; text: string; options: StaffRow[]; disabled?: boolean; onPick: (staffId: string) => void }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const [query, setQuery] = useState("");
+  const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
+  const close = () => { setAt(null); setQuery(""); };
+  useEffect(() => {
+    if (!at) return;
+    const outside = (e: Event) => { if (!box.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close(); };
+    document.addEventListener("mousedown", outside); window.addEventListener("scroll", outside, true); window.addEventListener("resize", close);
+    return () => { document.removeEventListener("mousedown", outside); window.removeEventListener("scroll", outside, true); window.removeEventListener("resize", close); };
+  }, [at]);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = options.filter((s) => words.every((w) => `${s.name} ${s.department ?? ""}`.toLowerCase().includes(w)));
+  const pick = (id: string) => { close(); onPick(id); };
+  // the list is fixed to the window: the table scrolls sideways and would cut it off
+  const open = () => { const r = button.current!.getBoundingClientRect(); setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 296)), top: r.bottom + 4 + 300 > window.innerHeight && r.top > 304 ? r.top - 304 : r.bottom + 4 }); };
+  return <>
+    <button ref={button} type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={!!at} disabled={disabled} onClick={() => (at ? close() : open())}
+      className="inline-flex h-9 w-52 items-center justify-between gap-2 rounded border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface-variant hover:border-secondary disabled:opacity-60">{text}<ChevronDown size={15} /></button>
+    {at && <div ref={box} style={{ left: at.left, top: at.top }} className="fixed z-50 w-72 rounded-lg border border-outline-variant bg-surface-container-lowest shadow-lg" onKeyDown={(e) => { if (e.key === "Escape") { close(); button.current?.focus(); } }}>
+      <div className="relative border-b border-outline-variant/60 p-2"><Search size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-outline" />
+        <input autoFocus aria-label="Search teachers" placeholder="Search teachers…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) pick(found[0].id); }}
+          className="h-9 w-full rounded border border-outline-variant bg-surface-container-lowest pl-8 pr-2 text-sm focus:border-secondary focus:outline-2 focus:outline-secondary/30" /></div>
+      <ul role="listbox" aria-label={label} className="max-h-60 overflow-y-auto py-1">
+        {found.map((s) => <li key={s.id} role="option" aria-selected={false} aria-label={s.name} tabIndex={0} onClick={() => pick(s.id)} onKeyDown={(e) => { if (e.key === "Enter") pick(s.id); }}
+          className="flex cursor-pointer items-baseline justify-between gap-3 px-3 py-2 text-sm hover:bg-surface-container-low focus:bg-surface-container-low focus:outline-none">
+          <span>{s.name}</span><span className="shrink-0 text-xs text-on-surface-variant">{s.department}</span></li>)}
+        {!found.length && <li className="px-3 py-3 text-sm text-on-surface-variant">No free teacher matches “{query}”.</li>}
+      </ul></div>}
+  </>;
 }

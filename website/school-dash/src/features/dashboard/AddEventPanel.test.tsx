@@ -7,7 +7,7 @@ import { dialog, field, fieldError, getRow, renderUI, rowsOf, uploads, screen, s
 const ADD = "Add Academic Milestone / Statutory Event";
 async function openAdd() {
   const r = renderUI(<CalendarView />);
-  await r.user.click(screen.getByRole("button", { name: "Add Event" }));
+  await r.user.click(await screen.findByRole("button", { name: "Add event" }));
   return { ...r, d: dialog(ADD) };
 }
 const setDate = (label: string, v: string, root: HTMLElement) => fireEvent.change(field(label, root), { target: { value: v } });
@@ -80,7 +80,7 @@ describe("Calendar event writes (contract 3 / 10)", () => {
     seed({ calendar_events: [{ id: "ev_1", title: "Science Fair", category: "exam", start: TODAY, end: TODAY, startTime: "09:00", endTime: "12:00", venue: "Main Campus", term: "Term 2",
       status: "published", instructional: false, grades: ["8"], notifyApp: true, notifyWhatsapp: false, lead: "", desc: "Old", parentVisible: true }] });
     const { user } = renderUI(<CalendarView />);
-    await user.click(screen.getAllByTitle("Science Fair")[0]!);
+    await user.click(within(await screen.findByRole("region", { name: "School events" })).getByRole("button", { name: /Science Fair/ }));
     await user.click(within(dialog("Science Fair")).getByRole("button", { name: /Edit/ }));
     const d = dialog("Edit Academic Event");
     expect(field("Official Event Title", d)).toHaveValue("Science Fair");
@@ -99,9 +99,9 @@ describe("Calendar event writes (contract 3 / 10)", () => {
     seed({ calendar_events: [{ id: "ev_2", title: "Draft PTM", category: "ptm", start: TODAY, end: TODAY, startTime: "09:00", endTime: "12:00", venue: "Main Campus", term: "Term 2",
       status: "draft", instructional: true, grades: [], notifyApp: true, notifyWhatsapp: false, lead: "", desc: "" }] });
     const { user } = renderUI(<CalendarView />);
-    await user.click(screen.getAllByTitle("Draft PTM")[0]!);
+    await user.click(within(await screen.findByRole("region", { name: "School events" })).getByRole("button", { name: /Draft PTM/ }));
     await user.click(within(dialog("Draft PTM")).getByRole("button", { name: "Publish" }));
-    expect(await screen.findByText("Event published to master calendar")).toBeInTheDocument();
+    expect(await screen.findByText("Event published to the calendar")).toBeInTheDocument();
     expect(writesTo("calendar_events")[0]).toMatchObject({ op: "update", id: "ev_2", data: expect.objectContaining({ status: "published" }) });
   });
 });

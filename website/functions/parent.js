@@ -124,9 +124,19 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     return sent.length;
   }
 
+  /** Staff ids of everyone who teaches a class: its class teacher and each teacher assigned a subject in it. */
+  async function classTeachers(sid, classId) {
+    if (!classId) return [];
+    const [cls, assigned] = await Promise.all([
+      S(sid).collection("classes").doc(String(classId)).get(),
+      S(sid).collection("assignments").where("classId", "==", String(classId)).get(),
+    ]);
+    return uniq([cls.exists ? cls.get("classTeacherId") : null, ...assigned.docs.filter((d) => d.get("deleted") !== true).map((d) => d.get("teacherId"))]);
+  }
+
   /** [{uid, student}] for every guardian login of these students */
   const guardiansOf = (students) => students.flatMap((s) => uniq(s?.guardianUids).map((uid) => ({ uid, student: s })));
-  Object.assign(shared, { notifyParents, guardiansOf, istToday, safe, classRoster });
+  Object.assign(shared, { notifyParents, guardiansOf, istToday, safe, classRoster, classTeachers });
 
   // ---------------------------------------------------------------------------
   // 13.1 accounts: users/{uid}.studentIds / classIds / grns / busIds (14.10) follow students.guardianUids
@@ -660,6 +670,8 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
   // Class parent-teacher meetings (teacher app `pm_meetings`, teacher-private): parents of the class get the invitation
   // when a meeting is scheduled (not a draft), an update when its date / time / place / link changes, and a notice when
   // it is cancelled (deleted while scheduled). Deduped per parent and child like live classes.
+  // The other teachers of the class (its class teacher and subject teachers) are told the same in the teacher app,
+  // also when the parents are not invited (`invite: false`).
   const meetingState = (m) => (!m || m.deleted === true ? "cancelled" : m.status === "upcoming" ? "scheduled" : String(m.status ?? ""));
   const meetingWhere = (m) => (/person/i.test(String(m.format ?? ""))
     ? `In person${m.venue ? ` at ${m.venue}` : ""}`
@@ -673,9 +685,9 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     const when = [fmtDay(m.date), m.time ? t12(m.time) : ""].filter(Boolean).join(", ");
     const moved = (k) => String(before?.[k] ?? "") !== String(after?.[k] ?? "");
     let title, body, key;
+    let teacherTitle;
     if (now === "scheduled" && was !== "scheduled") {
-      if (m.invite === false) return;
-      title = `Meeting invitation: ${name}`; body = `${when} · ${meetingWhere(m)}`; key = "new";
+      title = `Meeting invitation: ${name}`; teacherTitle = `Class meeting: ${name}`; body = `${when} · ${meetingWhere(m)}`; key = "new";
     } else if (now === "scheduled" && was === "scheduled" && ["date", "time", "venue", "link", "format"].some(moved)) {
       const retimed = moved("date") || moved("time");
       title = retimed ? `Meeting rescheduled: ${name}` : `Meeting updated: ${name}`;
@@ -683,6 +695,16 @@ module.exports = ({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared = {} }) => {
     } else if (now === "cancelled" && was === "scheduled") {
       title = `Meeting cancelled: ${name}`; body = when; key = "cancel";
     } else return;
+    // the parents are still told when telling the teachers fails
+    try {
+      const colleagues = (await classTeachers(sid, m.classId)).filter((id) => id !== m.teacherId);
+      if (colleagues.length) {
+        const by = m.teacherId ? (await S(sid).collection("staff").doc(String(m.teacherId)).get()).get("name") : null;
+        await notify(sid, colleagues, { type: "ptm", category: "Duties", tag: "Parent Meeting", title: teacherTitle ?? title,
+          body: [clsLabel(m.classId), body, by ? `scheduled by ${by}` : ""].filter(Boolean).join(" · ").slice(0, 300), route: "/notifications" });
+      }
+    } catch (err) { logger.warn("class meeting: teachers not notified", { sid, id: e.params.id, err: String(err?.message ?? err) }); }
+    if (key === "new" && m.invite === false) return;
     const roster = await classRoster(sid, m.classId);
     await notifyParents(sid, guardiansOf(roster).map(({ uid, student }) => ({
       id: `ptmc_${e.params.id}_${key}_${student.id}_${uid}`, uid, studentId: student.id, type: "ptm", title, body: body.slice(0, 300), route: "/notifications",

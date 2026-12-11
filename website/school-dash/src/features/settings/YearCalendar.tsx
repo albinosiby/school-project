@@ -16,13 +16,17 @@ import { spanEnd, type CalendarEntry } from "./academicStructure";
 
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 type Year = { start: string; end: string } | null;
-type Tone = "exam" | "holiday" | "milestone";
+type Tone = "exam" | "holiday" | "event" | "meeting" | "live" | "milestone";
+type BarTone = Exclude<Tone, "milestone">;
 /** What a day shows: one label per thing on it. */
 type Item = { key: string; text: string; tag?: string; tone: Tone; start: string; end: string };
 
 const TONE: Record<Tone, { chip: string; dot: string; name: string }> = {
   exam: { chip: "bg-warning-container text-on-surface", dot: "bg-warning", name: "Exam" },
   holiday: { chip: "bg-success-container text-success", dot: "bg-success", name: "Holiday" },
+  event: { chip: "bg-violet-100 text-violet-800", dot: "bg-violet-500", name: "Event" },
+  meeting: { chip: "bg-sky-100 text-sky-800", dot: "bg-sky-500", name: "Meeting" },
+  live: { chip: "bg-pink-100 text-pink-800", dot: "bg-pink-500", name: "Live class" },
   milestone: { chip: "bg-info-container text-secondary", dot: "bg-secondary", name: "Term / year" },
 };
 
@@ -37,12 +41,12 @@ function itemsOn(day: string, entries: CalendarEntry[], year: Year, working: (is
     if (day < e.start || day > last) continue;
     const tone: Tone = e.kind === "term" ? "milestone" : e.kind;
     const span = { start: e.start, end: last !== e.start ? last : "" };
-    if (tone !== "milestone") { if (tone === "holiday" || working(day, e) || day === e.start || day === last) items.push({ key: e.key, text: e.label, tag: e.tag, tone, ...span }); continue; }
+    if (tone !== "milestone") { if (tone !== "exam" || working(day, e) || day === e.start || day === last) items.push({ key: e.key, text: e.label, tag: e.tag, tone, ...span }); continue; }
     if (last === e.start) { if (day === e.start) items.push({ key: e.key, text: e.label, tag: e.tag, tone, ...span }); continue; }
     if (day === e.start) items.push({ key: e.key + ":start", text: `${e.label} begins`, tag: e.tag, tone, ...span });
     if (day === last) items.push({ key: e.key + ":end", text: `${e.label} ends`, tag: e.tag, tone, ...span });
   }
-  const order: Record<Tone, number> = { holiday: 0, exam: 1, milestone: 2 };
+  const order: Record<Tone, number> = { holiday: 0, exam: 1, event: 2, meeting: 3, live: 4, milestone: 5 };
   return items.sort((a, b) => order[a.tone] - order[b.tone]);
 }
 const itemText = (i: Item) => (i.tag ? `${i.text} · ${i.tag}` : i.text);
@@ -55,7 +59,7 @@ function weekBars(week: { iso: string; inMonth: boolean }[], entries: CalendarEn
     if (e.kind === "term") continue;
     const last = spanEnd(e);
     // a holiday runs across off days; an exam breaks on those between its first and last day
-    const sat = (iso: string) => e.kind === "holiday" || working(iso, e) || iso === e.start || iso === last;
+    const sat = (iso: string) => e.kind !== "exam" || working(iso, e) || iso === e.start || iso === last;
     let run: number | null = null;
     week.forEach((c, col) => {
       const on = c.inMonth && c.iso >= e.start && c.iso <= last && sat(c.iso);
@@ -63,7 +67,7 @@ function weekBars(week: { iso: string; inMonth: boolean }[], entries: CalendarEn
       const next = week[col + 1];
       const nextOn = !!next && next.inMonth && next.iso >= e.start && next.iso <= last && sat(next.iso);
       if (on && !nextOn && run !== null) {
-        bars.push({ key: `${e.key}@${week[run]!.iso}`, text: e.label, tag: e.tag, tone: e.kind as "exam" | "holiday", start: e.start, end: last !== e.start ? last : "",
+        bars.push({ key: `${e.key}@${week[run]!.iso}`, text: e.label, tag: e.tag, tone: e.kind as BarTone, start: e.start, end: last !== e.start ? last : "",
           col: run, len: col - run + 1, head: week[run]!.iso === e.start, tail: c.iso === last });
         run = null;
       }
@@ -79,7 +83,10 @@ function weekBars(week: { iso: string; inMonth: boolean }[], entries: CalendarEn
     return { ...b, lane };
   });
 }
-const BAR: Record<"exam" | "holiday", string> = {
+const BAR: Record<BarTone, string> = {
+  event: "bg-violet-100 text-violet-800 border-violet-500",
+  meeting: "bg-sky-100 text-sky-800 border-sky-500",
+  live: "bg-pink-100 text-pink-800 border-pink-500",
   exam: "bg-warning-container text-on-surface border-warning",
   holiday: "bg-success-container text-success border-success",
 };
@@ -167,7 +174,7 @@ export function YearCalendar({ entries, year, title, isWorkingDay = (iso) => new
                 </button>;
               })}
               {shown.map((b) => <span key={b.key} aria-hidden title={itemText(b)}
-                className={cn("pointer-events-none absolute flex h-5 items-center truncate px-1.5 text-[11px] font-medium", BAR[b.tone as "exam" | "holiday"],
+                className={cn("pointer-events-none absolute flex h-5 items-center truncate px-1.5 text-[11px] font-medium", BAR[b.tone as BarTone],
                   b.head && "rounded-l-md border-l-[3px]", b.tail && "rounded-r-md")}
                 style={{ top: 34 + b.lane * 22, left: `calc(${(b.col * 100) / 7}% + ${b.head ? 4 : 0}px)`, width: `calc(${(b.len * 100) / 7}% - ${(b.head ? 4 : 0) + (b.tail ? 4 : 0)}px)` }}>
                 {b.head ? "" : "… "}{b.text}{b.tag ? <span className="ml-1 font-normal opacity-75">· {b.tag}</span> : null}</span>)}
@@ -176,7 +183,7 @@ export function YearCalendar({ entries, year, title, isWorkingDay = (iso) => new
         </div>
       </div>
       <footer className="flex flex-wrap items-center gap-4 border-t border-outline-variant/60 p-3 text-xs text-on-surface-variant">
-        {(["exam", "holiday", "milestone"] as const).map((t) => <span key={t} className="flex items-center gap-1.5"><span className={cn("size-2.5 rounded-full", TONE[t].dot)} />{TONE[t].name}</span>)}
+        {(["exam", "holiday", ...(["event", "meeting", "live"] as const).filter((k) => entries.some((e) => e.kind === k)), "milestone"] as const).map((t) => <span key={t} className="flex items-center gap-1.5"><span className={cn("size-2.5 rounded-full", TONE[t].dot)} />{TONE[t].name}</span>)}
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-surface-container ring-1 ring-outline-variant" />Weekly off</span>
         {hasNotes && <>
           <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-violet-100 ring-1 ring-violet-500" />Working for some grades</span>

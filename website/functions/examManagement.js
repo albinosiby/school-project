@@ -461,6 +461,13 @@ function createExamManager({ db, now = () => new Date() }) {
             const reportBy = text(input.reportBy || hhmm(Math.max(0, mins(paper.start) - 30)), 5);
             if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportBy) || mins(reportBy) > mins(paper.start))
               fail("Reporting time must be before the examination starts.");
+            // A duty may be for some divisions of the paper only (each division sits in its own room).
+            const paperClasses = paper.classIds || [],
+              wanted = Array.isArray(input.classIds) ? input.classIds.filter(validId).slice(0, 40) : [],
+              dutyClasses =
+                wanted.length && (!paperClasses.length || wanted.every((c) => paperClasses.includes(c)))
+                  ? wanted
+                  : paperClasses;
             const duty = {
               id: dutyId,
               cycleId: exam.id,
@@ -476,7 +483,7 @@ function createExamManager({ db, now = () => new Date() }) {
               grade: paper.grade,
               subject: paper.subject,
               code: paper.code || "",
-              classIds: paper.classIds || [],
+              classIds: dutyClasses,
               candidates: Array.isArray(paper.studentIds)
                 ? paper.studentIds.length
                 : Math.max(0, Math.min(5000, Number(input.candidates) || 0)),

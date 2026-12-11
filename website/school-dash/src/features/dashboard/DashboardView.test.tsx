@@ -4,31 +4,90 @@ import { addDays, TODAY } from "./data";
 import { dayName } from "./logic";
 import { dialog, field, fieldError, renderUI, screen, seed, within, writes, writesTo } from "@/test/render";
 
-const kpi = (label: string) => screen.getByText(label).closest(".shadow-card") as HTMLElement;
+const block = (name: string) => screen.getByRole("region", { name });
+const fact = (label: string) => within(block("Today at school")).getByText(label).parentElement as HTMLElement;
 
-describe("Dashboard KPIs from live collections", () => {
-  it("today's attendance uses each class's latest submitted record (contract 9)", () => {
-    seed({ students: [{ id: "s1", status: "Active" }], ops_attendance: [
-      { id: `${TODAY}_cls_8A_1`, date: TODAY, classId: "cls_8A", period: 1, total: 40, marks: { a: "A", b: "A", c: "E" }, submitted: true, updatedAt: "2026-01-01T03:00:00Z" },
-      { id: `${TODAY}_cls_8A_2`, date: TODAY, classId: "cls_8A", period: 2, total: 40, marks: { a: "A" }, submitted: true, updatedAt: "2026-01-01T04:00:00Z" },
-      { id: `${TODAY}_cls_8A_3`, date: TODAY, classId: "cls_8A", period: 3, total: 40, marks: {}, submitted: false, updatedAt: "2026-01-01T05:00:00Z" },
-    ] });
+describe("Today at school", () => {
+  it("today's attendance uses each class's latest submitted record (contract 9), and lists the classes not marked", () => {
+    seed({ students: [{ id: "s1", status: "Active", classId: "cls_8A" }, { id: "s2", status: "Active", classId: "cls_9B" }],
+      classes: [{ id: "cls_8A", grade: "8", section: "A" }, { id: "cls_9B", grade: "9", section: "B" }],
+      ops_attendance: [
+        { id: `${TODAY}_cls_8A_1`, date: TODAY, classId: "cls_8A", period: 1, total: 40, marks: { a: "A", b: "A", c: "E" }, submitted: true, updatedAt: "2026-01-01T03:00:00Z" },
+        { id: `${TODAY}_cls_8A_2`, date: TODAY, classId: "cls_8A", period: 2, total: 40, marks: { a: "A" }, submitted: true, updatedAt: "2026-01-01T04:00:00Z" },
+        { id: `${TODAY}_cls_8A_3`, date: TODAY, classId: "cls_8A", period: 3, total: 40, marks: {}, submitted: false, updatedAt: "2026-01-01T05:00:00Z" },
+      ] });
     renderUI(<DashboardView />);
-    const k = kpi("Today's Attendance");
-    expect(within(k).getByText("97.5%")).toBeInTheDocument();
-    expect(within(k).getByText("1 Absent")).toBeInTheDocument();
+    expect(within(fact("Student attendance")).getByText("97.5%")).toBeInTheDocument();
+    expect(within(fact("Student attendance")).getByText("1 absent")).toBeInTheDocument();
+    expect(within(fact("Classes marked")).getByText("1 to mark")).toBeInTheDocument();
+    expect(within(block("Today at school")).getByRole("link", { name: "9-B" })).toHaveAttribute("href", "/classes/cls_9B");
+    expect(within(block("Today at school")).queryByRole("link", { name: "8-A" })).not.toBeInTheDocument();
   });
 
-  it("overdue fees include invoices past their due date; staff on leave include approved leaves", () => {
+  it("shows staff on leave, periods needing cover and today's exam papers", () => {
     seed({
-      fee_invoices: [{ id: "i1", balance: 5000, status: "Partial", due: addDays(TODAY, -3) }, { id: "i2", balance: 2000, status: "Overdue" }, { id: "i3", balance: 900, status: "Pending", due: addDays(TODAY, 5) }],
       staff: [{ id: "stf_1", name: "Mr. Verma", status: "Active", department: "Science", role: "TGT" }, { id: "stf_2", name: "Ms. Iyer", status: "Active", department: "English", role: "TGT" }],
       staff_leaves: [{ id: "l1", staffId: "stf_1", from: TODAY, to: TODAY, status: "Approved", type: "Casual Leave", days: 1, reason: "x" }],
+      ops_periods: [{ id: "p1", classId: "cls_8C", grade: "8", section: "C", day: dayName(TODAY), period: 3, subject: "Science", teacher: "Mr. Verma", teacherId: "stf_1", room: "" }],
+      exm_papers: [
+        { id: "pp1", cycleId: "cyc1", grade: "8", subject: "Mathematics", date: TODAY, start: "13:30" },
+        { id: "pp2", cycleId: "cyc1", grade: "9", subject: "English", date: addDays(TODAY, 1), start: "09:30" },
+        { id: "pp3", cycleId: "cyc1", grade: "7", subject: "Hindi", date: TODAY, start: "09:30", scheduleStatus: "Cancelled" },
+      ],
     });
     renderUI(<DashboardView />);
-    expect(within(kpi("Fees Overdue")).getByText("₹7,000")).toBeInTheDocument();
-    expect(within(kpi("Fees Overdue")).getByText("2 Accounts")).toBeInTheDocument();
-    expect(within(kpi("Staff on Leave")).getByText("0 Checked in")).toBeInTheDocument();
+    expect(within(fact("Staff checked in")).getByText("1 on leave")).toBeInTheDocument();
+    expect(within(fact("Periods needing cover")).getByText("1")).toBeInTheDocument();
+    const exam = within(block("Today at school")).getByRole("link", { name: /Grade 8 · Mathematics/ });
+    expect(exam).toHaveAttribute("href", "/exams/cyc1");
+    expect(exam).toHaveTextContent("1:30 PM");
+    expect(screen.queryByText(/English/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hindi/)).not.toBeInTheDocument();
+  });
+
+  it("says so when there is no exam today", () => {
+    renderUI(<DashboardView />);
+    expect(screen.getByText("No exam papers today.")).toBeInTheDocument();
+  });
+});
+
+describe("Fees summary", () => {
+  it("adds up collections, outstanding and overdue, and lists the overdue accounts, largest first", () => {
+    seed({
+      fee_payments: [{ id: "pay1", amount: 1500, date: TODAY }, { id: "pay2", amount: 500, date: `${TODAY.slice(0, 7)}-01` }, { id: "pay3", amount: 900, date: addDays(`${TODAY.slice(0, 7)}-01`, -1) }],
+      fee_invoices: [
+        { id: "i1", student: "Asha Nair", grade: "8", section: "A", balance: 5000, status: "Partial", due: addDays(TODAY, -3) },
+        { id: "i2", student: "Rahul Das", grade: "9", section: "B", balance: 7000, status: "Overdue" },
+        { id: "i3", student: "Meera Pillai", grade: "7", section: "A", balance: 900, status: "Pending", due: addDays(TODAY, 400) },
+      ],
+    });
+    renderUI(<DashboardView />);
+    const f = within(block("Fees summary"));
+    const fig = (label: string | RegExp) => f.getByText(label).parentElement as HTMLElement;
+    expect(fig("Collected today")).toHaveTextContent(TODAY.endsWith("-01") ? "₹2,000" : "₹1,500");
+    expect(fig(/^Collected in /)).toHaveTextContent("₹2,000");
+    expect(fig("Outstanding")).toHaveTextContent("₹12,900");
+    expect(fig("Overdue")).toHaveTextContent("₹12,000");
+    expect(f.getByText("Overdue accounts (2)")).toBeInTheDocument();
+    const rows = f.getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Rahul Das");
+    expect(rows[1]).toHaveTextContent("Asha Nair");
+    expect(f.queryByText("Meera Pillai")).not.toBeInTheDocument();
+    expect(f.getByText("14%")).toBeInTheDocument(); // 2,000 of 2,000 + 12,000
+  });
+});
+
+describe("Dashboard layout", () => {
+  it("has quick actions, and no number tiles or admissions overview", () => {
+    renderUI(<DashboardView />);
+    const q = within(screen.getByRole("navigation", { name: "Quick actions" }));
+    expect(q.getByRole("link", { name: "Admit student" })).toHaveAttribute("href", "/admissions");
+    expect(q.getByRole("link", { name: "Collect fee" })).toHaveAttribute("href", "/fees");
+    expect(q.getByRole("link", { name: "Send circular" })).toHaveAttribute("href", "/communication");
+    expect(q.getByRole("link", { name: "Assign task" })).toHaveAttribute("href", "/tasks");
+    expect(screen.queryByText("Admissions overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Admissions Enquiries")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pending Approvals")).not.toBeInTheDocument();
   });
 });
 

@@ -238,7 +238,7 @@ export function calendarError(h: Pick<AcademicHierarchy, "periods" | "periodLabe
   return "";
 }
 
-export type CalendarEntry = DateSpan & { kind: "term" | "exam" | "holiday"; label: string; key: string;
+export type CalendarEntry = DateSpan & { kind: "term" | "exam" | "holiday" | "event" | "meeting" | "live"; label: string; key: string;
   /** whose it is, in the school's combined calendar: a hierarchy's name, or "All grades" */
   tag?: string };
 
@@ -248,7 +248,7 @@ export function calendarEntries(h: Pick<AcademicHierarchy, "periods">, c: Hierar
   for (const p of h.periods) { const s = c.periods[p.id]; if (s?.start) out.push({ ...s, kind: "term", label: p.name, key: "t:" + p.id }); }
   for (const k of hierarchySittings(h)) { const s = c.exams[k.key]; if (s?.start) out.push({ ...s, kind: "exam", label: k.name, key: "e:" + k.key }); }
   for (const hol of c.holidays) if (hol.start) out.push({ start: hol.start, end: hol.end, kind: "holiday", label: hol.name || "Holiday", key: "h:" + hol.id });
-  const rank = { term: 0, exam: 1, holiday: 2 };
+  const rank = { term: 0, exam: 1, holiday: 2, event: 3, meeting: 4, live: 5 };
   if (tag) for (const e of out) { e.tag = tag; e.key = tag + ":" + e.key; }
   return out.sort((a, b) => a.start.localeCompare(b.start) || rank[a.kind] - rank[b.kind]);
 }
@@ -264,7 +264,7 @@ export function calendarDigest(h: Pick<AcademicHierarchy, "periods" | "periodLab
   return [`${terms} of ${h.periods.length} ${word}s dated`, `${exams} of ${sittings.length} exams dated`, `${c.holidays.length} holiday${c.holidays.length === 1 ? "" : "s"}`].join(" · ");
 }
 
-const ORDER = { term: 0, exam: 1, holiday: 2 };
+const ORDER = { term: 0, exam: 1, holiday: 2, event: 3, meeting: 4, live: 5 };
 /** The school's one academic calendar: every hierarchy's terms, exams and holidays, and the whole-school holidays. */
 export function schoolCalendarEntries(hierarchies: AcademicHierarchy[], schoolHolidays: Holiday[]): CalendarEntry[] {
   return [

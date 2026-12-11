@@ -183,3 +183,20 @@ module.exports = {
   staffIds,
   overlaps,
 };
+
+/**
+ * What happened to a swap request in a teacher's duty notes (ed_duty_state): the teacher asked ("requested"), or the
+ * office decided ("approved" / "declined", stamped with swapDecidedAt). Null for any other write.
+ */
+function swapChange(before, after) {
+  if (!after) return null;
+  if (after.swap && !before?.swap) return "requested";
+  if (
+    ["approved", "declined"].includes(after.swapDecision) &&
+    after.swapDecidedAt &&
+    after.swapDecidedAt !== before?.swapDecidedAt
+  )
+    return after.swapDecision;
+  return null;
+}
+module.exports.swapChange = swapChange;

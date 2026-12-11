@@ -1,5 +1,6 @@
 // Reminders for class meetings and live classes (DATA_CONTRACT section 6 and 10):
-//   - pm_meetings (parent-teacher meetings, teacher-private, status "upcoming"): the teacher and every parent of the class;
+//   - pm_meetings (parent-teacher meetings, teacher-private, status "upcoming"): the teacher, the other teachers of the
+//     class (class teacher and subject teachers) and every parent of the class;
 //   - live_classes (status scheduled, not a draft or cancelled): the teacher and every parent of the class.
 // Two reminders each: the morning of the day (from 07:00 India time) and one hour before the start. Each reminder
 // is sent once per meeting time: reminder_log/{kind}_{id}_{start}_{key} is created first, so a rerun or a second
@@ -43,6 +44,11 @@ module.exports = ({ db, notify, shared }) => {
     if (!(await claim(sid, `${kind}_${id}_${start}_${key}`))) return 0;
     const when = `${key === "h1" ? "In 1 hour" : "Today"} at ${t12(item.time)}`;
     if (teacherId) await notify(sid, [teacherId], { type, category: "Duties", tag: kind === "ptm" ? "Parent Meeting" : "Live Class", title: teacherTitle, body: `${when} · ${body}`, route: teacherRoute });
+    // a class meeting: the other teachers of the class too (they do not have it in their own meetings list)
+    if (kind === "ptm" && item.classId && shared.classTeachers) {
+      const colleagues = (await shared.classTeachers(sid, item.classId)).filter((id) => id !== teacherId);
+      if (colleagues.length) await notify(sid, colleagues, { type, category: "Duties", tag: "Parent Meeting", title: teacherTitle, body: `${when} · ${body}`, route: "/notifications" });
+    }
     if (item.classId && shared.classRoster && shared.notifyParents) {
       const roster = await shared.classRoster(sid, item.classId);
       await shared.notifyParents(sid, shared.guardiansOf(roster).map(({ uid, student }) => ({

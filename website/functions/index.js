@@ -410,6 +410,30 @@ exports.onExamDutyAssigned = onDocumentWritten("schools/{sid}/exm_duties/{id}", 
   });
 });
 
+// A teacher asks in the app to hand an exam duty to a colleague (ed_duty_state.swap): the office hears about it in the
+// admin web's bell and decides on the exam's Invigilation tab; the teacher then hears the decision. The colleague who
+// receives the duty is told by onExamDutyAssigned.
+exports.onExamDutySwap = onDocumentWritten("schools/{sid}/ed_duty_state/{id}", async (e) => {
+  const after = e.data?.after?.data(), kind = require("./examOperations").swapChange(e.data?.before?.data(), after);
+  if (!kind || !after.teacherId || !after.dutyId) return;
+  const sid = e.params.sid, school = db.collection("schools").doc(sid);
+  const duty = (await school.collection("exm_duties").doc(after.dutyId).get()).data();
+  const paper = (await school.collection("exm_papers").doc(duty?.paperId || String(after.dutyId).replace(/^chief_/, "")).get()).data() || {};
+  const grade = paper.grade ?? duty?.grade ?? "", start = paper.start || duty?.start;
+  const what = [`${paper.subject || duty?.subject || "the exam"}${grade ? `, ${/^\d+$/.test(grade) ? `Grade ${grade}` : grade}` : ""}`, paper.date || duty?.date, start ? t12(start) : ""].filter(Boolean).join(" · ");
+  if (kind === "requested")
+    await notifyAdmin(sid, {
+      category: "approvals", title: "Exam duty swap request", href: paper.cycleId ? `/exams/${paper.cycleId}?tab=invigilation` : "/exams",
+      body: `${await staffName(sid, after.teacherId)} asks to give the invigilation of ${what} to ${after.swapWith || "a colleague"}. Reason: ${after.swapReason || "none given"}`.slice(0, 500),
+    });
+  else
+    await notify(sid, [after.teacherId], {
+      type: "exam", category: "Duties", tag: "Exam Duty", route: "/exam-duties",
+      title: kind === "approved" ? "Duty swap approved" : "Duty swap declined",
+      body: kind === "approved" ? `${what}: this duty is now with ${after.swapGivenTo || "another teacher"}.` : `${what}: the duty stays with you. Please speak to the office if you cannot attend.`,
+    });
+});
+
 // ---------------------------------------------------------------------------
 // Parent app (DATA_CONTRACT section 13): projections, account links, messages, parent pushes. See parent.js.
 // ---------------------------------------------------------------------------

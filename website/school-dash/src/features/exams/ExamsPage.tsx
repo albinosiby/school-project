@@ -12,6 +12,7 @@ import { Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Modal, P
 import { useCollection } from "@/lib/useCollection";
 import { downloadCsv } from "@/features/fees/csv";
 import { ExamDuties } from "./ExamDuties";
+import { YearResults } from "./YearResults";
 import { SheetActions } from "./SheetBoard";
 import { isSheetOpen, sheetLockedMessage, sheetStatusLabel, sheetTone, type Sheet } from "./sheets";
 import { labelToClassId, markError, markValue, paperCoversClass, publishBlocker, rosterOf, studentIdOf, type StudentRow } from "./logic";
@@ -203,7 +204,7 @@ export function ExamsPage({ cycleOverride, embedded = false, focus = null, initi
   return (
     <>
       {!embedded && <>
-      <PageHeader title="Exams & Results" subtitle="The year's exams come from Settings. Make each one's timetable, then enter and verify marks and publish results." />
+      <PageHeader title="Exams & Results" subtitle="The year's exams come from Settings. Make each one's timetable, then enter marks and publish results." />
 
       <Tabs className="mb-5" items={PAGE_TABS.map((t) => ({ ...t }))} value={tab} onChange={(v) => setTab(v as ExamsTab)} />
 
@@ -216,7 +217,9 @@ export function ExamsPage({ cycleOverride, embedded = false, focus = null, initi
       </div>}
       </>}
 
-      {(embedded || tab === "results") && <div role={embedded ? undefined : "tabpanel"} aria-label={embedded ? undefined : "Results"}>
+      {!embedded && tab === "results" && <div role="tabpanel" aria-label="Results"><YearResults /></div>}
+
+      {embedded && <div>
       {!embedded && <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
         <div><h2 className="text-lg font-semibold">Marks &amp; results</h2><p className="mt-1 text-sm text-on-surface-variant">Pick an exam, then enter and verify marks and publish each subject&apos;s results.</p></div>
         <Select aria-label="Exam" className="w-72" value={curId} onChange={(e) => { setCycleId(e.target.value); setPaperId(""); }}>

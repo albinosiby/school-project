@@ -58,3 +58,15 @@ test("the reschedule notice names the new day and time in words", () => {
   assert.match(scheduleNotice({ scheduleStatus: "Postponed", date: "", start: "" }, "Strike"), /^Postponed: the new date will be told later\.\nReason: Strike$/);
   assert.match(scheduleNotice({ scheduleStatus: "Cancelled" }), /cancelled/);
 });
+
+test("a swap request is seen when it is asked and when the office decides, and at no other write", () => {
+  const { swapChange } = require("./examOperations");
+  assert.equal(swapChange(undefined, { swap: "requested" }), "requested");
+  assert.equal(swapChange({ swap: "requested" }, { swap: "requested", checked: [1] }), null);
+  assert.equal(swapChange({ swap: "requested" }, { swap: "", swapDecision: "approved", swapDecidedAt: "t1" }), "approved");
+  assert.equal(swapChange({ swap: "requested" }, { swap: "", swapDecision: "declined", swapDecidedAt: "t1" }), "declined");
+  // the teacher cancelled, or ticked the checklist after a decision
+  assert.equal(swapChange({ swap: "requested" }, { swap: "" }), null);
+  assert.equal(swapChange({ swapDecision: "declined", swapDecidedAt: "t1" }, { swapDecision: "declined", swapDecidedAt: "t1", checked: [2] }), null);
+  assert.equal(swapChange({ swap: "requested" }, undefined), null);
+});
