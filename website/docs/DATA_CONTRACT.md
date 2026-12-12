@@ -1057,3 +1057,69 @@ non-letters/digits → `-`, trimmed (`"Bus Attendant"` → `bus-attendant`). Sam
 - **Dashboard:** Settings → Role Policies (timings, quotas, base salary — salary column only via the admin callable);
   Staff → Check-ins and Transport → Crew attendance judge Late / Left early with the role timing when one exists.
   Rules tests: `tools/rules_test/rolePolicies.mjs`.
+
+## 20. Requests decided in the Approvals inbox: marks entry unlock and gate passes (2026-12-12)
+
+Two kinds of request are read by the admin Approvals inbox straight from their own collections. No `approvals`
+mirror row is written for them (the same way as transport crew leave, section 14.12).
+
+### 20.1 The last date for marks entry, and unlock requests
+
+- **Last date.** An exam may carry a last date for marks entry: `exm_cycles/{id}.entryCloseDate` (`"YYYY-MM-DD"`,
+  `""` = none). The admin sets it on the exam (the `manageExamination` action `entryDeadline {date}`), which also
+  writes `entryClosesAt` (a Firestore timestamp: the end of that day, IST) on every `exm_papers` row of the exam.
+- **Lock.** After `entryClosesAt` a teacher's `exm_marks` write for that paper is rejected by the rules, for
+  legacy papers and for mark sheets alike. A paper is "closed for the teacher" when
+  `entryClosesAt` exists and is in the past, and `entryUnlocks[staffId]` is missing or in the past.
+- **Unlock.** `exm_papers/{id}.entryUnlocks` is a map `{ [staffId]: timestamp }`: until that time the teacher may
+  write marks for the paper again (this also opens a paper the office locked by hand, `locked: true`; it does not
+  reopen a sheet that is Submitted, Approved or Locked, nor a published class). Only the server writes it.
+- **Request.** A teacher asks with `exm_unlock_requests/{id}`, id `ul_{paperId}_{classId}_{staffId}` (cut to 120
+  characters), so asking again replaces the earlier request:
+
+  ```
+  { id, staffId, teacherId (= staffId), cycleId, paperId, classId,
+    classLabel ("10-A"), subject, examTitle,          // shown in the inbox
+    reason (5 to 500 characters), status: "Pending", at (ISO time),
+    updatedAt, updatedBy }
+  ```
+
+  Rules: the teacher creates it (always `Pending`, no decision keys), replaces the own request for the same paper
+  and class, reads the own requests, and deletes the own request while `Pending`.
+- **Decision.** The admin decides in Approvals. Approve = `manageExamination` action
+  `entryUnlock {unlockId, hours (1 to 336, default 48), note}`: sets `entryUnlocks[staffId]` on the paper and, on
+  the request, `status: "Approved"`, `decidedBy`, `decidedAt`, `decisionNote`, `unlockUntil` (ISO time).
+  `entryUnlock {unlockId, grant: false}` takes an approval back (request returns to `Pending`). Reject = the admin
+  writes `status: "Rejected"`, `decisionNote`, `decidedBy`, `decidedAt` on the request.
+- **Notifications.** New request: admin bell (`category: "approvals"`, opens `/approvals`). Decision: teacher push
+  and `hm_notifications` row, `type: "exam"`, route `/marks` ("Marks entry unlocked" / "Unlock request rejected").
+
+### 20.2 Gate passes
+
+- **Switch.** `school/school.gatePass` (boolean, default off). The apps show the gate pass screens only when it is
+  `true`. The admin turns it on in Settings → School Settings.
+- **Request.** `gate_passes/{id}` (any id; the apps use `gp_{time in base 36}`):
+
+  ```
+  { id, kind: "student" | "staff",
+    // kind "student" (a parent asks for an own child):
+    studentId, classId, classLabel ("10-A"), parentUid (= the signed-in parent),
+    pickup (who collects the child, optional), pickupPhone (optional),
+    // kind "staff" (a teacher or office staff member asks for themself):
+    staffId, teacherId (= staffId),
+    name (the student's or the staff member's name),
+    date ("YYYY-MM-DD"), time ("HH:mm", leaving), returnTime ("HH:mm" or "", coming back),
+    reason (3 to 500 characters), status: "Pending", at (ISO time), updatedAt, updatedBy }
+  ```
+
+  Rules: a parent creates one for an own child (`studentId in studentIds`, `parentUid == uid`), reads the passes
+  of the own children, and edits or deletes the own pass while `Pending`. A teacher or a staff member does the
+  same for the own pass (`staffId`). Nobody but the admin can set a decision.
+- **Decision.** The admin writes `status: "Approved" | "Rejected"`, `decisionNote`, `decidedBy`, `decidedAt`.
+- **Notifications.** New request: admin bell (`category: "approvals"`, opens `/approvals`). Decision: for a
+  student, every guardian gets a `par_notifications` row and a push (`type: "gatepass"`, route `/more/gate-pass`);
+  for a staff member, the Staff app (`stf_notifications`, route `/gate-pass`) and the Teacher app
+  (`hm_notifications`, `type: "gatepass"`, route `/gate-pass`).
+
+Functions: `requests.js` (`onUnlockRequested`, `onUnlockDecided`, `onGatePassRequested`, `onGatePassDecided`) and
+`examManagement.js` (`entryDeadline`, `entryUnlock`). Rules tests: `tools/rules_test/requests.mjs`.

@@ -1,6 +1,6 @@
 "use client";
 
-import { collection, getDocs, runTransaction, writeBatch } from "firebase/firestore";
+import { collection, getDocs, runTransaction, Timestamp, writeBatch } from "firebase/firestore";
 import { createStamp, schoolDoc, stamp } from "@/features/fees/logic";
 import type { AcademicClass } from "@/lib/academicStreams";
 import { currentSchoolId } from "@/lib/useCollection";
@@ -8,6 +8,7 @@ import { db } from "@/lib/firebase";
 import { candidateChanges, subjectTeacherId, type StudentRow } from "./logic";
 import { participants, studentClass, setupCandidates, setupErrors, type ExamSetup } from "./examSetup";
 import { publicationDate } from "./publicationTime";
+import { entryCloseMs } from "./entryLock";
 import type { Candidate, Cycle, Paper } from "./types";
 import { scheduleErrors } from "../../../../functions/examOperations";
 
@@ -98,6 +99,8 @@ export async function saveExamSetup(
     const version = (data.cycle?.setupVersion ?? 0) + 1;
     const published = mode === "publish";
     const now = stamp();
+    const closeDate = saved.exists() ? String(saved.get("entryCloseDate") ?? "") : "";
+    const entryCloseTime = (date: string) => Timestamp.fromDate(new Date(entryCloseMs(date)));
     const body: Omit<Cycle, "id"> = {
       title: setup.title.trim(),
       short: setup.title.trim(),
@@ -137,6 +140,8 @@ export async function saveExamSetup(
       publicationTimezone: setup.timeZone,
       publishAt: mode === "schedule" ? publishDate!.toISOString() : "",
       setupVersion: version,
+      // the last date for marks entry is set on its own (Exams → Marks entry); a setup save keeps it
+      entryCloseDate: closeDate,
     };
     tx.set(guardRef, { revision: (guard.get("revision") ?? 0) + 1, ...now });
     tx.set(cycleRef, { ...body, id: data.id, ...(saved.exists() ? now : createStamp()) });
@@ -188,6 +193,7 @@ export async function saveExamSetup(
         published: [],
         setupVersion: version,
         ...(assessment.mode !== "grade" && assessment.pattern?.length ? { pattern: assessment.pattern } : {}),
+        ...(closeDate ? { entryClosesAt: entryCloseTime(closeDate) } : {}),
       };
       tx.set(ref, { ...paper, ...now });
     });

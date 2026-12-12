@@ -117,6 +117,20 @@ export const turnaround = (r: Pick<Approval, "submitted" | "decidedAt">) => {
   const a = Date.parse(r.submitted ?? ""), b = Date.parse(r.decidedAt ?? "");
   return Number.isNaN(a) || Number.isNaN(b) || b < a ? null : (b - a) / 36e5;
 };
+/** how long a request has been waiting: "12 min", "5 h", "3 days" ("" when the time is not known) */
+export const waitedText = (submitted: string, now: number) => {
+  const t = Date.parse(submitted ?? "");
+  if (Number.isNaN(t) || now < t) return "";
+  const mins = Math.round((now - t) / 60000);
+  return mins < 60 ? `${Math.max(1, mins)} min` : mins < 1440 ? `${Math.floor(mins / 60)} h` : `${Math.floor(mins / 1440)} day${mins < 2880 ? "" : "s"}`;
+};
+const URGENCY_RANK: Record<string, number> = { danger: 0, warning: 1 };
+/** the inbox order: pending first, the most urgent of them on top, then the longest waiting; decided requests newest first */
+export const inboxOrder = <T extends Pick<Approval, "status" | "tone" | "submitted" | "decidedAt">>(rows: T[]) => [...rows].sort((a, b) => {
+  if ((a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
+  if (a.status !== "pending") return String(b.decidedAt ?? b.submitted ?? "").localeCompare(String(a.decidedAt ?? a.submitted ?? ""));
+  return (URGENCY_RANK[a.tone] ?? 2) - (URGENCY_RANK[b.tone] ?? 2) || String(a.submitted ?? "").localeCompare(String(b.submitted ?? ""));
+});
 export const fmtHrs = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} hrs`);
 export const avg = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
 /**

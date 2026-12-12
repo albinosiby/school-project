@@ -13,7 +13,7 @@ function setup(extra: Record<string, Record<string, unknown>[]> = {}) {
   seed({ staff: [{ id: "stf_025", name: "Mrs. Anita Sharma", department: "Mathematics", status: "Active" }], staff_leaves: [leave], approvals: [mirror, fee], ...extra });
   return renderUI(<ApprovalsView />);
 }
-const rowOf = (text: string) => screen.getAllByText(text).map((e) => e.closest("tr")).find(Boolean) as HTMLElement;
+const rowOf = (text: string) => screen.getAllByText(text).map((e) => e.closest("[data-request]")).find(Boolean) as HTMLElement;
 
 describe("Approvals: deciding a staff leave mirror", () => {
   it("Authorize updates the leave (Approved, decidedBy, decidedAt) and then the mirror row", async () => {
@@ -81,7 +81,7 @@ describe("Approvals: deciding a staff leave mirror", () => {
     expect(await screen.findByText("Request approved")).toBeInTheDocument();
     expect(writes.map((w) => w.coll)).toEqual(["approvals"]);
     await user.click(within(rowOf("Mrs. Anita Sharma")).getByRole("button", { name: "Authorize" }));
-    await user.selectOptions(screen.getByLabelText("Status"), "approved");
+    await user.click(within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name: /^Authorized/ }));
     await user.click(within(rowOf("Mrs. Anita Sharma")).getByRole("button", { name: "Reopen" }));
     expect(await screen.findByText("Request moved back to pending")).toBeInTheDocument();
     expect(getRow("staff_leaves", "lv1")).toMatchObject({ status: "Pending", decidedBy: "", decidedAt: "", decisionNote: "" });
@@ -89,7 +89,7 @@ describe("Approvals: deciding a staff leave mirror", () => {
   });
 });
 
-describe("Approvals: batch, clarification and routing policies", () => {
+describe("Approvals: batch and clarification", () => {
   it("batch reject applies the same reason to every selected row", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("checkbox", { name: /select all/i }));
@@ -116,14 +116,6 @@ describe("Approvals: batch, clarification and routing policies", () => {
     expect(await screen.findByText("Clarification request sent")).toBeInTheDocument();
     expect(getRow("approvals", "ap_fee")).toMatchObject({ clarification: "abcde", status: "pending" });
     expect(writesTo("notifications")[0]?.data).toMatchObject({ category: "approvals", href: "/approvals", read: false });
-  });
-
-  it("toggling a routing policy writes only `enabled`", async () => {
-    const { user } = setup({ approval_policies: [{ id: "pol_1", title: "Marks edit endorsement", body: "HOD first", enabled: true }] });
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-    await user.click(screen.getByRole("switch", { name: "Toggle Marks edit endorsement" }));
-    expect(await screen.findByText("Policy disabled")).toBeInTheDocument();
-    expect(writesTo("approval_policies")).toEqual([expect.objectContaining({ op: "update", id: "pol_1", data: expect.objectContaining({ enabled: false }) })]);
   });
 });
 
@@ -164,7 +156,7 @@ describe("Approvals: transport crew leave (read from tr_crew_leaves, contract 14
     await user.click(within(d).getByRole("button", { name: "Reject" }));
     expect(getRow("tr_crew_leaves", "lv_td")).toMatchObject({ status: "Rejected", decisionNote: "No spare driver" });
     expect(writesTo("approvals")).toHaveLength(0);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "rejected");
+    await user.click(within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name: /^Rejected/ }));
     await user.click(within(rowOf("Test Driver")).getByRole("button", { name: "Reopen" }));
     const l = getRow<Record<string, unknown>>("tr_crew_leaves", "lv_td")!;
     expect(l.status).toBe("Pending");
@@ -172,3 +164,26 @@ describe("Approvals: transport crew leave (read from tr_crew_leaves, contract 14
   });
 });
 
+
+describe("Approvals inbox", () => {
+  it("puts urgent requests first, shows how long each has waited, and finds a request by search", async () => {
+    const { user } = setup();
+    const items = within(screen.getByRole("list", { name: "Requests" })).getAllByRole("listitem");
+    expect(items.map((li) => li.getAttribute("data-request"))).toEqual(["ap_fee", "lv_lv1"]);
+    expect(items[0]).toHaveTextContent(/waiting \d+ (min|h|days?)/);
+    expect(screen.getByLabelText("Inbox summary")).toHaveTextContent("Waiting for you2");
+    expect(screen.getByLabelText("Inbox summary")).toHaveTextContent("Urgent1");
+    await user.type(screen.getByLabelText("Search requests"), "casual");
+    expect(within(screen.getByRole("list", { name: "Requests" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("asks one requester for clarification from the request itself", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Ask Accounts for clarification" }));
+    const d = dialog("Request clarification");
+    await user.type(field("Message to requester(s)", d), "Which sibling?");
+    await user.click(within(d).getByRole("button", { name: "Send request" }));
+    expect(getRow("approvals", "ap_fee")).toMatchObject({ clarification: "Which sibling?" });
+    expect(getRow("approvals", "lv_lv1")).not.toHaveProperty("clarification");
+  });
+});

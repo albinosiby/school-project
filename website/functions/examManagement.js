@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto");
-const { getFirestore, FieldPath } = require("firebase-admin/firestore");
+const { getFirestore, FieldPath, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { requireAdminSession, verifiedAdminSession } = require("./adminSession");
 const { clsLabel } = require("./classIdentity");
@@ -906,6 +906,46 @@ function createExamManager({ db, now = () => new Date() }) {
             batchId: batch.id,
             classId,
           });
+        }
+      } else if (action === "entryDeadline") {
+        // The last date for marks entry (DATA_CONTRACT 20.1): after that day (IST) teachers can no longer write marks
+        // for the exam's papers, except those the office unlocks for them. An empty date turns the deadline off.
+        const date = typeof input.date === "string" ? input.date : "";
+        if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T23:59:59+05:30`))))
+          fail("Choose the last date for marks entry.", "invalid-argument");
+        const papers = await tx.get(paperQuery.where("cycleId", "==", exam.id));
+        if (papers.size + 1 > WRITE_BUDGET) fail("This examination has too many papers for one operation.");
+        const closesAt = date ? Timestamp.fromDate(new Date(`${date}T23:59:59+05:30`)) : FieldValue.delete();
+        for (const paper of papers.docs) tx.update(paper.ref, { entryClosesAt: closesAt, ...operation });
+        tx.update(cycleRef, { entryCloseDate: date, ...operation });
+        audit({ action: date ? "Marks entry last date set" : "Marks entry last date removed", previous: { entryCloseDate: cycle.entryCloseDate || "" }, next: { entryCloseDate: date } });
+        response = { ok: true, entryCloseDate: date, papers: papers.size };
+      } else if (action === "entryUnlock") {
+        // The office decides a teacher's unlock request (exm_unlock_requests): approving lets that teacher write marks
+        // for the paper until `hours` from now; `grant: false` takes an approval back.
+        if (!validId(input.unlockId)) fail("Choose an unlock request.", "invalid-argument");
+        const unlockRef = school.collection("exm_unlock_requests").doc(input.unlockId);
+        const unlock = await tx.get(unlockRef);
+        if (!unlock.exists || unlock.get("cycleId") !== exam.id || !validId(unlock.get("paperId")) || !validId(unlock.get("staffId")))
+          fail("This unlock request no longer belongs to the examination.");
+        const ref = paperQuery.doc(unlock.get("paperId")),
+          saved = await tx.get(ref);
+        if (!saved.exists || saved.get("cycleId") !== exam.id) fail("The paper of this request no longer exists.");
+        const staffId = unlock.get("staffId");
+        if (input.grant === false) {
+          if (unlock.get("status") !== "Approved") fail("Only an approved unlock can be taken back.");
+          tx.update(ref, { [`entryUnlocks.${staffId}`]: FieldValue.delete(), ...operation });
+          tx.update(unlockRef, { status: "Pending", decidedBy: "", decidedAt: "", decisionNote: "", unlockUntil: "", ...stamp });
+          audit({ action: "Marks unlock taken back", paperId: saved.id, staffId });
+          response = { ok: true, status: "Pending" };
+        } else {
+          if (unlock.get("status") !== "Pending") fail("This unlock request has already been decided.");
+          const hours = Math.min(336, Math.max(1, Math.floor(Number(input.hours) || 48)));
+          const until = new Date(now().getTime() + hours * 3600e3);
+          tx.update(ref, { [`entryUnlocks.${staffId}`]: Timestamp.fromDate(until), ...operation });
+          tx.update(unlockRef, { status: "Approved", decidedBy: uid, decidedAt: stamp.updatedAt, decisionNote: text(input.note, 500), unlockUntil: until.toISOString(), ...stamp });
+          audit({ action: "Marks unlocked for a teacher", paperId: saved.id, staffId, classId: unlock.get("classId") || "", reason: text(unlock.get("reason"), 500), next: { unlockUntil: until.toISOString() } });
+          response = { ok: true, status: "Approved", unlockUntil: until.toISOString() };
         }
       } else if (SHEET_ACTIONS.includes(action)) {
         response = await runSheetAction({ tx, school, input, exam, cycle, uid, stamp, operation, audit, cycleRef, paperQuery, action });

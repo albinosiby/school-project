@@ -226,6 +226,38 @@ service cloud.firestore {
     function validQuestionScores(d) {
       return !('questions' in d) || (d.questions is map && d.questions.size() <= 30);
     }
+    // The last date for marks entry (DATA_CONTRACT 20.1): past exm_papers.entryClosesAt a teacher writes marks only
+    // while the unlock the office gave them runs (entryUnlocks[staffId], a timestamp set by manageExamination).
+    function entryUnlocked(paper, staff) {
+      return paper.get('entryUnlocks', {}).get(staff, null) is timestamp && request.time < paper.entryUnlocks[staff];
+    }
+    function entryOpen(paper, staff) {
+      return !(paper.get('entryClosesAt', null) is timestamp) || request.time < paper.entryClosesAt || entryUnlocked(paper, staff);
+    }
+    // Requests decided in the admin Approvals inbox (DATA_CONTRACT 20): they always start Pending and carry no decision.
+    function validUnlockRequest(d, staff) {
+      return d.keys().hasAll(['staffId', 'cycleId', 'paperId', 'classId', 'reason', 'status', 'at'])
+        && d.keys().hasOnly(['id', '_o', 'staffId', 'teacherId', 'cycleId', 'paperId', 'classId', 'classLabel', 'subject', 'examTitle', 'reason', 'status', 'at', 'updatedAt', 'updatedBy'])
+        && d.staffId == staff && d.get('teacherId', staff) == staff && d.status == 'Pending'
+        && d.cycleId is string && d.paperId is string && d.classId is string
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 500
+        && optionalText(d, 'classLabel', 60) && optionalText(d, 'subject', 160) && optionalText(d, 'examTitle', 200) && optionalText(d, 'at', 50);
+    }
+    function validGatePass(d) {
+      return d.keys().hasAll(['kind', 'name', 'date', 'time', 'reason', 'status', 'at'])
+        && d.keys().hasOnly(['id', '_o', 'kind', 'studentId', 'classId', 'classLabel', 'staffId', 'teacherId', 'parentUid', 'name', 'date', 'time', 'returnTime', 'reason', 'pickup', 'pickupPhone',
+                             'status', 'at', 'updatedAt', 'updatedBy'])
+        && d.status == 'Pending' && isoDay(d.date) && d.time is string && d.time.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 160
+        && d.reason is string && d.reason.size() >= 3 && d.reason.size() <= 500
+        && optionalText(d, 'returnTime', 5) && optionalText(d, 'pickup', 160) && optionalText(d, 'pickupPhone', 30) && optionalText(d, 'classLabel', 60) && optionalText(d, 'at', 50);
+    }
+    function staffGatePass(d, staff) {
+      return validGatePass(d) && d.kind == 'staff' && d.get('staffId', '') == staff && d.get('teacherId', staff) == staff && !('studentId' in d) && !('parentUid' in d);
+    }
+    function parentGatePass(d) {
+      return validGatePass(d) && d.kind == 'student' && d.get('studentId', '') in myStudents() && d.get('parentUid', '') == request.auth.uid && !('staffId' in d);
+    }
     function validTeacherMarks(sid, d, staff) {
       let paper = get(/databases/$(database)/documents/schools/$(sid)/exm_papers/$(d.get('paperId', 'none'))).data;
       let student = studentDoc(sid, d.get('studentId', 'none'));
@@ -239,7 +271,7 @@ service cloud.firestore {
         && optionalText(d, 'status', 40) && optionalText(d, 'tag', 120) && optionalText(d, 'note', 2000)
         && optionalText(d, 'enteredAt', 50) && optionalText(d, 'updatedAt', 50) && optionalText(d, 'updatedBy', 128)
         && d.get('updatedBy', request.auth.uid) == request.auth.uid
-        && paper.get('locked', false) != true
+        && (paper.get('locked', false) != true || entryUnlocked(paper, staff))
         && !(d.classId in paper.get('lockedClassIds', []))
         && paper.get('assessmentMode', 'marks') != 'grade' && paper.get('theory', 80) > 0
         && paper.get('setupPublished', true) == true && !(paper.get('scheduleStatus', 'Scheduled') in ['Postponed', 'Cancelled'])
@@ -271,11 +303,11 @@ service cloud.firestore {
     }
     function teacherMarksWrite(sid, d, creating, staff) {
       let paper = get(/databases/$(database)/documents/schools/$(sid)/exm_papers/$(d.get('paperId', 'none'))).data;
-      return paper.get('sheetsOpened', false) == true
+      return entryOpen(paper, staff) && (paper.get('sheetsOpened', false) == true
         ? validSheetMarks(sid, d, creating, staff)
         : (validTeacherMarks(sid, d, staff)
           && (creating ? !d.keys().hasAny(['internal', 'medical', 'verified'])
-            : onlyKeys(['theory', 'status', 'tag', 'note', 'questions', 'enteredAt', 'updatedAt', 'updatedBy'])));
+            : onlyKeys(['theory', 'status', 'tag', 'note', 'questions', 'enteredAt', 'updatedAt', 'updatedBy']))));
     }
     function validSheetMarks(sid, d, creating, staff) {
       let sheet = sheetOf(sid, d);
@@ -726,7 +758,7 @@ service cloud.firestore {
                     'ops_attendance', 'ops_homework', 'exm_marks', 'live_classes', 'student_leaves',
                     'exm_duties', 'set_leave_policy', 'exm_assignments']
             // own leave requests, check-in days and regularization requests only (contract section 12)
-            || (col in ['staff_leaves', 'staff_attendance', 'staff_regularizations'] && resource.data.get('staffId', '') == staff)
+            || (col in ['staff_leaves', 'staff_attendance', 'staff_regularizations', 'exm_unlock_requests', 'gate_passes'] && resource.data.get('staffId', '') == staff)
             // own mark sheets (EXAMS_SHEETS_RESULTS_CONTRACT.md section 1)
             || (col == 'exm_sheets' && resource.data.get('ownerId', '') == staff)
             // own check-in day by id, also when it does not exist yet (the app reads today's doc directly)
@@ -754,6 +786,9 @@ service cloud.firestore {
             || (col == 'exm_assignments' && validTeacherAssignment(sid, docId, staff, true))
             // a regularization request always starts pending
             || (col == 'staff_regularizations' && ownRequest(staff) && request.resource.data.get('status', '') == 'Pending')
+            // a request to enter marks after the last date, and an own gate pass (DATA_CONTRACT 20)
+            || (col == 'exm_unlock_requests' && validUnlockRequest(request.resource.data, staff))
+            || (col == 'gate_passes' && staffGatePass(request.resource.data, staff))
             // the mirrored row that puts a leave request into the admin approvals queue (always starts pending)
             || (col == 'approvals' && request.resource.data.get('kind', '') == 'leave' && request.resource.data.get('status', '') == 'pending')
             || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsIncoming(staff) && ownPlanReviewOk(col, true))
@@ -785,6 +820,10 @@ service cloud.firestore {
             // a regularization can be edited only while pending, and cannot be decided by its owner
             || (col == 'staff_regularizations' && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending'
                 && ownRequest(staff) && request.resource.data.get('status', '') == 'Pending')
+            // asking again for an unlock replaces the own earlier request; an own gate pass is edited only while pending
+            || (col == 'exm_unlock_requests' && resource.data.get('staffId', '') == staff && validUnlockRequest(request.resource.data, staff)
+                && request.resource.data.paperId == resource.data.paperId && request.resource.data.classId == resource.data.classId)
+            || (col == 'gate_passes' && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending' && staffGatePass(request.resource.data, staff))
             // the sheet owner submits their marks (status → Submitted only)
             || (col == 'exm_sheets' && teacherSheetSubmit(staff))
             // the substitute accepts or declines their own assignment
@@ -815,7 +854,7 @@ service cloud.firestore {
       let p = profile();
       let staff = p.get('staffId', '');
       return docId is string && teacherSession(sid, p) && (
-            (col in ['staff_leaves', 'staff_regularizations'] && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending')
+            (col in ['staff_leaves', 'staff_regularizations', 'exm_unlock_requests', 'gate_passes'] && resource.data.get('staffId', '') == staff && resource.data.get('status', '') == 'Pending')
             // withdraw an own meeting slot while no meeting is booked on it (cancel the booking first)
             || (col == 'ptm_slots' && ownsExisting(staff) && !ptmSlotTaken(sid, docId))
             || (col.matches('(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*') && ownsExisting(staff)));
@@ -841,7 +880,7 @@ service cloud.firestore {
           || (col == 'classes' && docId in myClasses())
           || col == 'school'
           || (col in ['ops_periods', 'live_classes', 'par_exam_timetables'] && resource.data.get('classId', '') in myClasses())
-          || (col in ['par_attendance', 'par_homework', 'par_results', 'par_assignments', 'student_leaves', 'ptm_bookings', 'ptm_requests', 'fee_claims', 'par_hw_submissions']
+          || (col in ['par_attendance', 'par_homework', 'par_results', 'par_assignments', 'student_leaves', 'gate_passes', 'ptm_bookings', 'ptm_requests', 'fee_claims', 'par_hw_submissions']
               && resource.data.get('studentId', '') in myStudents())
           // online tests (contract 13.10): the child's copy of a published test (no answer key) and the child's answer sheet
           || (col in ['par_tests', 'par_test_submissions'] && resource.data.get('studentId', '') in myStudents())
@@ -874,6 +913,8 @@ service cloud.firestore {
         // parent: own requests (leave, messages, consent); par_notifications only `read`
         allow create: if isParentIn(sid) && (
           (col == 'student_leaves' && parentLeaveOk(sid) && request.resource.data.get('status', '') == 'Pending')
+          // a gate pass for an own child (DATA_CONTRACT 20.2)
+          || (col == 'gate_passes' && parentGatePass(request.resource.data))
           || (col == 'msg_threads' && parentThreadOk(sid, docId) && newThreadOk())
           || (col == 'msg_messages' && request.resource.data.get('from', '') == 'parent' && request.resource.data.get('uid', '') == request.auth.uid
               && request.auth.uid in threadAfter(sid, request.resource.data.get('threadId', 'none')).get('parentUids', []) && messageMatchesThread(sid))
@@ -909,6 +950,8 @@ service cloud.firestore {
           // edit own leave only while pending; cannot decide it or move it to another child
           || (col == 'student_leaves' && resource.data.get('parentUid', '') == request.auth.uid && resource.data.get('status', '') == 'Pending'
               && parentLeaveOk(sid) && request.resource.data.get('status', '') == 'Pending' && request.resource.data.studentId == resource.data.studentId)
+          || (col == 'gate_passes' && resource.data.get('parentUid', '') == request.auth.uid && resource.data.get('status', '') == 'Pending'
+              && parentGatePass(request.resource.data) && request.resource.data.studentId == resource.data.studentId)
           // reading a thread resets the parent's own unread counter, nothing else
           || (col == 'msg_threads' && request.auth.uid in resource.data.get('parentUids', [])
               && onlyKeys(['unreadParent', 'updatedAt', 'updatedBy']) && request.resource.data.get('unreadParent', 0) == 0)
@@ -916,7 +959,7 @@ service cloud.firestore {
           || (col == 'msg_presence' && docId == request.auth.uid && presenceOk())
           || (col == 'par_notifications' && resource.data.get('uid', '') == request.auth.uid && onlyKeys(['read'])));
         allow delete: if isParentIn(sid) && (
-          (col == 'student_leaves' && resource.data.get('parentUid', '') == request.auth.uid && resource.data.get('status', '') == 'Pending')
+          (col in ['student_leaves', 'gate_passes'] && resource.data.get('parentUid', '') == request.auth.uid && resource.data.get('status', '') == 'Pending')
           // withdraw a reported payment before the office checks it
           || (col == 'fee_claims' && resource.data.get('parentUid', '') == request.auth.uid && resource.data.get('status', '') == 'Pending')
           // withdraw a certificate request before the office handles it
@@ -937,7 +980,7 @@ service cloud.firestore {
         allow read: if isStaffMember(sid) && (
           col in ['school', 'staff', 'classes', 'calendar_events', 'set_leave_policy']
           || (col == 'com_notices' && resource.data.get('status', '') == 'Published')
-          || (col in ['staff_leaves', 'staff_attendance', 'staff_regularizations'] && resource.data.get('staffId', '') == myStaffId())
+          || (col in ['staff_leaves', 'staff_attendance', 'staff_regularizations', 'gate_passes'] && resource.data.get('staffId', '') == myStaffId())
           || (col == 'staff_attendance' && docId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myStaffId()))
           || (col in ['staff_self', 'staff_hr_photos'] && docId == myStaffId())
           || (col.matches('(hm|att|lm)_.*') && ownsExisting(myStaffId())));
@@ -946,6 +989,7 @@ service cloud.firestore {
           || (col == 'staff_attendance' && ownDay(docId, myStaffId()))
           || (col == 'staff_regularizations' && ownRequest(myStaffId()) && request.resource.data.get('status', '') == 'Pending')
           || (col == 'approvals' && request.resource.data.get('kind', '') == 'leave' && request.resource.data.get('status', '') == 'pending')
+          || (col == 'gate_passes' && staffGatePass(request.resource.data, myStaffId()))
           || (col.matches('(hm|att|lm)_.*') && ownsIncoming(myStaffId())));
         allow update: if isStaffMember(sid) && (
           (col == 'staff_leaves' && resource.data.get('staffId', '') == myStaffId() && resource.data.status == 'Pending'
@@ -953,9 +997,10 @@ service cloud.firestore {
           || (col == 'staff_attendance' && resource.data.get('staffId', '') == myStaffId() && ownDay(docId, myStaffId()))
           || (col == 'staff_regularizations' && resource.data.get('staffId', '') == myStaffId() && resource.data.get('status', '') == 'Pending'
               && ownRequest(myStaffId()) && request.resource.data.get('status', '') == 'Pending')
+          || (col == 'gate_passes' && resource.data.get('staffId', '') == myStaffId() && resource.data.get('status', '') == 'Pending' && staffGatePass(request.resource.data, myStaffId()))
           || (col.matches('(hm|att|lm)_.*') && ownsExisting(myStaffId()) && ownsIncoming(myStaffId())));
         allow delete: if isStaffMember(sid) && (
-          (col in ['staff_leaves', 'staff_regularizations'] && resource.data.get('staffId', '') == myStaffId() && resource.data.get('status', '') == 'Pending')
+          (col in ['staff_leaves', 'staff_regularizations', 'gate_passes'] && resource.data.get('staffId', '') == myStaffId() && resource.data.get('status', '') == 'Pending')
           || (col.matches('(hm|att|lm)_.*') && ownsExisting(myStaffId())));
 
         // Edvio Staff app inbox (contract 17): office staff and bus helpers read their own rows and only mark them read

@@ -491,6 +491,7 @@ exports.onRegularizationWithdrawn = onDocumentDeleted("schools/{sid}/staff_regul
 
 const shared = {};
 Object.assign(exports, require("./parent")({ db, notify, chunk, clsLabel, DEAD_TOKEN, shared }));
+Object.assign(exports, require("./requests")({ db, notify, notifyAdmin, notifyStaffApp, shared }));
 { const { sendChatMeetingReminders } = require("./chatMeetings")({ db, notify, shared }); Object.assign(exports, { sendChatMeetingReminders }); }
 { const { sendClassReminders } = require("./classReminders")({ db, notify, shared }); Object.assign(exports, { sendClassReminders }); }
 { const { homeworkSchedule } = require("./homeworkSchedule")({ db, notify, shared }); Object.assign(exports, { homeworkSchedule }); }

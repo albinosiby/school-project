@@ -22,16 +22,29 @@ export { KIND_LABEL };
 export function useApprovalRows() {
   const approvals = useApprovals();
   const crew = useCrewLeaveData();
-  const rows = useMemo(() => withCrewLeaves(approvals.rows, crew.leaves, crew.crew, crew.buses), [approvals.rows, crew.leaves, crew.crew, crew.buses]);
-  return { rows, update: approvals.update, crew };
+  // read from their own collections, never stored as approvals (DATA_CONTRACT section 20)
+  const unlocks = useCollection<UnlockRequest>(UNLOCK_SOURCE);
+  const passes = useCollection<GatePass>(GATE_SOURCE);
+  const staff = useCollection<{ id: string; name?: string; department?: string }>("staff");
+  const { date: today } = useSchoolClock();
+  const rows = useMemo(() => [
+    ...withCrewLeaves(approvals.rows.filter((a) => !NOT_STORED.includes(a.source ?? "")), crew.leaves, crew.crew, crew.buses),
+    ...unlocks.rows.map((r) => unlockApprovalRow(r, staff.rows)),
+    ...passes.rows.map((p) => gateApprovalRow(p, staff.rows, today)),
+  ], [approvals.rows, crew.leaves, crew.crew, crew.buses, unlocks.rows, passes.rows, staff.rows, today]);
+  return { rows, update: approvals.update, crew, unlocks, passes };
 }
 
 export function useApprovalActions() {
-  const { rows, update: updateMirror, crew } = useApprovalRows();
+  const { rows, update: updateMirror, crew, unlocks, passes } = useApprovalRows();
+  /** the unlock request behind an inbox row: approving it asks for how long marks entry opens */
+  const unlockOf = (id: string) => { const r = rows.find((x) => x.id === id); return r?.source === UNLOCK_SOURCE ? unlocks.rows.find((u) => u.id === r.sourceId) : undefined; };
+  /** opens marks entry of the paper for that teacher (the server writes the paper and the request together) */
+  const grantUnlock = (u: UnlockRequest, hours = 48, note = "") => examAction(u.cycleId, "entryUnlock", { unlockId: u.id, hours, note });
   /** the crew leave behind an inbox row (rows with source tr_crew_leaves are not stored) */
   const crewLeaveOf = (id: string) => { const r = rows.find((x) => x.id === id); return r?.source === CREW_SOURCE ? crew.leaves.find((l) => l.id === r.sourceId) : undefined; };
   /** a crew leave row has no approvals doc: its decision is the leave itself, and it carries no clarification field */
-  const update = async (id: string, patch: Partial<Approval>) => { if (rows.find((x) => x.id === id)?.source === CREW_SOURCE) return; await updateMirror(id, patch); };
+  const update = async (id: string, patch: Partial<Approval>) => { const source = rows.find((x) => x.id === id)?.source ?? ""; if (source === CREW_SOURCE || NOT_STORED.includes(source)) return; await updateMirror(id, patch); };
   const { rows: leaveRows, update: updateLeave } = useCollection<StaffLeave>("staff_leaves");
   useStaffLeaves(); // keeps the leave mirror rows in the queue
   const regs = useRegularizations(); // and the regularization mirror rows
@@ -47,6 +60,20 @@ export function useApprovalActions() {
     if (r?.source === CREW_SOURCE) {
       const l = crewLeaveOf(id);
       if (l) await decideCrewLeave(l, toLeaveStatus(status), { note, ctx: crew });
+      return;
+    }
+    const uid = auth.currentUser?.uid ?? "";
+    if (r?.source === UNLOCK_SOURCE) {
+      const u = unlockOf(id);
+      if (!u) return;
+      if (status === "approved") await grantUnlock(u, 48, note);
+      // an approval is taken back by the server too: it removes the teacher's unlock from the paper
+      else if (status === "pending" && u.status === "Approved") await examAction(u.cycleId, "entryUnlock", { unlockId: u.id, grant: false });
+      else await unlocks.update(u.id, requestDecisionPatch(status, uid, note) as never);
+      return;
+    }
+    if (r?.source === GATE_SOURCE) {
+      if (r.sourceId && passes.rows.some((p) => p.id === r.sourceId)) await passes.update(r.sourceId, requestDecisionPatch(status, uid, note) as never);
       return;
     }
     if (r?.source === "staff_regularizations" && r.sourceId) {
@@ -77,7 +104,12 @@ export function useApprovalActions() {
     try { await syncSource(id, "pending"); await update(id, { status: "pending", reason: "", decidedAt: "" }); toast("Request moved back to pending"); }
     catch (e) { toast(errMsg(e, "Could not reopen"), "error"); }
   };
-  return { rows, approve, reject, reopen, update, crew, crewLeaveOf };
+  /** approve one unlock request for the chosen number of hours */
+  const approveUnlock = async (u: UnlockRequest, hours: number, note: string) => {
+    try { await grantUnlock(u, hours, note); toast("Marks entry unlocked for the teacher"); return true; }
+    catch (e) { toast(errMsg(e, "Could not unlock marks entry"), "error"); return false; }
+  };
+  return { rows, approve, reject, reopen, update, crew, crewLeaveOf, unlockOf, approveUnlock };
 }
 
 export function ReasonModal({ ids, title, label = "Reason for rejection", cta = "Reject", onClose, onSubmit }: {

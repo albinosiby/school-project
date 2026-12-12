@@ -11,6 +11,8 @@ export type Cycle = {
   /** workflow stage (contract: openEntry → "entry", compile → "tabulation", publishResults → "published") */
   stage?: "setup" | "scheduled" | "entry" | "tabulation" | "published" | "closed";
   entryOpenedAt?: string;
+  /** the last date for marks entry ("YYYY-MM-DD", "" = none): after it teachers need an unlock from the office (entryLock.ts) */
+  entryCloseDate?: string;
   resultRules?: ExamRules; publishAt?: string; publishAtLocal?: string; publicationTimezone?: string; publicationState?: "draft" | "scheduled" | "published";
   setupVersion?: number; updatedAt?: string;
   id: string; title: string; short: string; term: string; category: string; start: string; end: string; declaration: string;
@@ -31,6 +33,9 @@ export type Paper = {
   classIds?: string[];
   /** marks entry closed for teachers (they are notified) */
   locked?: boolean;
+  /** the end of the exam's last date for marks entry (a Firestore timestamp), and until when each teacher's unlock runs (entryLock.ts) */
+  entryClosesAt?: { toMillis?: () => number; seconds?: number } | null;
+  entryUnlocks?: Record<string, { toMillis?: () => number; seconds?: number }>;
   assessmentMode?: "marks" | "grade"; practical?: number; passMarks?: number; theoryPass?: number; practicalPass?: number; internalPass?: number;
   gradeOptions?: string[]; weight?: number; instructions?: string; evaluatorIds?: Record<string, string>;
   studentIds?: string[]; resultRules?: ExamRules; scale?: string; setupVersion?: number; setupPublished?: boolean; setupPlanned?: boolean;
