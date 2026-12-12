@@ -42,19 +42,43 @@ class _MarksView extends StatelessWidget {
     final nPending = roster.where((r) => s.isPending(ex.id, r.id)).length, nAbs = roster.where((r) => s.isAbsent(ex.id, r.id)).length;
     final chips = ['All (${roster.length})', 'Pending ($nPending)', 'Graded (${roster.length - nPending - nAbs})', 'Absent ($nAbs)'];
     final shown = s.shown;
+    final req = s.unlockFor(ex);
+    final deadlineLocked = ex.entryClosed && !ex.lockedByAdmin && !(ex.hasSheet && ex.status == 'Submitted');
     final lockedText = ex.lockedByAdmin
         ? 'Marks entry is locked by the exam cell. Contact the school admin for changes.'
-        : ex.hasSheet
-            ? 'Sheet submitted for review. It is read-only until the reviewer returns it.'
-            : 'Marks submitted. Tap a student to edit with a reason.';
+        : ex.entryClosed
+            ? 'Last date for marks entry has passed. Request an unlock to enter marks.'
+            : ex.hasSheet
+                ? 'Sheet submitted for review. It is read-only until the reviewer returns it.'
+                : 'Marks submitted. Tap a student to edit with a reason.';
+    Future<void> askForUnlock() async {
+      final reason = await askReason(
+        context,
+        title: 'Request marks entry unlock',
+        hint: 'Why do you need to enter or edit marks after the last date?',
+        action: 'Send Request',
+        minLength: 5,
+        maxLength: 500,
+      );
+      if (reason == null || !context.mounted) return;
+      bloc.add(MarksUnlockRequested(exam: ex, reason: reason, classLabel: cls?.label ?? ex.classLabel));
+    }
     return DetailScaffold(
       title: 'Enter Marks',
-      bottom: ex.submitted
-          ? Row(children: [
-              Icon(Icons.lock_outline_rounded, color: C.successDark, size: 22.r), SizedBox(width: 8.w),
-              Expanded(child: Text(lockedText, style: T.small)),
-            ])
-          : Row(children: [
+      bottom: deadlineLocked
+          ? (req?.isPending == true
+              ? Row(children: [
+                  Icon(Icons.hourglass_top_rounded, color: C.warningDark, size: 20.r), SizedBox(width: 8.w),
+                  Expanded(child: Text('Unlock request pending principal approval.', style: T.small)),
+                  TextButton(onPressed: () => bloc.add(MarksUnlockWithdrawn(req!.id)), child: const Text('Withdraw')),
+                ])
+              : AppButton(req?.isRejected == true ? 'Request Unlock Again' : 'Request Unlock', icon: Icons.lock_open_rounded, onPressed: askForUnlock))
+          : (ex.submitted || ex.readOnly)
+              ? Row(children: [
+                  Icon(Icons.lock_outline_rounded, color: C.successDark, size: 22.r), SizedBox(width: 8.w),
+                  Expanded(child: Text(lockedText, style: T.small)),
+                ])
+              : Row(children: [
               Expanded(child: AppButton('Save as Draft', kind: BtnKind.outline, onPressed: () => toast(context, 'Draft saved • ${st.graded}/${st.total} entered'))),
               SizedBox(width: 10.w),
               Expanded(child: AppButton(ex.hasSheet ? 'Submit Sheet' : 'Submit Marks', icon: Icons.send_rounded, onPressed: () async {
@@ -83,11 +107,38 @@ class _MarksView extends StatelessWidget {
         },
         child: AttBody(children: [
         AppCard(radius: R.lg, padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h), child: Row(children: [
-          Icon(ex.submitted ? Icons.lock_outline_rounded : Icons.lock_open_rounded, size: 18.r, color: C.slate), SizedBox(width: 8.w),
+          Icon(ex.submitted || ex.readOnly ? Icons.lock_outline_rounded : Icons.lock_open_rounded, size: 18.r, color: C.slate), SizedBox(width: 8.w),
           Expanded(child: Text(ex.name, style: T.smallStrong, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          Icon(ex.submitted ? Icons.check_circle_outline_rounded : ex.returned ? Icons.undo_rounded : Icons.cloud_done_outlined, size: 16.r, color: ex.returned ? C.warningDark : C.successDark), SizedBox(width: 4.w),
-          Text(ex.lockedByAdmin ? 'Locked' : ex.submitted ? 'Submitted' : ex.returned ? 'Returned' : 'Auto-saved just now', style: T.small.copyWith(color: ex.returned ? C.warningDark : C.successDark)),
+          Icon(ex.submitted ? Icons.check_circle_outline_rounded : ex.entryClosed ? Icons.event_busy_outlined : ex.returned ? Icons.undo_rounded : Icons.cloud_done_outlined,
+              size: 16.r, color: ex.entryClosed || ex.returned ? C.warningDark : C.successDark), SizedBox(width: 4.w),
+          Text(ex.lockedByAdmin ? 'Locked' : ex.entryClosed ? 'Deadline passed' : ex.submitted ? 'Submitted' : ex.returned ? 'Returned' : ex.unlockUntil != null ? 'Unlocked' : 'Auto-saved just now',
+              style: T.small.copyWith(color: ex.entryClosed || ex.returned ? C.warningDark : C.successDark)),
         ])),
+        if (deadlineLocked) ...[
+          SizedBox(height: 10.h),
+          AttBanner(
+            icon: Icons.lock_clock_outlined,
+            tone: Tone.warning,
+            text: req?.isPending == true
+                ? 'Unlock request sent — waiting for approval'
+                : req?.isRejected == true
+                    ? 'Unlock request rejected'
+                    : 'Marks entry locked after last date${(ex.entryCloseDate ?? '').isNotEmpty ? ' (${ex.entryCloseDate})' : ''}',
+            sub: req?.isPending == true
+                ? 'Reason: ${req!.reason}'
+                : req?.isRejected == true
+                    ? (req!.decisionNote.isNotEmpty ? req.decisionNote : 'You can send a new request.')
+                    : 'Request an unlock from the principal to enter marks.',
+          ),
+        ] else if (ex.unlockUntil != null && ex.unlockUntil!.isNotEmpty) ...[
+          SizedBox(height: 10.h),
+          AttBanner(
+            icon: Icons.lock_open_rounded,
+            tone: Tone.brand,
+            text: 'Marks entry temporarily unlocked',
+            sub: 'You can enter marks until ${ex.unlockUntil!.length >= 16 ? ex.unlockUntil!.substring(0, 16).replaceFirst('T', ' ') : ex.unlockUntil!}',
+          ),
+        ],
         if (ex.returned) ...[
           SizedBox(height: 10.h),
           AttBanner(
@@ -215,7 +266,7 @@ class _MarkRowState extends State<_MarkRow> {
     final has = m != null && m.entered && !absent;
     final pending = !absent && !has;
     final pct = has && m.total != null && ex.maxTotal > 0 ? m.total! * 100 / ex.maxTotal : 0.0;
-    final locked = ex.submitted;
+    final locked = ex.submitted || ex.readOnly;
     // the inline field is the theory component; a grade-only sheet (or one without theory) uses the detailed entry
     final inline = !ex.gradeOnly && max > 0;
     final id = widget.st.id;

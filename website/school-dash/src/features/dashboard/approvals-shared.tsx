@@ -1,17 +1,21 @@
 "use client";
 import { useMemo, useState } from "react";
-import { AlarmClock, Asterisk, Banknote, CalendarClock, ClipboardList, Lock, ShoppingCart } from "lucide-react";
+import { AlarmClock, Asterisk, CalendarClock, ClipboardList, Lock } from "lucide-react";
 import { Button, Field, Modal, Textarea, useToast } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
+import { useSchoolClock } from "@/lib/useSchoolClock";
 import { auth } from "@/lib/firebase";
+import { examAction } from "@/features/exams/examService";
+import type { UnlockRequest } from "@/features/exams/entryLock";
 import { toLeaveStatus, useStaffLeaves, type StaffLeave } from "../people/leaves";
 import { useRegularizations } from "../people/checkins";
 import { errMsg, useApprovals, nowLocal, KIND_LABEL, type Approval } from "./data";
 import { leaveDecisionPatch, pendingOnly, withCrewLeaves } from "./logic";
+import { GATE_SOURCE, NOT_STORED, UNLOCK_SOURCE, gateApprovalRow, requestDecisionPatch, unlockApprovalRow, type GatePass } from "./requests";
 import { decideCrewLeave, useCrewLeaveData } from "@/features/transport/crewLeaves";
 import { CREW_SOURCE } from "@/features/transport/crewLeaveLogic";
 
-export const KIND_ICON = { leave: CalendarClock, attendance: AlarmClock, fee: Banknote, marks: Lock, pass: Asterisk, po: ShoppingCart } as const;
+export const KIND_ICON = { leave: CalendarClock, attendance: AlarmClock, marks: Lock, pass: Asterisk } as const;
 export const KindIcon = ({ kind, size = 16 }: { kind: Approval["kind"]; size?: number }) => {
   const I = KIND_ICON[kind] ?? ClipboardList;
   return <I size={size} className="shrink-0 text-secondary" aria-hidden />;
@@ -28,7 +32,7 @@ export function useApprovalRows() {
   const staff = useCollection<{ id: string; name?: string; department?: string }>("staff");
   const { date: today } = useSchoolClock();
   const rows = useMemo(() => [
-    ...withCrewLeaves(approvals.rows.filter((a) => !NOT_STORED.includes(a.source ?? "")), crew.leaves, crew.crew, crew.buses),
+    ...withCrewLeaves(approvals.rows.filter((a) => !NOT_STORED.includes(a.source ?? "") && a.kind in KIND_LABEL), crew.leaves, crew.crew, crew.buses),
     ...unlocks.rows.map((r) => unlockApprovalRow(r, staff.rows)),
     ...passes.rows.map((p) => gateApprovalRow(p, staff.rows, today)),
   ], [approvals.rows, crew.leaves, crew.crew, crew.buses, unlocks.rows, passes.rows, staff.rows, today]);

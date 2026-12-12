@@ -51,7 +51,7 @@ type Audit = { id: string; at: string; actor: string; action: string; detail: st
 type Me = { id: string; name: string; title?: string };
 type Stu = { id: string; grade: string; section?: string; status: string; streamId?: string; stream?: string; classId?: string; deleted?: boolean };
 /** school/school (contract 3): the master doc the teacher, parent and driver apps read */
-type School = { id: string; name?: string; short?: string; affiliation?: string; academicYear?: string; term?: string; logoUrl?: string; city?: string };
+type School = { id: string; name?: string; short?: string; affiliation?: string; academicYear?: string; term?: string; logoUrl?: string; city?: string; gatePass?: boolean };
 
 /** fallbacks when a set_config doc is missing (saved on first Save All) */
 const DEF_PROFILE: Profile = { id: "profile", name: "", affiliation: "", schoolCode: "", email: "", phone: "", address: "", seal: "", digitalKey: "" };
@@ -281,6 +281,19 @@ export function SettingsPage() {
           </Section>
           <Section id="staff-numbering" className="xl:col-span-2" icon={<Briefcase size={20} />} title="Employee ID numbering" desc="Set the pattern for automatically generated employee IDs.">
             <EmployeeNumberSettings />
+          </Section>
+          <Section id="gate-pass" className="xl:col-span-2" icon={<DoorOpen size={20} />} title="Gate & Medical Outpass" desc="Let parents (for their children) and teachers or staff request a gate pass to leave campus during school hours.">
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-outline-variant/60 p-4 hover:bg-surface-container-low">
+              <div>
+                <p className="font-semibold">Allow gate pass requests</p>
+                <p className="text-sm text-on-surface-variant">When turned on, the Parent, Teacher and Staff apps and the web staff portal show the Gate Pass screen. Requests go to Approvals.</p>
+              </div>
+              <Checkbox aria-label="Allow gate pass requests" checked={!!school?.gatePass} disabled={saving || !schoolCol.ready}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  void saveSection("Gate pass setting", () => school ? schoolCol.update("school", { gatePass: on }) : schoolCol.create({ id: "school", short: p.name || "", gatePass: on } as School));
+                }} />
+            </label>
           </Section>
         </div></div>}
 

@@ -20,6 +20,7 @@ class Teacher extends Equatable {
     this.photo = '',
     this.status = '',
     this.logo = '',
+    this.gatePass = false,
   });
   final List<String> subjectNames;
   final String id, name, short, title, subjects, designation, empId, school, year, term, email, phone, joined;
@@ -29,6 +30,8 @@ class Teacher extends Equatable {
   final String status;
   /// The school's logo URL from the school settings, '' when none was uploaded.
   final String logo;
+  /// Whether the school enabled gate pass requests (`school/school.gatePass`).
+  final bool gatePass;
 
   factory Teacher.fromJson(Map<String, dynamic> j) => Teacher(
     id: j['id'] as String? ?? 'me',
@@ -46,6 +49,7 @@ class Teacher extends Equatable {
     photo: j['photo'] as String? ?? '',
     status: j['status'] as String? ?? '',
     logo: j['logo'] as String? ?? '',
+    gatePass: j['gatePass'] == true,
     phone: j['phone'] as String? ?? '',
     joined: j['joined'] as String? ?? '',
   );
@@ -65,6 +69,7 @@ class Teacher extends Equatable {
     'photo': photo,
     'status': status,
     'logo': logo,
+    'gatePass': gatePass,
     'phone': phone,
     'joined': joined,
   };
@@ -72,7 +77,7 @@ class Teacher extends Equatable {
       Teacher.fromJson({...toJson(), 'name': ?name, 'email': ?email, 'phone': ?phone});
 
   @override
-  List<Object?> get props => [id, name, short, title, subjects, subjectNames, designation, empId, school, year, term, email, phone, joined, photo, status, logo];
+  List<Object?> get props => [id, name, short, title, subjects, subjectNames, designation, empId, school, year, term, email, phone, joined, photo, status, logo, gatePass];
 }
 
 /// A class/section the teacher teaches.

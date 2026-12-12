@@ -3,6 +3,7 @@ import '../../../modules/attendance/screens/apply_leave_screen.dart';
 import '../../../modules/attendance/screens/attendance_overview_screen.dart';
 import '../../../modules/attendance/screens/circular_detail_screen.dart';
 import '../../../modules/attendance/screens/circulars_screen.dart';
+import '../../../modules/attendance/screens/gate_pass_screen.dart';
 import '../../../modules/attendance/screens/leave_slip_screen.dart';
 import '../../../modules/attendance/screens/mark_attendance_screen.dart';
 import '../../../modules/attendance/screens/marks_entry_screen.dart';
@@ -39,6 +40,7 @@ final List<RouteBase> attendanceRoutes = [
     builder: (_, st) => MarksEntryScreen(edit: true, examId: st.uri.queryParameters['exam'], studentId: st.uri.queryParameters['student']),
   ),
   GoRoute(path: RoutePaths.leaveApply, builder: (_, _) => const ApplyLeaveScreen()),
+  GoRoute(path: RoutePaths.gatePass, builder: (_, _) => const GatePassScreen()),
   GoRoute(path: RoutePaths.circulars, builder: (_, _) => const CircularsScreen()),
   GoRoute(path: RoutePaths.circularDetail, builder: (_, st) => CircularDetailScreen(id: st.pathParameters['id']!)),
 ];

@@ -321,10 +321,16 @@ class _EntryViewState extends State<_EntryView> {
         fallbackRoute: RoutePaths.marks,
         body: Center(
           child: AppEmptyState(
-            ex.lockedByAdmin ? 'Marks entry is locked' : 'Sheet submitted for review',
+            ex.lockedByAdmin
+                ? 'Marks entry is locked'
+                : ex.entryClosed
+                    ? 'Last date for marks entry has passed'
+                    : 'Sheet submitted for review',
             hint: ex.lockedByAdmin
                 ? 'The exam cell locked this paper. Contact the school admin for changes.'
-                : 'The sheet is read-only until the reviewer returns it to you.',
+                : ex.entryClosed
+                    ? 'Request an unlock from the Marks screen to enter or edit marks.'
+                    : 'The sheet is read-only until the reviewer returns it to you.',
             icon: Icons.lock_outline_rounded,
           ),
         ),

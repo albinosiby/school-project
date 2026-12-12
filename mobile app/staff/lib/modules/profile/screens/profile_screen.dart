@@ -3,7 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../config/routes/routes.dart';
 import '../../../design_system/design_system.dart';
+import '../../../di/injection.dart';
 import '../../auth/bloc/auth_bloc.dart';
+import '../../gate_pass/repositories/gate_pass_repository_interface.dart';
 import '../../shared/widgets/crew_widgets.dart' show CallButton;
 import '../../shell/screens/widgets/staff_tab_header.dart';
 import '../../../utils/helpers/clock.dart';
@@ -89,15 +91,20 @@ class _Body extends StatelessWidget {
       SizedBox(height: 16.h),
     ];
     final links = <Widget>[
-      AppSettingsGroup([
-        if (user.isHelper) ...[
-          AppSettingsRow(icon: Icons.fact_check_outlined, title: 'My attendance', subtitle: 'Check in, check out, month view', onTap: () => context.go(RoutePaths.attendance)),
-          AppSettingsRow(icon: Icons.event_note_outlined, title: 'Leave requests', subtitle: 'Apply or withdraw', onTap: () => context.go(RoutePaths.leave)),
-        ],
-        AppSettingsRow(icon: Icons.handyman_outlined, title: 'My tasks', subtitle: 'Work assigned by the office', onTap: () => context.push(RoutePaths.tasks)),
-        AppSettingsRow(icon: Icons.campaign_outlined, title: 'Notices', subtitle: 'From the school office', onTap: () => context.push(RoutePaths.notices)),
-        AppSettingsRow(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push(RoutePaths.notifications)),
-      ]),
+      StreamBuilder<bool>(
+        stream: user.isHelper ? Stream.value(false) : getIt<IGatePassRepository>().watchEnabled(),
+        builder: (_, gpSnap) => AppSettingsGroup([
+          if (user.isHelper) ...[
+            AppSettingsRow(icon: Icons.fact_check_outlined, title: 'My attendance', subtitle: 'Check in, check out, month view', onTap: () => context.go(RoutePaths.attendance)),
+            AppSettingsRow(icon: Icons.event_note_outlined, title: 'Leave requests', subtitle: 'Apply or withdraw', onTap: () => context.go(RoutePaths.leave)),
+          ] else if (gpSnap.data == true) ...[
+            AppSettingsRow(icon: Icons.exit_to_app_rounded, title: 'Gate pass', subtitle: 'Request permission to leave campus', onTap: () => context.push(RoutePaths.gatePass)),
+          ],
+          AppSettingsRow(icon: Icons.handyman_outlined, title: 'My tasks', subtitle: 'Work assigned by the office', onTap: () => context.push(RoutePaths.tasks)),
+          AppSettingsRow(icon: Icons.campaign_outlined, title: 'Notices', subtitle: 'From the school office', onTap: () => context.push(RoutePaths.notices)),
+          AppSettingsRow(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push(RoutePaths.notifications)),
+        ]),
+      ),
       SizedBox(height: 16.h),
       AppButton(
         'Sign out',

@@ -85,6 +85,7 @@ class RoutePaths {
   static const String marksEnter = '/marks/enter';
   static const String marksEdit = '/marks/edit';
   static const String leaveApply = '/leave/apply';
+  static const String gatePass = '/gate-pass';
   static const String circulars = '/circulars';
   static const String circularDetail = '/circulars/:id';
   static String circular(String id) => '/circulars/$id';

@@ -11,6 +11,7 @@ class MarksState extends Equatable {
     this.status = LoadStatus.initial,
     this.exams = const [],
     this.marks = const [],
+    this.unlockRequests = const [],
     this.classes = const [],
     this.students = const [],
     this.records = const [],
@@ -24,6 +25,7 @@ class MarksState extends Equatable {
   final LoadStatus status;
   final List<Exam> exams;
   final List<StudentMark> marks;
+  final List<UnlockRequest> unlockRequests;
   final List<SchoolClass> classes;
   final List<Student> students;
 
@@ -35,6 +37,8 @@ class MarksState extends Equatable {
   final String? notice;
 
   Exam? get exam => exams.where((e) => e.id == examId).firstOrNull ?? exams.firstOrNull;
+  UnlockRequest? unlockFor(Exam ex) => unlockRequests.where((r) =>
+      (ex.paperId.isNotEmpty ? r.paperId == ex.paperId : ex.id.startsWith('${r.paperId}@')) && r.classId == ex.classId).firstOrNull;
   SchoolClass? classById(String id) => classes.where((c) => c.id == id).firstOrNull;
   List<Student> rosterOf(String classId) => [
     for (final s in students)
@@ -85,6 +89,7 @@ class MarksState extends Equatable {
     LoadStatus? status,
     List<Exam>? exams,
     List<StudentMark>? marks,
+    List<UnlockRequest>? unlockRequests,
     List<SchoolClass>? classes,
     List<Student>? students,
     List<AttendanceRecord>? records,
@@ -99,6 +104,7 @@ class MarksState extends Equatable {
     status: status ?? this.status,
     exams: exams ?? this.exams,
     marks: marks ?? this.marks,
+    unlockRequests: unlockRequests ?? this.unlockRequests,
     classes: classes ?? this.classes,
     students: students ?? this.students,
     records: records ?? this.records,
@@ -110,5 +116,5 @@ class MarksState extends Equatable {
   );
 
   @override
-  List<Object?> get props => [policyVersion, status, exams, marks, classes, students, records, examId, filter, query, teacherName, notice];
+  List<Object?> get props => [policyVersion, status, exams, marks, unlockRequests, classes, students, records, examId, filter, query, teacherName, notice];
 }

@@ -12,6 +12,7 @@ IconData _icon(String type) => switch (type) {
   'attendance' => Icons.fact_check_rounded,
   'notice' => Icons.campaign_rounded,
   'transport' => Icons.directions_bus_rounded,
+  'gatepass' => Icons.exit_to_app_rounded,
   _ => Icons.notifications_rounded,
 };
 

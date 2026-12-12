@@ -78,6 +78,7 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
       'substitution' => 'Open timetable',
       'assignment' => 'Open my classes',
       'lesson' => 'Open lesson plan',
+      'gatepass' => 'Open gate pass',
       _ => 'Open',
     };
     return DetailScaffold(

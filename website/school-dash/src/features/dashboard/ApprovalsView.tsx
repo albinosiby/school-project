@@ -7,7 +7,10 @@ import { useNow } from "@/lib/useNow";
 import { useCollection } from "@/lib/useCollection";
 import { DashHeader } from "./DashHeader";
 import { KindIcon, KIND_LABEL, ReasonModal, useApprovalActions } from "./approvals-shared";
+import { NOT_STORED } from "./requests";
+import type { UnlockRequest } from "@/features/exams/entryLock";
 import { CrewDecideModal } from "@/features/transport/CrewLeaveDecision";
+import { CREW_SOURCE } from "@/features/transport/crewLeaveLogic";
 import type { CrewLeave } from "@/features/transport/types";
 import { errMsg, fmtSubmitted, KIND_ORDER, MONTHS, type Approval, type Notif, nowLocal } from "./data";
 
@@ -17,10 +20,19 @@ type Me = { id: string; name: string; title?: string };
 const PAGE = 10;
 
 export function ApprovalsView() {
-  const { rows, approve, reject, reopen, update, crew, crewLeaveOf } = useApprovalActions();
+  const { rows, approve, reject, reopen, update, crew, crewLeaveOf, unlockOf, approveUnlock } = useApprovalActions();
   // a transport crew leave is approved in its own dialog (optional replacement driver / helper, contract 14.12)
   const [crewApprove, setCrewApprove] = useState<CrewLeave | null>(null);
-  const authorize = (id: string) => { const l = crewLeaveOf(id); if (l) setCrewApprove(l); else void approve([id]); };
+  // a marks-entry unlock request asks how long the paper stays open for that teacher (contract 20.1)
+  const [unlockApprove, setUnlockApprove] = useState<{ row: Approval; req: UnlockRequest } | null>(null);
+  const authorize = (id: string) => {
+    const l = crewLeaveOf(id);
+    if (l) { setCrewApprove(l); return; }
+    const u = unlockOf(id);
+    const row = rows.find((x) => x.id === id);
+    if (u && row) { setUnlockApprove({ row, req: u }); return; }
+    void approve([id]);
+  };
   const { rows: me } = useCollection<Me>("me");
   const { create: notify } = useCollection<Notif>("notifications");
   const toast = useToast();
@@ -127,7 +139,9 @@ export function ApprovalsView() {
               {r.status === "rejected" && r.reason && <p className="mt-3 rounded-lg bg-error-container/60 px-3 py-2 text-xs"><b>Rejection reason:</b> {r.reason}</p>}
               <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-outline-variant/40 pt-3">
                 {isPending ? <>
-                  <Button size="sm" variant="ghost" aria-label={`Ask ${r.requester} for clarification`} onClick={() => { setClar([r.id]); setClarMsg(""); }}><CircleHelp size={14} />Ask</Button>
+                  {(!r.source || (r.source !== CREW_SOURCE && !NOT_STORED.includes(r.source))) && (
+                    <Button size="sm" variant="ghost" aria-label={`Ask ${r.requester} for clarification`} onClick={() => { setClar([r.id]); setClarMsg(""); }}><CircleHelp size={14} />Ask</Button>
+                  )}
                   <Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}><X size={14} />Reject</Button>
                   <Button size="sm" onClick={() => authorize(r.id)}><Check size={14} />Authorize</Button>
                 </> : <Button size="sm" variant="ghost" onClick={() => reopen(r.id)}><RotateCcw size={14} />Reopen</Button>}
@@ -153,12 +167,13 @@ export function ApprovalsView() {
           <Card className="p-5"><div className="flex items-center justify-between"><p className="t-label-caps !text-[11px] text-on-surface-variant"><Scale size={14} className="mr-1 inline text-secondary" />SLA & Compliance Target</p><span className="text-xs font-semibold text-secondary">{month}</span></div>
             <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-lg bg-surface-container-low p-3"><p className="text-xs text-on-surface-variant">Resolved this queue</p><p className="mt-1 text-2xl font-bold">{resolved24}%</p><ProgressBar value={resolved24} tone="success" className="mt-2 !h-1.5" /></div>
               <div className="rounded-lg bg-surface-container-low p-3"><p className="text-xs text-on-surface-variant">Avg Turnaround</p><p className="mt-1 text-2xl font-bold">{fmtHrs(avgTat)}</p><p className="mt-2 text-[11px] text-outline">{decided.length} decided</p></div></div>
-            <ul className="mt-4 space-y-1.5 text-sm">{([["Gate Passes SLA", "pass", 0.25, "< 15m"], ["Marks Unlock Window", "marks", 6, "< 6h"], ["Fee Waiver Assessment", "fee", 48, "< 48h"]] as const).map(([a, k, target, label]) => { const h = tat(k); return (
+            <ul className="mt-4 space-y-1.5 text-sm">{([["Gate Passes SLA", "pass", 0.25, "< 15m"], ["Marks Unlock Window", "marks", 6, "< 6h"]] as const).map(([a, k, target, label]) => { const h = tat(k); return (
               <li key={a} className="flex justify-between gap-2"><span>{a}</span><span><b>{fmtHrs(h)}</b> <span className={`text-xs ${h === null ? "text-outline" : h <= target ? "text-success" : "text-error"}`}>(Target {label})</span></span></li>); })}</ul></Card>
         </aside>
       </div>
 
       {crewApprove && <CrewDecideModal leave={crewApprove} to="Approved" data={crew} onClose={() => setCrewApprove(null)} />}
+      {unlockApprove && <UnlockApproveModal row={unlockApprove.row} req={unlockApprove.req} onApprove={approveUnlock} onClose={() => setUnlockApprove(null)} />}
       <ReasonModal ids={rejecting} title={rejecting && rejecting.length > 1 ? "Batch reject requests" : "Reject request"} onClose={() => setRejecting(null)} onSubmit={async (ids, reason) => { await reject(ids, reason); setSel([]); }} />
       <Modal open={!!clar} onClose={() => setClar(null)} title="Request clarification" subtitle={clar ? `${clar.length} request${clar.length > 1 ? "s" : ""} — requesters are notified` : undefined}
         footer={<><Button variant="outline" onClick={() => setClar(null)}>Cancel</Button><Button disabled={clarMsg.trim().length < 5 || clarBusy} onClick={async () => {
@@ -183,5 +198,37 @@ export function ApprovalsView() {
         </div>}
       </SlideOver>
     </>
+  );
+}
+
+function UnlockApproveModal({ row, req, onApprove, onClose }: {
+  row: Approval; req: UnlockRequest; onApprove: (u: UnlockRequest, hours: number, note: string) => Promise<boolean>; onClose: () => void;
+}) {
+  const [hours, setHours] = useState(48);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal open onClose={onClose} title="Unlock marks entry" subtitle={`${row.requester} · ${req.subject || "Paper"}${req.classLabel ? ` · Class ${req.classLabel}` : ""}`}
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={async () => {
+        setBusy(true);
+        const ok = await onApprove(req, hours, note.trim());
+        setBusy(false);
+        if (ok) onClose();
+      }}>{busy ? "Unlocking…" : "Unlock"}</Button></>}>
+      <div className="space-y-4">
+        <Field label="Open marks entry for">
+          <Select value={String(hours)} onChange={(e) => setHours(Number(e.target.value))}>
+            <option value="12">12 hours</option>
+            <option value="24">24 hours (1 day)</option>
+            <option value="48">48 hours (2 days)</option>
+            <option value="72">72 hours (3 days)</option>
+            <option value="168">7 days</option>
+          </Select>
+        </Field>
+        <Field label="Note (optional)">
+          <Textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Visible to the teacher in their app" />
+        </Field>
+      </div>
+    </Modal>
   );
 }

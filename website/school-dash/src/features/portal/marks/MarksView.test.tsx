@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MarksView } from "./MarksView";
-import { authState, getRow, renderUI, screen, seed, writes } from "@/test/render";
+import { authState, dialog, field, getRow, renderUI, screen, seed, within, writes } from "@/test/render";
 import type { Sheet } from "@/features/exams/sheets";
 
 const teacher = { id: "uid_t", email: "t@s.in", organizationName: "", schoolId: "sch_test", role: "teacher" as const, staffId: "stf_1", staffRole: "teacher", name: "Anita" };
@@ -123,5 +123,26 @@ describe("MarksView", () => {
     await user.selectOptions(screen.getByLabelText("Grade for Aarav Sharma"), "B");
     expect(getRow("exm_marks", "p1__cand_s1")).toMatchObject({ gradeValue: "B", theory: null, status: "Present" });
     expect(screen.queryByLabelText("Theory marks for Aarav Sharma")).not.toBeInTheDocument();
+  });
+
+  it("locks marks entry past the last date and lets the teacher request an unlock", async () => {
+    base();
+    seed({
+      exm_cycles: [{ id: "c1", title: "Annual Examination", short: "Annual", start: "2026-11-20", end: "2026-11-30", status: "Live", entryCloseDate: "2020-01-01" }],
+      exm_papers: [{ id: "p1", cycleId: "c1", grade: "10", subject: "Mathematics", code: "MAT", date: "2026-11-21", theory: 80, internal: 20, classIds: ["cls_10B"], sheetsOpened: true, entryClosesAt: "2020-01-01T18:29:59.000Z" }],
+    });
+    const { user } = renderUI(<MarksView />);
+    await user.click(screen.getByRole("button", { name: "Open Mathematics · 10-B" }));
+    expect(screen.getByText("Marks entry locked after the last date.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Theory marks for Aarav Sharma")).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Request unlock" }));
+    const d = dialog("Request marks entry unlock");
+    await user.type(field("Reason", d), "Was absent on medical leave");
+    await user.click(within(d).getByRole("button", { name: "Send request" }));
+    expect(await screen.findByText("Unlock request sent to the principal")).toBeInTheDocument();
+    expect(getRow("exm_unlock_requests", "ul_p1_cls_10B_stf_1")).toMatchObject({
+      staffId: "stf_1", teacherId: "stf_1", cycleId: "c1", paperId: "p1", classId: "cls_10B",
+      classLabel: "10-B", subject: "Mathematics", examTitle: "Annual Examination", reason: "Was absent on medical leave", status: "Pending",
+    });
   });
 });

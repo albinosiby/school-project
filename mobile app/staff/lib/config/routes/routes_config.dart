@@ -11,6 +11,7 @@ import '../../modules/bus/screens/bus_screen.dart';
 import '../../modules/crew_attendance/screens/crew_attendance_screen.dart';
 import '../../modules/crew_leave/screens/apply_leave_screen.dart';
 import '../../modules/crew_leave/screens/leave_screen.dart';
+import '../../modules/gate_pass/screens/staff_gate_pass_screen.dart';
 import '../../modules/home/screens/home_screen.dart';
 import '../../modules/institutions/bloc/institution_bloc.dart';
 import '../../modules/notices/screens/notice_detail_screen.dart';
@@ -113,6 +114,7 @@ GoRouter createRouter(AuthBloc auth, {String initialLocation = RoutePaths.home})
       path: RoutePaths.applyLeave,
       builder: (_, _) => ByRole(office: () => const StaffApplyLeaveScreen(), helper: () => const ApplyLeaveScreen()),
     ),
+    GoRoute(path: RoutePaths.gatePass, builder: (_, _) => const StaffGatePassScreen()),
     GoRoute(path: RoutePaths.notices, builder: (_, _) => const NoticesScreen()),
     GoRoute(path: '/notices/:id', builder: (_, s) => NoticeDetailScreen(id: s.pathParameters['id']!)),
     GoRoute(path: RoutePaths.notifications, builder: (_, _) => const NotificationsScreen()),

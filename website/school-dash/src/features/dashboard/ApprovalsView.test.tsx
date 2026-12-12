@@ -6,11 +6,11 @@ const leave = { id: "lv1", staffId: "stf_025", type: "Casual Leave", from: "2026
 // the mirror row (contract 9): id lv_{leaveId}, kind leave, source staff_leaves, status pending
 const mirror = { id: "lv_lv1", requester: "Mrs. Anita Sharma", ref: "LV-LV1", kind: "leave", dept: "Mathematics", title: "Casual Leave", detail: "2 days · 2026-11-10 to 2026-11-11",
   remark: "Family function", submitted: "2026-11-02T09:00:00", urgency: "Standard", tone: "neutral", status: "pending", source: "staff_leaves", sourceId: "lv1" };
-const fee = { id: "ap_fee", requester: "Accounts", ref: "FC-1", kind: "fee", dept: "Accounts", title: "Fee concession", detail: "Sibling waiver", remark: "—",
+const reg = { id: "ap_reg", requester: "Accounts", ref: "AR-1", kind: "attendance", dept: "Accounts", title: "Missed punch", detail: "Morning check-in", remark: "—",
   submitted: "2026-11-02T09:00:00", urgency: "High", tone: "warning", status: "pending" };
 
 function setup(extra: Record<string, Record<string, unknown>[]> = {}) {
-  seed({ staff: [{ id: "stf_025", name: "Mrs. Anita Sharma", department: "Mathematics", status: "Active" }], staff_leaves: [leave], approvals: [mirror, fee], ...extra });
+  seed({ staff: [{ id: "stf_025", name: "Mrs. Anita Sharma", department: "Mathematics", status: "Active" }], staff_leaves: [leave], approvals: [mirror, reg], ...extra });
   return renderUI(<ApprovalsView />);
 }
 const rowOf = (text: string) => screen.getAllByText(text).map((e) => e.closest("[data-request]")).find(Boolean) as HTMLElement;
@@ -98,7 +98,7 @@ describe("Approvals: batch and clarification", () => {
     await user.type(field("Reason for rejection", d), "Budget freeze");
     await user.click(within(d).getByRole("button", { name: "Reject" }));
     expect(await screen.findByText("2 requests rejected")).toBeInTheDocument();
-    expect(getRow("approvals", "ap_fee")).toMatchObject({ status: "rejected", reason: "Budget freeze" });
+    expect(getRow("approvals", "ap_reg")).toMatchObject({ status: "rejected", reason: "Budget freeze" });
     expect(getRow("staff_leaves", "lv1")).toMatchObject({ status: "Rejected", decisionNote: "Budget freeze" });
   });
 
@@ -114,7 +114,7 @@ describe("Approvals: batch and clarification", () => {
     await user.type(field("Message to requester(s)", d), "de");
     await user.click(send);
     expect(await screen.findByText("Clarification request sent")).toBeInTheDocument();
-    expect(getRow("approvals", "ap_fee")).toMatchObject({ clarification: "abcde", status: "pending" });
+    expect(getRow("approvals", "ap_reg")).toMatchObject({ clarification: "abcde", status: "pending" });
     expect(writesTo("notifications")[0]?.data).toMatchObject({ category: "approvals", href: "/approvals", read: false });
   });
 });
@@ -169,7 +169,7 @@ describe("Approvals inbox", () => {
   it("puts urgent requests first, shows how long each has waited, and finds a request by search", async () => {
     const { user } = setup();
     const items = within(screen.getByRole("list", { name: "Requests" })).getAllByRole("listitem");
-    expect(items.map((li) => li.getAttribute("data-request"))).toEqual(["ap_fee", "lv_lv1"]);
+    expect(items.map((li) => li.getAttribute("data-request"))).toEqual(["ap_reg", "lv_lv1"]);
     expect(items[0]).toHaveTextContent(/waiting \d+ (min|h|days?)/);
     expect(screen.getByLabelText("Inbox summary")).toHaveTextContent("Waiting for you2");
     expect(screen.getByLabelText("Inbox summary")).toHaveTextContent("Urgent1");
@@ -181,9 +181,68 @@ describe("Approvals inbox", () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Ask Accounts for clarification" }));
     const d = dialog("Request clarification");
-    await user.type(field("Message to requester(s)", d), "Which sibling?");
+    await user.type(field("Message to requester(s)", d), "Which day?");
     await user.click(within(d).getByRole("button", { name: "Send request" }));
-    expect(getRow("approvals", "ap_fee")).toMatchObject({ clarification: "Which sibling?" });
+    expect(getRow("approvals", "ap_reg")).toMatchObject({ clarification: "Which day?" });
     expect(getRow("approvals", "lv_lv1")).not.toHaveProperty("clarification");
+  });
+
+  it("omits Fee Concessions and PO & Purchase tabs and hides legacy fee/po rows", () => {
+    setup({
+      approvals: [
+        mirror,
+        { id: "ap_fee_old", requester: "Parent", ref: "FC-9", kind: "fee", dept: "Fees", title: "Fee concession", detail: "Old", remark: "—", submitted: "2026-11-02T09:00:00", urgency: "Standard", tone: "neutral", status: "pending" },
+        { id: "ap_po_old", requester: "Lab", ref: "PO-9", kind: "po", dept: "Purchase", title: "Purchase order", detail: "Old", remark: "—", submitted: "2026-11-02T09:00:00", urgency: "Standard", tone: "neutral", status: "pending" },
+      ],
+    });
+    expect(screen.queryByRole("tab", { name: /Fee Concessions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /PO & Purchase/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Fee concession")).not.toBeInTheDocument();
+    expect(screen.queryByText("Purchase order")).not.toBeInTheDocument();
+  });
+});
+
+describe("Approvals: marks unlock requests and gate passes (contract 20)", () => {
+  it("lists unlock requests, opens duration dialog on Authorize, and takes back unlock on Reopen", async () => {
+    const { user } = setup({
+      exm_papers: [{ id: "p1", cycleId: "c1", subject: "Maths", grade: "10" }],
+      exm_unlock_requests: [{
+        id: "ul_p1_cls_10A_stf_025", staffId: "stf_025", teacherId: "stf_025", cycleId: "c1", paperId: "p1", classId: "cls_10A",
+        classLabel: "10-A", subject: "Maths", examTitle: "Term 1", reason: "Was on medical leave", status: "Pending", at: "2026-12-12T09:00:00.000Z",
+      }],
+    });
+    const row = rowOf("Marks entry unlock · Maths");
+    expect(within(row).getByText(/Term 1 · Class 10-A/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Authorize" }));
+    const d = dialog("Unlock marks entry");
+    await user.selectOptions(field("Open marks entry for", d), "72");
+    await user.type(field("Note (optional)", d), "Submit before Monday");
+    await user.click(within(d).getByRole("button", { name: "Unlock" }));
+    expect(await screen.findByText("Marks entry unlocked for the teacher")).toBeInTheDocument();
+    expect(getRow("exm_unlock_requests", "ul_p1_cls_10A_stf_025")).toMatchObject({ status: "Approved", decisionNote: "Submit before Monday" });
+    expect(writesTo("approvals")).toHaveLength(0);
+    await user.click(within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name: /^Authorized/ }));
+    await user.click(within(rowOf("Marks entry unlock · Maths")).getByRole("button", { name: "Reopen" }));
+    expect(getRow("exm_unlock_requests", "ul_p1_cls_10A_stf_025")).toMatchObject({ status: "Pending", unlockUntil: "" });
+  });
+
+  it("lists student and staff gate passes, decides them directly, and never writes approvals", async () => {
+    const { user } = setup({
+      gate_passes: [
+        { id: "gp_1", kind: "student", studentId: "stu_1", classId: "cls_10A", classLabel: "10-A", parentUid: "p1", name: "Asha", date: "2026-12-14", time: "11:30", reason: "Dentist", pickup: "Father", status: "Pending", at: "2026-12-12T09:00:00.000Z" },
+        { id: "gp_2", kind: "staff", staffId: "stf_025", name: "Mrs. Anita Sharma", date: "2026-12-14", time: "13:00", returnTime: "14:00", reason: "Bank work", status: "Pending", at: "2026-12-12T09:10:00.000Z" },
+      ],
+    });
+    const stuRow = rowOf("Asha");
+    expect(within(stuRow).getByText("Gate pass · Student")).toBeInTheDocument();
+    await user.click(within(stuRow).getByRole("button", { name: "Authorize" }));
+    expect(await screen.findByText("Request approved")).toBeInTheDocument();
+    expect(getRow("gate_passes", "gp_1")).toMatchObject({ status: "Approved", decidedBy: ADMIN_UID });
+    await user.click(within(rowOf("Gate pass · Staff")).getByRole("button", { name: "Reject" }));
+    const d = dialog("Reject request");
+    await user.type(field("Reason for rejection", d), "Invigilation duty");
+    await user.click(within(d).getByRole("button", { name: "Reject" }));
+    expect(getRow("gate_passes", "gp_2")).toMatchObject({ status: "Rejected", decisionNote: "Invigilation duty" });
+    expect(writesTo("approvals")).toHaveLength(0);
   });
 });

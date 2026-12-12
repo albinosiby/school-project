@@ -11,6 +11,7 @@ import '../../auth/bloc/auth_bloc.dart';
 import '../../family/bloc/family_bloc.dart';
 import '../../family/models/family_models.dart';
 import '../../family/screens/widgets/parent_tab_header.dart';
+import '../../gate_pass/repositories/gate_pass_repository_interface.dart';
 import '../../home/bloc/home_bloc.dart';
 import '../../home/models/home_models.dart';
 import '../../live_classes/models/live_class_models.dart';
@@ -149,7 +150,17 @@ class _MoreBody extends StatelessWidget {
       children: [
         _ProfileStrip(guardian: family.guardian, children: family.children),
         MoreGroup(title: 'Student', rows: [for (final l in moreStudentLinks) row(l)]),
-        MoreGroup(title: 'Attendance & Classes', rows: [for (final l in moreClassLinks) row(l)]),
+        StreamBuilder<bool>(
+          stream: getIt<IGatePassRepository>().watchEnabled(),
+          builder: (_, gpSnap) => MoreGroup(
+            title: 'Attendance & Classes',
+            rows: [
+              for (final l in moreClassLinks) row(l),
+              if (gpSnap.data == true)
+                row(const MoreLink(Icons.exit_to_app_rounded, 'Gate Pass', 'Early pickup & campus outpass', RoutePaths.gatePass, tone: Tone.brand)),
+            ],
+          ),
+        ),
         MoreGroup(
           title: 'Communication',
           rows: [

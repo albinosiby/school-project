@@ -22,16 +22,16 @@ class MarksBloc extends Bloc<MarksEvent, MarksState> {
       emit(state.copyWith(status: LoadStatus.loading));
       final exams = await _repo.getExams();
       emit(state.copyWith(
-        status: LoadStatus.loaded, exams: exams, marks: await _repo.getMarks(), classes: await _school.getClasses(),
-        students: await _school.getStudents(), records: await _attendance.getRecords(), teacherName: (await _school.getTeacher()).name,
-        examId: _pick(exams, e.examId, e.classId),
+        status: LoadStatus.loaded, exams: exams, marks: await _repo.getMarks(), unlockRequests: await _repo.getUnlockRequests(),
+        classes: await _school.getClasses(), students: await _school.getStudents(), records: await _attendance.getRecords(),
+        teacherName: (await _school.getTeacher()).name, examId: _pick(exams, e.examId, e.classId),
       ));
       _classId = e.classId;
     });
     // exams can arrive after the screen opened (Firestore): keep the selection valid
     on<MarksRefreshed>((e, emit) async {
       final exams = await _repo.getExams();
-      emit(state.copyWith(exams: exams, marks: await _repo.getMarks(), examId: _pick(exams, state.examId, _classId)));
+      emit(state.copyWith(exams: exams, marks: await _repo.getMarks(), unlockRequests: await _repo.getUnlockRequests(), examId: _pick(exams, state.examId, _classId)));
     });
     on<MarksExamSelected>((e, emit) => emit(state.copyWith(examId: e.examId, filter: 'All', query: '')));
     on<MarksFilterChanged>((e, emit) => emit(state.copyWith(filter: e.filter)));
@@ -57,6 +57,26 @@ class MarksBloc extends Bloc<MarksEvent, MarksState> {
       await _repo.submitExam(e.examId);
     });
     on<MarksNoticeDismissed>((e, emit) => emit(state.copyWith(clearNotice: true)));
+    on<MarksUnlockRequested>((e, emit) async {
+      final paperId = e.exam.paperId.isNotEmpty ? e.exam.paperId : e.exam.id.split('@').first;
+      final existing = state.unlockFor(e.exam);
+      await _repo.requestUnlock(UnlockRequest(
+        id: existing?.id ?? '',
+        cycleId: e.exam.cycleId,
+        paperId: paperId,
+        classId: e.exam.classId,
+        classLabel: e.classLabel.isNotEmpty ? e.classLabel : e.exam.classLabel,
+        subject: e.exam.subject,
+        examTitle: e.exam.name,
+        reason: e.reason.trim(),
+        at: DateTime.now().toIso8601String(),
+      ));
+      emit(state.copyWith(notice: 'Unlock request sent to the principal'));
+    });
+    on<MarksUnlockWithdrawn>((e, emit) async {
+      await _repo.withdrawUnlock(e.id);
+      emit(state.copyWith(notice: 'Unlock request withdrawn'));
+    });
     _sub = _repo.watch().listen((_) => add(const MarksRefreshed()));
   }
 

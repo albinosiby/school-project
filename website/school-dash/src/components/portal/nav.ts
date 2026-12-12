@@ -1,4 +1,4 @@
-import { Bell, BookMarked, BookOpenCheck, FileCheck2, FileQuestion, FolderOpen, HeartPulse, IdCard, Smile, TrendingUp, UsersRound, CalendarDays, ClipboardCheck, CalendarCheck, ClipboardList, GraduationCap, Home, MessagesSquare, Megaphone, Replace, UserRound, Users, Video, UserPlus, Shield, Wrench } from "lucide-react";
+import { Bell, BookMarked, BookOpenCheck, DoorOpen, FileCheck2, FileQuestion, FolderOpen, HeartPulse, IdCard, Smile, TrendingUp, UsersRound, CalendarDays, ClipboardCheck, CalendarCheck, ClipboardList, GraduationCap, Home, MessagesSquare, Megaphone, Replace, UserRound, Users, Video, UserPlus, Shield, Wrench } from "lucide-react";
 
 /** Sidebar sections, in order. */
 export const PORTAL_GROUPS = [
@@ -35,6 +35,7 @@ export const PORTAL_NAV = [
   { href: "/me/lesson-plans", label: "Lesson plan reviews", icon: ClipboardCheck, reviewer: true, group: "duties" },
   { href: "/me/tasks", label: "Tasks", icon: Wrench, nonTeaching: true, group: "duties" },
   { href: "/me/leave", label: "Leave & check-in", icon: BookOpenCheck, group: "me" },
+  { href: "/me/gate-pass", label: "Gate pass", icon: DoorOpen, gatePass: true, group: "me" },
   { href: "/me/notices", label: "Notices", icon: Megaphone, group: "me" },
   { href: "/me/notifications", label: "Notifications", icon: Bell, group: "me" },
   { href: "/me/profile", label: "My profile", icon: UserRound, group: "me" },
@@ -44,8 +45,8 @@ export const PORTAL_NAV = [
 export type PortalNavItem = (typeof PORTAL_NAV)[number];
 
 /** the links this account may open (crew: home only) */
-export function visibleLinks(p: { crew: boolean; teaching: boolean; canAddStaff: boolean; reviewer: boolean }): PortalNavItem[] {
-  return PORTAL_NAV.filter((item) => (p.crew ? item.href === "/me" : (!("teaching" in item) || p.teaching) && (!("addStaff" in item) || p.canAddStaff) && (!("reviewer" in item) || p.reviewer) && (!("nonTeaching" in item) || !p.teaching)));
+export function visibleLinks(p: { crew: boolean; teaching: boolean; canAddStaff: boolean; reviewer: boolean; gatePass?: boolean }): PortalNavItem[] {
+  return PORTAL_NAV.filter((item) => (p.crew ? item.href === "/me" : (!("teaching" in item) || p.teaching) && (!("addStaff" in item) || p.canAddStaff) && (!("reviewer" in item) || p.reviewer) && (!("nonTeaching" in item) || !p.teaching) && (!("gatePass" in item) || !!p.gatePass)));
 }
 
 /** the most specific link matching the path (/me/attendance/trends over /me/attendance) */

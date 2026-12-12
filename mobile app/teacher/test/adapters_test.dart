@@ -23,7 +23,9 @@ final _private = RegExp(r'^(tt|tk|cl|ls|ts|hm|ms|pm|ed|cr|att|lm)_.*');
 bool queryAllowed(RemoteQuery q, String staffId) {
   if (_openRead.contains(q.collection)) return true;
   if (q.collection == 'exm_sheets') return q.eq['ownerId'] == staffId; // EXAMS_SHEETS_RESULTS_CONTRACT §2 Rules
-  if (const {'staff_leaves', 'staff_attendance', 'staff_regularizations'}.contains(q.collection)) return q.eq['staffId'] == staffId;
+  if (const {'staff_leaves', 'staff_attendance', 'staff_regularizations', 'exm_unlock_requests', 'gate_passes'}.contains(q.collection)) {
+    return q.eq['staffId'] == staffId;
+  }
   // own HR card and photo: read by document id only (rules: docId == staff)
   if (const {'staff_self', 'staff_hr_photos'}.contains(q.collection)) return q.eq['__name__'] == staffId;
   if (_private.hasMatch(q.collection) || const {'msg_threads', 'msg_messages', 'msg_meetings', 'ptm_slots', 'ptm_bookings', 'ptm_requests'}.contains(q.collection)) return q.eq['teacherId'] == staffId;
@@ -51,6 +53,10 @@ bool writeAllowed(RemoteWrite w, String staffId) {
       return !w.delete && (d['staffId'] == null || d['staffId'] == staffId) && w.id.endsWith('_$staffId');
     case 'staff_regularizations':
       return !w.delete && d['staffId'] == staffId && d['status'] == 'Pending';
+    case 'exm_unlock_requests':
+      return w.delete || (d['staffId'] == staffId && d['teacherId'] == staffId && d['status'] == 'Pending');
+    case 'gate_passes':
+      return w.delete || (d['kind'] == 'staff' && d['staffId'] == staffId && d['teacherId'] == staffId && d['status'] == 'Pending');
     case 'ops_substitutions':
       return !w.delete && d.keys.toSet().difference({'status', 'updatedAt', 'updatedBy'}).isEmpty && const {'Accepted', 'Declined'}.contains(d['status']);
     case 'student_leaves':

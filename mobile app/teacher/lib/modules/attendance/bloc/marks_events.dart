@@ -60,3 +60,18 @@ class MarksRefreshed extends MarksEvent {
 class MarksNoticeDismissed extends MarksEvent {
   const MarksNoticeDismissed();
 }
+
+class MarksUnlockRequested extends MarksEvent {
+  const MarksUnlockRequested({required this.exam, required this.reason, required this.classLabel});
+  final Exam exam;
+  final String reason, classLabel;
+  @override
+  List<Object?> get props => [exam, reason, classLabel];
+}
+
+class MarksUnlockWithdrawn extends MarksEvent {
+  const MarksUnlockWithdrawn(this.id);
+  final String id;
+  @override
+  List<Object?> get props => [id];
+}

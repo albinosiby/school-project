@@ -178,7 +178,7 @@ function ApprovalsInbox() {
               <tr key={r.id} className="border-b border-outline-variant/40 last:border-0">
                 <td className="py-3 pl-5"><Checkbox aria-label={`Select ${r.requester}`} checked={sel.includes(r.id)} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} /></td>
                 <td className="px-3 py-3"><div className="flex items-center gap-2"><Avatar name={r.requester} size={32} /><div><p className="font-semibold">{r.requester}</p><p className="text-xs text-outline">{r.ref}</p></div></div></td>
-                <td className="px-3 py-3"><Badge tone={r.kind === "leave" ? "warning" : r.kind === "fee" ? "success" : r.kind === "pass" ? "danger" : "brand"}>{r.title}</Badge><p className="mt-1 max-w-[220px] truncate font-mono text-xs text-outline" title={r.detail}>{r.detail}</p></td>
+                <td className="px-3 py-3"><Badge tone={r.kind === "leave" ? "warning" : r.kind === "pass" ? "danger" : "brand"}>{r.title}</Badge><p className="mt-1 max-w-[220px] truncate font-mono text-xs text-outline" title={r.detail}>{r.detail}</p></td>
                 <td className="max-w-[220px] px-3 py-3 text-xs text-on-surface-variant">{r.remark}</td>
                 <td className="whitespace-nowrap px-3 py-3 text-xs text-on-surface-variant">{fmtSubmitted(r.submitted)}</td>
                 <td className="px-3 py-3"><div className="flex gap-2"><Button size="sm" onClick={() => { const l = crewLeaveOf(r.id); if (l) setCrewApprove(l); else void approve([r.id]); }}>Approve</Button><Button size="sm" variant="outline" className="!text-error" onClick={() => setRejecting([r.id])}>Reject</Button></div></td>

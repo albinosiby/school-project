@@ -22,6 +22,7 @@ class RoutePaths {
   static const documents = '/more/documents'; // document requests from teachers (classShare.js notifications)
   static const leave = '/more/leave';
   static const leaveApply = '/more/leave/apply';
+  static const gatePass = '/more/gate-pass';
   static const liveClasses = '/more/live';
   // Online tests (par_tests): list and one test (also the push route of test notifications)
   static const tests = '/more/tests';

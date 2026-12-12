@@ -195,17 +195,19 @@ Future<String?> askReason(
   required String hint,
   required String action,
   bool required = true,
+  int minLength = 3,
   int? maxLength,
 }) => showAppSheet<String>(
   context,
   title: title,
-  builder: (ctx) => _ReasonForm(hint: hint, action: action, required: required, maxLength: maxLength),
+  builder: (ctx) => _ReasonForm(hint: hint, action: action, required: required, minLength: minLength, maxLength: maxLength),
 );
 
 class _ReasonForm extends StatefulWidget {
-  const _ReasonForm({required this.hint, required this.action, required this.required, this.maxLength});
+  const _ReasonForm({required this.hint, required this.action, required this.required, required this.minLength, this.maxLength});
   final String hint, action;
   final bool required;
+  final int minLength;
 
   /// Longest note allowed (a counter shows); null = no limit.
   final int? maxLength;
@@ -236,8 +238,8 @@ class _ReasonFormState extends State<_ReasonForm> {
       AppButton(
         widget.action,
         onPressed: () {
-          if (widget.required && c.text.trim().length < 3) {
-            setState(() => err = 'Please enter a short note');
+          if (widget.required && c.text.trim().length < widget.minLength) {
+            setState(() => err = 'Please enter at least ${widget.minLength} characters');
             return;
           }
           Navigator.pop(context, c.text.trim());

@@ -3,15 +3,19 @@
 // with the entry grid of one sheet (exm_marks written exactly as the teacher app's MarksAdapter does) and "Submit sheet"
 // (the only sheet transition a teacher may write). Mirrors mobile app/teacher/lib/modules/attendance marks screens.
 import { useState } from "react";
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardList, FileClock, GraduationCap, Hourglass, Info, PencilLine, Undo2, Users } from "lucide-react";
-import { Badge, Button, EmptyState, Input, ProgressBar, Select, useToast } from "@/components/ui";
+import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardList, FileClock, GraduationCap, Hourglass, Info, Lock, LockOpen, PencilLine, Undo2, Users } from "lucide-react";
+import { Badge, Button, EmptyState, Field, Input, Modal, ProgressBar, Select, Textarea, useToast } from "@/components/ui";
 import { Callout, IconTile, Panel, PortalHeader, StatTile, Surface } from "@/components/portal/kit";
 import { useCollection } from "@/lib/useCollection";
+import { useNow } from "@/lib/useNow";
 import { useStaffProfile } from "@/lib/portal/useStaffProfile";
+import { entryLockedFor, entryUnlockedUntil, unlockRequestDoc, type UnlockRequest } from "@/features/exams/entryLock";
 import { isSheetOpen, sheetStatusLabel, sheetTone, type Sheet } from "@/features/exams/sheets";
 import { markError, markValue } from "@/features/exams/logic";
 import type { Candidate, Cycle, Paper } from "@/features/exams/types";
 import { classIdLabel } from "@/lib/academicStreams";
+import { isoNow } from "../shared";
+import { deletePortalDoc, setPortalDoc } from "../leave/writes";
 import {
   MARK_STATUSES, MARK_TAGS, draftOf, legacyAllocations, markDocId, markDraftError, markEntryState, markTotal, maxTotalOf, numericComponents,
   sheetMarkDoc, sheetMarkPatch, sheetProgress, sheetRoster, sheetSubmitPatch, sheetSubmitProblem, type MarkDraft, type PortalMark, type StudentDoc,
@@ -26,12 +30,14 @@ export function MarksView() {
   const sheets = { ...sheetStore, rows: sheetStore.rows.filter((s) => s.ownerId === staffId) };
   const cycles = useCollection<Cycle>("exm_cycles", teaching);
   const papers = useCollection<PaperRow>("exm_papers", teaching);
+  const unlocks = useCollection<UnlockRequest>("exm_unlock_requests", teaching && !!staffId, [["staffId", "==", staffId]]);
   const assignments = useCollection<{ id: string; teacherId?: string; classId?: string; subject?: string }>("assignments", teaching, [["teacherId", "==", staffId]]);
+  const now = useNow();
   const [openId, setOpenId] = useState<string | null>(null);
   if (!teaching) return <EmptyState title="Only teachers enter marks" hint="Mark sheets are assigned to teaching staff by the exam office." />;
 
   const open = openId ? sheets.rows.find((s) => s.id === openId) : undefined;
-  if (open) return <SheetEntry sheet={open} paper={papers.rows.find((p) => p.id === open.paperId)} cycle={cycles.rows.find((c) => c.id === open.cycleId)} onBack={() => setOpenId(null)} />;
+  if (open) return <SheetEntry sheet={open} paper={papers.rows.find((p) => p.id === open.paperId)} cycle={cycles.rows.find((c) => c.id === open.cycleId)} unlockReq={unlocks.rows.find((u) => u.paperId === open.paperId && u.classId === open.classId)} onBack={() => setOpenId(null)} />;
 
   const groups = cycles.rows.map((cycle) => ({ cycle, sheets: sheets.rows.filter((s) => s.cycleId === cycle.id).sort((a, b) => `${a.subject} ${a.classLabel}`.localeCompare(`${b.subject} ${b.classLabel}`)) }))
     .filter((g) => g.sheets.length);
@@ -68,6 +74,7 @@ export function MarksView() {
                 {s.status === "Returned" && s.returnNote && <p className="mt-1.5 text-xs font-medium text-warning">Returned: {s.returnNote}</p>}
               </div>
               <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+                {isSheetOpen(s.status) && entryLockedFor(papers.rows.find((p) => p.id === s.paperId), staffId, now) && <Badge tone="warning">Locked</Badge>}
                 <Badge tone={sheetTone(s.status)}>{sheetStatusLabel[s.status]}</Badge>
                 <Button size="sm" variant={isSheetOpen(s.status) ? "primary" : "outline"} aria-label={`Open ${label(s)}`} onClick={() => setOpenId(s.id)}>{isSheetOpen(s.status) ? "Enter marks" : "View"}</Button>
               </div>
@@ -121,14 +128,19 @@ function TextCell({ value, label, disabled, onCommit }: { value: string; label: 
     onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />;
 }
 
-function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: PaperRow; cycle?: Cycle; onBack: () => void }) {
+function SheetEntry({ sheet, paper, cycle, unlockReq, onBack }: { sheet: Sheet; paper?: PaperRow; cycle?: Cycle; unlockReq?: UnlockRequest; onBack: () => void }) {
   const toast = useToast();
-  const { staffId } = useStaffProfile();
+  const { user, staffId } = useStaffProfile();
+  const uid = user?.id ?? "";
+  const now = useNow();
   const sheets = useCollection<Sheet>("exm_sheets", true, [["ownerId", "==", staffId]]);
   const marks = useCollection<PortalMark>("exm_marks", true, [["teacherId", "==", staffId]]);
   const candidates = useCollection<Candidate>("exm_candidates");
   const students = useCollection<StudentDoc>("students");
   const [busy, setBusy] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [unlockReason, setUnlockReason] = useState("");
+  const [unlockErr, setUnlockErr] = useState("");
 
   const roster = sheetRoster(sheet, candidates.rows, students.rows);
   const byStudent = new Map(marks.rows.filter((m) => m.paperId === sheet.paperId && m.classId === sheet.classId).map((m) => [m.studentId, m]));
@@ -138,7 +150,9 @@ function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: Pap
   const sheetClosed = !isSheetOpen(sheet.status);
   // the rules dispatch a teacher's marks write to the sheet branch only when the paper is flagged (openEntry sets it)
   const paperFlagged = !paper || paper.sheetsOpened === true;
-  const readOnly = sheetClosed || !paperFlagged;
+  const entryLocked = !sheetClosed && entryLockedFor(paper, staffId, now);
+  const unlockUntil = !sheetClosed ? entryUnlockedUntil(paper, staffId, now) : 0;
+  const readOnly = sheetClosed || !paperFlagged || entryLocked;
   const progress = sheetProgress(sheet, byStudent);
   const label = `${sheet.subject} · ${sheet.classLabel || classIdLabel(sheet.classId)}`;
 
@@ -152,6 +166,29 @@ function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: Pap
       if (existing) await marks.update(existing.id, sheetMarkPatch(sheet, studentId, staffId, draft, now));
       else await marks.create({ id: markDocId(sheet.paperId, studentId), ...sheetMarkDoc(sheet, studentId, staffId, draft, now) });
     } catch (error) { toast(error instanceof Error && error.message ? error.message : "Could not save marks", "error"); }
+  };
+  const requestUnlock = async () => {
+    const trimmed = unlockReason.trim();
+    if (trimmed.length < 5) { setUnlockErr("Please enter at least 5 characters."); return; }
+    setBusy(true);
+    try {
+      const docBody = unlockRequestDoc({
+        staffId, cycleId: sheet.cycleId, paperId: sheet.paperId, classId: sheet.classId,
+        classLabel: sheet.classLabel || classIdLabel(sheet.classId), subject: sheet.subject, examTitle: cycle?.title ?? "", reason: trimmed,
+      });
+      await setPortalDoc("exm_unlock_requests", docBody.id, { ...docBody, updatedAt: isoNow(), updatedBy: uid });
+      toast("Unlock request sent to the principal");
+      setUnlockOpen(false);
+      setUnlockReason("");
+    } catch { toast("Could not send the unlock request", "error"); }
+    finally { setBusy(false); }
+  };
+  const withdrawUnlock = async () => {
+    if (!unlockReq) return;
+    setBusy(true);
+    try { await deletePortalDoc("exm_unlock_requests", unlockReq.id); toast("Unlock request withdrawn"); }
+    catch { toast("Could not withdraw the unlock request", "error"); }
+    finally { setBusy(false); }
   };
   const submit = async () => {
     const problem = sheetSubmitProblem(sheet, byStudent);
@@ -179,12 +216,31 @@ function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: Pap
         subtitle={`${cycle?.title ?? "Exam"}${paper?.date ? ` · ${paper.date}` : ""} · ${gradeOnly ? "Grade only" : numeric.map((c) => `${c.label} ${c.max}`).join(" / ")}`}
         actions={<>
           <Badge tone={sheetTone(sheet.status)}>{sheetStatusLabel[sheet.status]}</Badge>
-          {!sheetClosed && <Button onClick={submit} disabled={busy || !paperFlagged}>Submit sheet</Button>}
+          {!sheetClosed && <Button onClick={submit} disabled={busy || !paperFlagged || entryLocked}>Submit sheet</Button>}
         </>} />
     </div>
     {sheet.status === "Returned" && <Callout tone="warning" icon={Undo2} title="Returned for correction.">{sheet.returnNote?.trim() || "No note was added."}</Callout>}
     {sheetClosed && <Callout tone="neutral" icon={Info}>{sheet.status === "Submitted" ? "The sheet is read-only until the reviewer returns it to you." : "The exam office has closed this sheet."}</Callout>}
     {!paperFlagged && <Callout tone="neutral" icon={Info}>Marks entry opens when the office opens the sheet.</Callout>}
+    {entryLocked && (
+      <Callout tone="warning" icon={Lock} title="Marks entry locked after the last date."
+        action={unlockReq?.status === "Pending"
+          ? <Button size="sm" variant="outline" disabled={busy} onClick={withdrawUnlock}>Withdraw request</Button>
+          : <Button size="sm" disabled={busy} onClick={() => { setUnlockReason(""); setUnlockErr(""); setUnlockOpen(true); }}>
+              {unlockReq?.status === "Rejected" ? "Request unlock again" : "Request unlock"}
+            </Button>}>
+        {unlockReq?.status === "Pending"
+          ? "Unlock request sent. Waiting for the principal's approval."
+          : unlockReq?.status === "Rejected"
+            ? `Previous request was rejected${unlockReq.decisionNote ? `: ${unlockReq.decisionNote}` : "."}`
+            : `The last date for marks entry${cycle?.entryCloseDate ? ` (${cycle.entryCloseDate})` : ""} has passed.`}
+      </Callout>
+    )}
+    {unlockUntil > 0 && (
+      <Callout tone="brand" icon={LockOpen} title="Marks entry temporarily unlocked.">
+        You can enter marks until {new Date(unlockUntil).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.
+      </Callout>
+    )}
     <Panel title="Students" icon={Users} subtitle={`${progress.entered} entered · ${progress.absent} absent · ${progress.pending} pending${progress.invalid ? ` · ${progress.invalid} out of range` : ""} of ${progress.total}`}
       actions={<span className="text-sm font-bold text-secondary tabular-nums">{donePct}%</span>} bodyClassName="!px-0 !pb-0">
       <div className="px-5 pb-4"><ProgressBar value={donePct} tone={donePct === 100 ? "success" : "brand"} /></div>
@@ -224,5 +280,12 @@ function SheetEntry({ sheet, paper, cycle, onBack }: { sheet: Sheet; paper?: Pap
       </table>
       </div>
     </Panel>
+    <Modal open={unlockOpen} onClose={() => setUnlockOpen(false)} title="Request marks entry unlock"
+      subtitle={`${label}${cycle?.title ? ` · ${cycle.title}` : ""}`}
+      footer={<><Button variant="ghost" onClick={() => setUnlockOpen(false)}>Cancel</Button><Button disabled={busy} onClick={requestUnlock}>{busy ? "Sending…" : "Send request"}</Button></>}>
+      <Field label="Reason" required error={unlockErr} hint="5 to 500 characters">
+        <Textarea rows={3} maxLength={500} value={unlockReason} onChange={(e) => { setUnlockReason(e.target.value); setUnlockErr(""); }} placeholder="Why you need to enter or edit marks after the last date" autoFocus />
+      </Field>
+    </Modal>
   </div>;
 }

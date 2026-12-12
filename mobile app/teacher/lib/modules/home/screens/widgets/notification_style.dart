@@ -17,6 +17,7 @@ import '../../models/timetable_models.dart';
   'substitution' => (Icons.swap_horiz_rounded, Tone.warning),
   'assignment' => (Icons.class_outlined, Tone.brand),
   'event' => (Icons.event_outlined, Tone.success),
+  'gatepass' => (Icons.exit_to_app_rounded, Tone.brand),
   'message' => (Icons.chat_bubble_outline_rounded, Tone.neutral),
   _ => (Icons.notifications_none_rounded, Tone.neutral),
 };

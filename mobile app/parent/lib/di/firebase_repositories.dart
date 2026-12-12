@@ -34,6 +34,8 @@ import '../modules/family/repositories/family_repository_interface.dart';
 import '../modules/family/repositories/firebase_family_repository.dart';
 import '../modules/fees/repositories/fee_repository_interface.dart';
 import '../modules/fees/repositories/firebase_fee_repository.dart';
+import '../modules/gate_pass/repositories/firebase_gate_pass_repository.dart';
+import '../modules/gate_pass/repositories/gate_pass_repository_interface.dart';
 import '../modules/homework/repositories/firebase_homework_repository.dart';
 import '../modules/homework/repositories/homework_repository_interface.dart';
 import '../modules/leave/repositories/firebase_leave_repository.dart';
@@ -90,5 +92,6 @@ void registerFirebaseRepositories(GetIt getIt) {
   replace<IAssignmentRepository>(FirebaseAssignmentRepository(session));
   // shared behaviour logs and document requests (par_behaviour / par_doc_requests, classShare.js)
   replace<IDocumentRequestRepository>(FirebaseDocumentRequestRepository(session));
+  replace<IGatePassRepository>(FirebaseGatePassRepository(session));
   // settings stay on the device (LocalSettingsRepository)
 }

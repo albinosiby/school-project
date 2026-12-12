@@ -83,4 +83,15 @@ describe("Examination operations", () => {
     expect(await screen.findByText("Report workflow updated")).toBeInTheDocument();
     expect(callableCalls[0]).toEqual(["manageExamination", expect.objectContaining({ action: "prepare", classId: "cls_10A" })]);
   });
+  it("sets and clears the last date for marks entry on the Marks Entry tab", async () => {
+    base(); setUrl("/exams/c1?tab=marks", { id: "c1" }); const { user } = renderUI(<ExamDetailPage />);
+    const input = screen.getByLabelText("Last date for marks entry");
+    await user.type(input, "2026-12-20");
+    await user.click(screen.getByRole("button", { name: "Save last date" }));
+    expect(await screen.findByText(/Last date for marks entry set/)).toBeInTheDocument();
+    expect(callableCalls[0]).toEqual(["manageExamination", expect.objectContaining({ action: "entryDeadline", cycleId: "c1", date: "2026-12-20" })]);
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(await screen.findByText("Marks entry last date removed")).toBeInTheDocument();
+    expect(callableCalls[1]).toEqual(["manageExamination", expect.objectContaining({ action: "entryDeadline", cycleId: "c1", date: "" })]);
+  });
 });

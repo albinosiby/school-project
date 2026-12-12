@@ -4,6 +4,8 @@ import '../../modules/documents/bloc/document_requests_bloc.dart';
 import '../../modules/documents/repositories/document_request_repository_interface.dart';
 import '../../modules/documents/repositories/mock_document_request_repository.dart';
 import '../../modules/fees/repositories/fee_repository_interface.dart';
+import '../../modules/gate_pass/repositories/gate_pass_repository_interface.dart';
+import '../../modules/gate_pass/repositories/mock_gate_pass_repository.dart';
 import '../../modules/home/bloc/home_bloc.dart';
 import '../../modules/home/repositories/home_repository.dart';
 import '../../modules/home/repositories/home_repository_interface.dart';
@@ -36,6 +38,9 @@ void registerHomeModule(GetIt getIt) {
   );
   getIt.registerLazySingleton<IDocumentRequestRepository>(
     () => MockDocumentRequestRepository(cache),
+  );
+  getIt.registerLazySingleton<IGatePassRepository>(
+    () => MockGatePassRepository(),
   );
   // Home composes other modules' repositories, so it is backend-agnostic.
   getIt.registerLazySingleton<IHomeRepository>(

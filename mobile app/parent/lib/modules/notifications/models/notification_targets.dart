@@ -38,6 +38,7 @@ String? mapNotificationRoute(String route) {
         RoutePaths.documents ||
         RoutePaths.leave ||
         RoutePaths.leaveApply ||
+        RoutePaths.gatePass ||
         RoutePaths.liveClasses ||
         RoutePaths.tests ||
         RoutePaths.examTimetable ||
@@ -104,6 +105,7 @@ String notificationActionLabel(AppNotification n) {
     'behaviour' => 'View behaviour',
     'documents' => 'Open document requests',
     'certificate' => 'View certificates',
+    'gatepass' => 'View gate pass',
     _ => n.actionLabel ?? 'Open',
   };
 }

@@ -13,13 +13,14 @@ import { useStaffProfile } from "@/lib/portal/useStaffProfile";
 import { SchoolBadge } from "@/components/shell/Sidebar";
 import { PORTAL_GROUPS, PORTAL_NAV, currentHref, visibleLinks } from "./nav";
 
-type School = { id: string; academicYear?: string };
+type School = { id: string; academicYear?: string; gatePass?: boolean };
 type Note = { id: string; read?: boolean; teacherId?: string };
 
 export function PortalNavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   const profile = useStaffProfile();
-  const links = visibleLinks(profile);
+  const gatePass = !!useCollection<School>("school").rows.find((row) => row.id === "school")?.gatePass;
+  const links = visibleLinks({ ...profile, gatePass });
   const current = currentHref(path, links.map((item) => item.href));
   return (
     <nav className="portal-scroll flex-1 overflow-y-auto px-3 pt-1 pb-4" aria-label="Staff portal">
@@ -87,7 +88,9 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const { logout } = useAuth();
   const profile = useStaffProfile();
   const { name, designation, record, staffId } = profile;
-  const ay = useCollection<School>("school").rows.find((row) => row.id === "school")?.academicYear;
+  const school = useCollection<School>("school").rows.find((row) => row.id === "school");
+  const ay = school?.academicYear;
+  const gatePass = !!school?.gatePass;
   const notes = useCollection<Note>("hm_notifications", !!staffId && !profile.crew && !!profile.user, [["teacherId", "==", staffId]] as const);
   const unread = notes.rows.filter((n) => n.teacherId === staffId && !n.read).length;
   const [menu, setMenu] = useState(false);
@@ -99,7 +102,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     const key = (event: KeyboardEvent) => event.key === "Escape" && setMenu(false);
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   }, [menu]);
-  const links = visibleLinks(profile);
+  const links = visibleLinks({ ...profile, gatePass });
   const here = PORTAL_NAV.find((item) => item.href === currentHref(path, links.map((l) => l.href)));
   const signOut = async () => { try { await logout(); } finally { router.replace("/login"); } };
 

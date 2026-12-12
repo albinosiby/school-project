@@ -55,6 +55,8 @@ class _MoreView extends StatelessWidget {
       ('Staff services', [
         MoreModule('Leave Management', 'Balance, history and requests', Icons.event_available_outlined, () => push(RoutePaths.leaveManagement),
             tone: Tone.success, badge: text(s.leaveBadge), badgeTone: Tone.success),
+        if (me?.gatePass == true)
+          MoreModule('Gate Pass', 'Request permission to leave campus', Icons.exit_to_app_rounded, () => push(RoutePaths.gatePass), tone: Tone.brand),
         MoreModule('Student leave requests', 'Approve or reject leave parents apply for', Icons.how_to_reg_outlined,
             () => push(RoutePaths.studentLeaves),
             tone: Tone.warning,

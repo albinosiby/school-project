@@ -169,7 +169,8 @@ function Empty({ icon, title, hint }: { icon: LucideIcon; title: string; hint?: 
 /** every section of the portal, grouped like the sidebar */
 function Sections() {
   const profile = useStaffProfile();
-  const links = visibleLinks(profile).filter((item) => item.href !== "/me");
+  const gatePass = !!useCollection<{ id: string; gatePass?: boolean }>("school").rows.find((r) => r.id === "school")?.gatePass;
+  const links = visibleLinks({ ...profile, gatePass }).filter((item) => item.href !== "/me");
   const tones: Record<string, PortalTone> = { teaching: "brand", students: "success", duties: "warning", me: "purple" };
   return <section aria-label="Sections" className="space-y-4">
     <h2 className="text-[15px] font-bold">Everything in the portal</h2>

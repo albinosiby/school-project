@@ -6,6 +6,7 @@ import '../../../core/widgets/data_view.dart';
 import '../../../design_system/design_system.dart';
 import '../../../di/injection.dart';
 import '../../../utils/helpers/clock.dart';
+import '../../gate_pass/repositories/gate_pass_repository_interface.dart';
 import '../../shared/widgets/check_in_card.dart' show showResult;
 import '../../shell/screens/widgets/staff_tab_header.dart';
 import '../bloc/staff_leave_bloc.dart';
@@ -78,6 +79,15 @@ class _Body extends StatelessWidget {
       ]),
       SizedBox(height: 14.h),
       AppButton('Apply for leave', key: const Key('apply_leave'), icon: Icons.add_rounded, onPressed: () => context.push(RoutePaths.applyLeave)),
+      StreamBuilder<bool>(
+        stream: getIt<IGatePassRepository>().watchEnabled(),
+        builder: (_, gpSnap) => gpSnap.data == true
+            ? Padding(
+                padding: EdgeInsets.only(top: 10.h),
+                child: AppButton('Gate pass', kind: BtnKind.outline, icon: Icons.exit_to_app_rounded, onPressed: () => context.push(RoutePaths.gatePass)),
+              )
+            : const SizedBox.shrink(),
+      ),
       SizedBox(height: 16.h),
     ];
     final history = <Widget>[

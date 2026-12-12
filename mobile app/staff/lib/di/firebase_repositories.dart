@@ -13,6 +13,8 @@ import '../modules/crew_attendance/repositories/crew_attendance_repository_inter
 import '../modules/crew_attendance/repositories/firebase_crew_attendance_repository.dart';
 import '../modules/crew_leave/repositories/firebase_leave_repository.dart';
 import '../modules/crew_leave/repositories/leave_repository_interface.dart';
+import '../modules/gate_pass/repositories/firebase_gate_pass_repository.dart';
+import '../modules/gate_pass/repositories/gate_pass_repository_interface.dart';
 import '../modules/institutions/repositories/firebase_institution_repository.dart';
 import '../modules/institutions/repositories/institution_repository_interface.dart';
 import '../modules/notices/repositories/firebase_notice_repository.dart';
@@ -68,5 +70,6 @@ void registerFirebaseRepositories(GetIt getIt, {StaffSession? session, PushNotif
   getIt.registerLazySingleton<IAttendanceRepository>(() => FirebaseAttendanceRepository(s));
   getIt.registerLazySingleton<ICrewAttendanceRepository>(() => FirebaseCrewAttendanceRepository(s));
   getIt.registerLazySingleton<ILeaveRepository>(() => FirebaseLeaveRepository(s));
+  getIt.registerLazySingleton<IGatePassRepository>(() => FirebaseGatePassRepository(s));
   getIt.registerLazySingleton<IStaffTaskRepository>(() => FirebaseStaffTaskRepository(s));
 }

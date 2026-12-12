@@ -10,6 +10,8 @@ import '../modules/crew_attendance/bloc/crew_attendance_bloc.dart';
 import '../modules/crew_attendance/repositories/crew_attendance_repository_interface.dart';
 import '../modules/crew_leave/bloc/leave_bloc.dart';
 import '../modules/crew_leave/repositories/leave_repository_interface.dart';
+import '../modules/gate_pass/repositories/gate_pass_repository_interface.dart';
+import '../modules/gate_pass/repositories/mock_gate_pass_repository.dart';
 import '../modules/institutions/bloc/institution_bloc.dart';
 import '../modules/institutions/repositories/institution_repository_interface.dart';
 import '../modules/institutions/repositories/local_institution_repository.dart';
@@ -71,6 +73,7 @@ Future<void> configureDependencies({LinkLauncher? linkLauncher, DemoStore? store
     getIt.registerLazySingleton<IAttendanceRepository>(() => MockAttendanceRepository(session, getIt()));
     getIt.registerLazySingleton<ICrewAttendanceRepository>(() => MockCrewAttendanceRepository(session, getIt()));
     getIt.registerLazySingleton<ILeaveRepository>(() => MockCrewLeaveRepository(session, getIt()));
+    getIt.registerLazySingleton<IGatePassRepository>(() => MockGatePassRepository());
     getIt.registerLazySingleton<IStaffTaskRepository>(() => MockStaffTaskRepository(session, getIt()));
   }
 

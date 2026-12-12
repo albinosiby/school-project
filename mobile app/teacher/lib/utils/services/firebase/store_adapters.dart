@@ -341,6 +341,7 @@ class MeAdapter extends StoreAdapter {
         'photo': '${_byId(remote, 'staff_hr_photos', ctx.staffId)?['image'] ?? ''}',
         'status': '${staff['status'] ?? ''}',
         'logo': '${school['logoUrl'] ?? ''}',
+        'gatePass': school['gatePass'] == true,
         'online': true,
       },
     ];
@@ -921,11 +922,30 @@ bool subjectCovers(String paper, String assigned) {
   return sci(p) && sci(a);
 }
 
-/// The admin locked the marks window (paper or cycle), or published [classId]'s results (`published` lists class labels
-/// like "10-B"): marks of that paper and class are read-only (contract §10, §11).
-bool paperLocked(Rec paper, Rec? cycle, String? classId) {
+DateTime? _parseStamp(Object? v) => v is String && v.isNotEmpty
+    ? DateTime.tryParse(v)
+    : v is int
+        ? DateTime.fromMillisecondsSinceEpoch(v)
+        : null;
+
+/// Until when [staffId]'s unlock on [paper] runs (null when none or expired, DATA_CONTRACT §20.1).
+DateTime? entryUnlockUntil(Rec paper, String staffId, DateTime now) {
+  if (staffId.isEmpty) return null;
+  final unlocks = paper['entryUnlocks'];
+  if (unlocks is! Map) return null;
+  final until = _parseStamp(unlocks[staffId]);
+  return until != null && until.isAfter(now) ? until : null;
+}
+
+/// True when [paper]'s last date for marks entry has passed and [staffId] has no active unlock.
+bool entryClosedFor(Rec paper, String staffId, DateTime now) {
+  final closesAt = _parseStamp(paper['entryClosesAt']);
+  return closesAt != null && now.isAfter(closesAt) && entryUnlockUntil(paper, staffId, now) == null;
+}
+
+bool _paperHardLocked(Rec paper, Rec? cycle, String? classId) {
   if (paper['setupPublished'] == false || ['Postponed', 'Cancelled'].contains(paper['scheduleStatus'])) return true;
-  if (paper['locked'] == true || cycle?['locked'] == true) return true;
+  if (cycle?['locked'] == true) return true;
   if ((paper['lockedClassIds'] as List? ?? const []).contains(classId) ||
       (paper['publishedClassIds'] as List? ?? const []).contains(classId)) {
     return true;
@@ -933,6 +953,16 @@ bool paperLocked(Rec paper, Rec? cycle, String? classId) {
   if (classId == null) return false;
   final published = [for (final c in paper['published'] as List? ?? const []) '$c'];
   return published.contains(classId) || published.contains(classLabelOf(classId));
+}
+
+/// The admin locked the marks window (paper or cycle), or published [classId]'s results (`published` lists class labels
+/// like "10-B"): marks of that paper and class are read-only (contract §10, §11, §20.1).
+bool paperLocked(Rec paper, Rec? cycle, String? classId, [String staffId = '', DateTime? now]) {
+  if (_paperHardLocked(paper, cycle, classId)) return true;
+  final unlocked = now != null && entryUnlockUntil(paper, staffId, now) != null;
+  if (paper['locked'] == true && !unlocked) return true;
+  if (now != null && entryClosedFor(paper, staffId, now)) return true;
+  return false;
 }
 
 /// Sheet statuses in which the owner may still enter marks and submit (EXAMS_SHEETS_RESULTS_CONTRACT §1).
@@ -995,7 +1025,7 @@ class ExamsAdapter extends StoreAdapter {
     RemoteQuery('exm_sheets', eq: {'ownerId': ctx.staffId}),
   ];
 
-  Rec _sheetRow(Remote remote, Rec s) {
+  Rec _sheetRow(AdapterContext ctx, Remote remote, Rec s) {
     final ids = parseSheetId('${s['id']}');
     final paperId = '${s['paperId'] ?? ids?.paperId ?? ''}', classId = '${s['classId'] ?? ids?.classId ?? ''}';
     final paper = _byId(remote, 'exm_papers', paperId);
@@ -1011,9 +1041,13 @@ class ExamsAdapter extends StoreAdapter {
     };
     final roster = [for (final id in s['rosterIds'] as List? ?? const []) '$id'];
     final status = sheetLocalStatus(s['status']);
+    final entryClosed = paper != null && entryClosedFor(paper, ctx.staffId, ctx.now);
+    final unlockUntil = paper != null ? entryUnlockUntil(paper, ctx.staffId, ctx.now)?.toIso8601String() : null;
     return {
       'id': localId(paperId, classId),
       'classId': localClassId(classId),
+      'classLabel': '${s['classLabel'] ?? classLabelOf(classId)}',
+      'cycleId': '${s['cycleId'] ?? paper?['cycleId'] ?? ''}',
       'name': '${cycle?['short'] ?? cycle?['title'] ?? 'Exam'}',
       'subject': '${s['subject'] ?? paper?['subject'] ?? ''}',
       'max': components['theory'],
@@ -1029,6 +1063,9 @@ class ExamsAdapter extends StoreAdapter {
       'returnNote': ?(status == 'Returned' ? s['returnNote'] : null),
       'hasSheet': true,
       'sheetId': s['id'],
+      'entryClosed': entryClosed,
+      'entryCloseDate': cycle?['entryCloseDate'],
+      'unlockUntil': ?unlockUntil,
     };
   }
 
@@ -1042,7 +1079,7 @@ class ExamsAdapter extends StoreAdapter {
     final sheeted = <String>{};
     for (final s in _docs(remote, 'exm_sheets')) {
       if (s['ownerId'] != ctx.staffId) continue;
-      final row = _sheetRow(remote, s);
+      final row = _sheetRow(ctx, remote, s);
       if (sheeted.add('${row['id']}')) rows.add(row);
     }
     for (final p in _docs(remote, 'exm_papers')) {
@@ -1063,10 +1100,15 @@ class ExamsAdapter extends StoreAdapter {
         final id = localId('${p['id']}', classId);
         if (sheeted.contains(id)) continue; // the sheet row above replaces the legacy one
         final st = _byId(remote, 'att_exam_state', id);
-        final locked = paperLocked(p, cycle, classId) || p['assessmentMode'] == 'grade' || p['theory'] == 0;
+        final locked = paperLocked(p, cycle, classId, ctx.staffId, ctx.now) || p['assessmentMode'] == 'grade' || p['theory'] == 0;
+        final hardLocked = _paperHardLocked(p, cycle, classId) || p['locked'] == true || p['assessmentMode'] == 'grade' || p['theory'] == 0;
+        final deadlineClosed = !hardLocked && entryClosedFor(p, ctx.staffId, ctx.now);
+        final unlockUntil = entryUnlockUntil(p, ctx.staffId, ctx.now)?.toIso8601String();
         rows.add({
           'id': id,
           'classId': localClassId(classId),
+          'classLabel': classLabelOf(classId),
+          'cycleId': '${p['cycleId'] ?? ''}',
           'name': '${cycle?['short'] ?? cycle?['title'] ?? 'Exam'}',
           'subject': '${p['subject'] ?? a['subject']}',
           'max': (p['theory'] as num?)?.toInt() ?? 100,
@@ -1077,6 +1119,9 @@ class ExamsAdapter extends StoreAdapter {
           'date': p['date'],
           'paperId': p['id'],
           'studentIds': p['studentIds'],
+          'entryClosed': deadlineClosed,
+          'entryCloseDate': cycle?['entryCloseDate'],
+          'unlockUntil': ?unlockUntil,
         });
       }
     }
@@ -1173,6 +1218,8 @@ class MarksAdapter extends StoreAdapter {
     final sheet = ownedSheet(ctx, remote, ex.paperId, ex.classId);
     if (sheet != null) {
       // sheet branch: open sheet, rostered student, every component within the scheme's maxima (the rules check the same)
+      final paper = _byId(remote, 'exm_papers', ex.paperId);
+      if (paper != null && entryClosedFor(paper, ctx.staffId, ctx.now)) return const [];
       if (!sheetOpenStatuses.contains('${sheet['status']}')) return const [];
       if (!(sheet['rosterIds'] as List? ?? const []).contains(st)) return const [];
       final c = Map<String, dynamic>.from(sheet['components'] as Map? ?? const {});
@@ -1205,7 +1252,7 @@ class MarksAdapter extends StoreAdapter {
     }
     // a locked paper (or a class whose results are published) is read-only: the rules reject the write (`paperOpen`)
     final paper = _byId(remote, 'exm_papers', ex.paperId);
-    if (paper != null && paperLocked(paper, _byId(remote, 'exm_cycles', '${paper['cycleId'] ?? ''}'), ex.classId)) return const [];
+    if (paper != null && paperLocked(paper, _byId(remote, 'exm_cycles', '${paper['cycleId'] ?? ''}'), ex.classId, ctx.staffId, ctx.now)) return const [];
     return [
       RemoteWrite('exm_marks', remoteId(ex.paperId, st), {
         // internal marks, medical flag and verification belong to the admin's exam cell: never sent, so never overwritten
@@ -3024,6 +3071,8 @@ List<StoreAdapter> defaultAdapters() => const [
   StaffAttendanceAdapter(),
   StaffTimingAdapter(),
   RegularizationsAdapter(),
+  UnlockRequestsAdapter(),
+  GatePassesAdapter(),
   ExamDutiesAdapter(),
   SchoolYearAdapter(),
   AssignmentSlotsAdapter(),
@@ -3066,3 +3115,149 @@ const coreCollections = [
 
 /// Deep copy through JSON (what Firestore stores).
 Rec cleanRec(Rec r) => _clean(r);
+
+/// `exm_unlock_requests` (DATA_CONTRACT §20.1): teacher asks to enter marks after the paper's last date.
+class UnlockRequestsAdapter extends StoreAdapter {
+  const UnlockRequestsAdapter() : super('exm_unlock_requests');
+
+  static String requestId(String paperId, String classId, String staffId) {
+    final raw = 'ul_${paperId}_${classId}_$staffId';
+    return raw.length > 120 ? raw.substring(0, 120) : raw;
+  }
+
+  @override
+  Set<String> get sources => {'exm_unlock_requests'};
+
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
+    RemoteQuery('exm_unlock_requests', eq: {'staffId': ctx.staffId}),
+  ];
+
+  @override
+  String? newId(AdapterContext ctx, Rec row) => requestId('${row['paperId'] ?? ''}', '${row['classId'] ?? ''}', ctx.staffId);
+
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) => [
+    for (final d in _docs(remote, 'exm_unlock_requests'))
+      if (d['staffId'] == ctx.staffId)
+        {
+          'id': d['id'],
+          'staffId': d['staffId'] ?? ctx.staffId,
+          'teacherId': d['teacherId'] ?? ctx.staffId,
+          'cycleId': d['cycleId'] ?? '',
+          'paperId': d['paperId'] ?? '',
+          'classId': d['classId'] ?? '',
+          'classLabel': d['classLabel'] ?? '',
+          'subject': d['subject'] ?? '',
+          'examTitle': d['examTitle'] ?? '',
+          'reason': d['reason'] ?? '',
+          'status': d['status'] ?? 'Pending',
+          'at': d['at'] ?? '',
+          'decisionNote': d['decisionNote'] ?? '',
+          'decidedAt': d['decidedAt'] ?? '',
+          'unlockUntil': d['unlockUntil'] ?? '',
+        },
+  ]..sort((a, b) => '${b['at']}'.compareTo('${a['at']}'));
+
+  @override
+  List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
+    final paperId = '${row['paperId'] ?? ''}';
+    final classId = '${row['classId'] ?? ''}';
+    final id = requestId(paperId, classId, ctx.staffId);
+    final now = ctx.now.toIso8601String();
+    return [
+      RemoteWrite('exm_unlock_requests', id, {
+        'staffId': ctx.staffId,
+        'teacherId': ctx.staffId,
+        'cycleId': '${row['cycleId'] ?? ''}',
+        'paperId': paperId,
+        'classId': classId,
+        'classLabel': '${row['classLabel'] ?? ''}',
+        'subject': '${row['subject'] ?? ''}',
+        'examTitle': '${row['examTitle'] ?? ''}',
+        'reason': '${row['reason'] ?? ''}'.trim(),
+        'status': 'Pending',
+        'at': '${row['at'] ?? now}',
+        'updatedAt': now,
+        'updatedBy': ctx.authUid,
+      }),
+    ];
+  }
+
+  @override
+  List<RemoteWrite> delete(AdapterContext ctx, Remote remote, Rec row) {
+    final cur = _byId(remote, 'exm_unlock_requests', '${row['id']}');
+    if (cur == null || (cur['status'] ?? 'Pending') != 'Pending') return const [];
+    return [RemoteWrite('exm_unlock_requests', '${row['id']}', const {}, delete: true)];
+  }
+}
+
+/// `gate_passes` (DATA_CONTRACT §20.2): teacher requests permission to leave campus during school hours.
+class GatePassesAdapter extends StoreAdapter {
+  const GatePassesAdapter() : super('gate_passes');
+
+  @override
+  Set<String> get sources => {'gate_passes'};
+
+  @override
+  List<RemoteQuery> queries(AdapterContext ctx, Remote remote) => [
+    RemoteQuery('gate_passes', eq: {'staffId': ctx.staffId}),
+  ];
+
+  @override
+  String? newId(AdapterContext ctx, Rec row) => 'gp_${ctx.now.millisecondsSinceEpoch.toRadixString(36)}';
+
+  @override
+  List<Rec> build(AdapterContext ctx, Remote remote) => [
+    for (final d in _docs(remote, 'gate_passes'))
+      if (d['staffId'] == ctx.staffId)
+        {
+          'id': d['id'],
+          'kind': 'staff',
+          'staffId': d['staffId'] ?? ctx.staffId,
+          'teacherId': d['teacherId'] ?? ctx.staffId,
+          'name': d['name'] ?? '',
+          'date': d['date'] ?? '',
+          'time': d['time'] ?? '',
+          'returnTime': d['returnTime'] ?? '',
+          'reason': d['reason'] ?? '',
+          'status': d['status'] ?? 'Pending',
+          'at': d['at'] ?? '',
+          'decisionNote': d['decisionNote'] ?? '',
+          'decidedAt': d['decidedAt'] ?? '',
+        },
+  ]..sort((a, b) => '${b['at']}'.compareTo('${a['at']}'));
+
+  @override
+  List<RemoteWrite> write(AdapterContext ctx, Remote remote, Rec row) {
+    final id = '${row['id']}';
+    final cur = _byId(remote, 'gate_passes', id);
+    if (cur != null && (cur['status'] ?? 'Pending') != 'Pending') return const [];
+    final now = ctx.now.toIso8601String();
+    final staff = staffOf(ctx, remote);
+    final name = '${row['name'] ?? ''}'.trim().isNotEmpty ? '${row['name']}'.trim() : '${staff['name'] ?? ctx.staffId}';
+    return [
+      RemoteWrite('gate_passes', id, {
+        'kind': 'staff',
+        'staffId': ctx.staffId,
+        'teacherId': ctx.staffId,
+        'name': name,
+        'date': '${row['date'] ?? ''}',
+        'time': '${row['time'] ?? ''}',
+        'returnTime': '${row['returnTime'] ?? ''}',
+        'reason': '${row['reason'] ?? ''}'.trim(),
+        'status': 'Pending',
+        'at': '${row['at'] ?? now}',
+        'updatedAt': now,
+        'updatedBy': ctx.authUid,
+      }),
+    ];
+  }
+
+  @override
+  List<RemoteWrite> delete(AdapterContext ctx, Remote remote, Rec row) {
+    final cur = _byId(remote, 'gate_passes', '${row['id']}');
+    if (cur == null || (cur['status'] ?? 'Pending') != 'Pending') return const [];
+    return [RemoteWrite('gate_passes', '${row['id']}', const {}, delete: true)];
+  }
+}

@@ -15,6 +15,7 @@ class RoutePaths {
 
   // pushed screens
   static const applyLeave = '/leave/apply';
+  static const gatePass = '/gate-pass';
   static const notices = '/notices';
   static String notice(String id) => '/notices/$id';
   static const notifications = '/notifications';
@@ -38,7 +39,7 @@ class RoutePaths {
   /// notifications list.
   static String pushTarget(String? route) {
     final r = (route ?? '').trim();
-    const fixed = {home, attendance, leave, notices, notifications, bus, tasks};
+    const fixed = {home, attendance, leave, gatePass, notices, notifications, bus, tasks};
     if (fixed.contains(r)) return r;
     if (RegExp(r'^/notices/[A-Za-z0-9_\-]+$').hasMatch(r)) return r;
     if (RegExp(r'^/bus/trips/[A-Za-z0-9_\-]+$').hasMatch(r)) return r;

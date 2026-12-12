@@ -14,7 +14,7 @@ export const nowLocal = () => { const d = new Date(); return `${ymd(d)}T${p2(d.g
 export const DEMO_NOW = nowLocal();
 
 export type Approval = {
-  id: string; requester: string; ref: string; kind: "leave" | "attendance" | "fee" | "marks" | "pass" | "po"; dept: string; title: string; detail: string;
+  id: string; requester: string; ref: string; kind: "leave" | "attendance" | "marks" | "pass"; dept: string; title: string; detail: string;
   remark: string; submitted: string; urgency: string; tone: "neutral" | "brand" | "success" | "warning" | "danger" | "info";
   status: "pending" | "approved" | "rejected"; reason?: string; decidedAt?: string; clarification?: string;
   /** mirror rows: the record this approval decides, e.g. source "staff_leaves" + sourceId (see people/leaves.ts) */
@@ -51,8 +51,8 @@ export const CATS: { id: CatId; label: string; dot: string; chip: string }[] = [
 ];
 export const catOf = (id: string) => CATS.find((c) => c.id === id) ?? CATS[0]!;
 
-export const KIND_LABEL: Record<Approval["kind"], string> = { leave: "Staff Leave", attendance: "Attendance Regularization", fee: "Fee Concessions", marks: "Marks Entry Unlock", pass: "Gate & Medical Outpass", po: "PO & Purchase" };
-export const KIND_ORDER: Approval["kind"][] = ["leave", "attendance", "fee", "marks", "pass", "po"];
+export const KIND_LABEL: Record<Approval["kind"], string> = { leave: "Staff Leave", attendance: "Attendance Regularization", marks: "Marks Entry Unlock", pass: "Gate & Medical Outpass" };
+export const KIND_ORDER: Approval["kind"][] = ["leave", "attendance", "marks", "pass"];
 
 export const useApprovals = () => useCollection<Approval>("approvals");
 export const useEvents = () => useCollection<CalEvent>("calendar_events");

@@ -97,10 +97,13 @@ class Exam extends Equatable {
   const Exam({
     required this.id, required this.classId, required this.name, required this.subject, required this.max, this.status = 'Draft', this.sections = const [],
     this.submittedAt, this.studentIds, this.components, this.returnNote, this.rosterIds, this.hasSheet = false, this.pattern = const [],
+    this.paperId = '', this.cycleId = '', this.classLabel = '', this.entryClosed = false, this.entryCloseDate, this.unlockUntil,
   });
   /// The paper's qn paper marking scheme: when set, the theory marks are entered question by question.
   final List<PaperSection> pattern;
-  final String id, classId, name, subject, status;
+  final String id, classId, name, subject, status, paperId, cycleId, classLabel;
+  final bool entryClosed;
+  final String? entryCloseDate, unlockUntil;
   /// Max of the inline (theory) field. For a sheet this is the theory component's max (0 = no theory field).
   final int max;
   final List<ExamSection> sections;
@@ -120,9 +123,8 @@ class Exam extends Equatable {
   bool get lockedByAdmin => status == 'Locked';
   /// Sent back by the reviewer: editable again, with [returnNote] shown.
   bool get returned => status == 'Returned';
-  /// No edits at all: locked by the admin, or a sheet that is under review (Submitted). A legacy Submitted exam still
-  /// takes edits with a reason.
-  bool get readOnly => lockedByAdmin || (hasSheet && status == 'Submitted');
+  /// No edits at all: locked by the admin, deadline passed without an unlock, or a sheet that is under review (Submitted).
+  bool get readOnly => lockedByAdmin || entryClosed || (hasSheet && status == 'Submitted');
   bool get gradeOnly => components?.gradeOnly == true;
   /// Highest total a student can score (all components) — what percentages are computed against.
   int get maxTotal => hasSheet && components != null && !gradeOnly ? components!.maxTotal : max;
@@ -139,18 +141,60 @@ class Exam extends Equatable {
         rosterIds: (j['rosterIds'] as List?)?.map((id) => '$id').toList(),
         hasSheet: j['hasSheet'] == true,
         pattern: [for (final s in j['pattern'] as List? ?? const []) if (s is Map) PaperSection.fromJson(Map<String, dynamic>.from(s))].where((s) => s.questions > 0).toList(),
+        paperId: j['paperId'] as String? ?? '',
+        cycleId: j['cycleId'] as String? ?? '',
+        classLabel: j['classLabel'] as String? ?? '',
+        entryClosed: j['entryClosed'] == true,
+        entryCloseDate: j['entryCloseDate'] as String?,
+        unlockUntil: j['unlockUntil'] as String?,
       );
   Map<String, dynamic> toJson() => {
         'id': id, 'classId': classId, 'name': name, 'subject': subject, 'max': max, 'status': status,
         'sections': [for (final s in sections) s.toJson()], 'submittedAt': ?submittedAt, 'studentIds': ?studentIds,
         'components': ?components?.toJson(), 'returnNote': ?returnNote, 'rosterIds': ?rosterIds, if (hasSheet) 'hasSheet': true, if (pattern.isNotEmpty) 'pattern': [for (final s in pattern) s.toJson()],
+        if (paperId.isNotEmpty) 'paperId': paperId, if (cycleId.isNotEmpty) 'cycleId': cycleId, if (classLabel.isNotEmpty) 'classLabel': classLabel,
+        if (entryClosed) 'entryClosed': true, 'entryCloseDate': ?entryCloseDate, 'unlockUntil': ?unlockUntil,
       };
   Exam copyWith({String? status, String? submittedAt}) => Exam(
         id: id, classId: classId, name: name, subject: subject, max: max, status: status ?? this.status, sections: sections,
         submittedAt: submittedAt ?? this.submittedAt, studentIds: studentIds, components: components, returnNote: returnNote, rosterIds: rosterIds, hasSheet: hasSheet, pattern: pattern,
+        paperId: paperId, cycleId: cycleId, classLabel: classLabel, entryClosed: entryClosed, entryCloseDate: entryCloseDate, unlockUntil: unlockUntil,
       );
   @override
-  List<Object?> get props => [id, classId, name, subject, max, status, sections, submittedAt, studentIds, components, returnNote, rosterIds, hasSheet, pattern];
+  List<Object?> get props => [id, classId, name, subject, max, status, sections, submittedAt, studentIds, components, returnNote, rosterIds, hasSheet, pattern, paperId, cycleId, classLabel, entryClosed, entryCloseDate, unlockUntil];
+}
+
+class UnlockRequest extends Equatable {
+  const UnlockRequest({
+    required this.id, required this.cycleId, required this.paperId, required this.classId,
+    this.classLabel = '', this.subject = '', this.examTitle = '', required this.reason,
+    this.status = 'Pending', this.at = '', this.decisionNote = '', this.unlockUntil = '',
+  });
+  final String id, cycleId, paperId, classId, classLabel, subject, examTitle, reason, status, at, decisionNote, unlockUntil;
+  bool get isPending => status == 'Pending';
+  bool get isRejected => status == 'Rejected';
+
+  factory UnlockRequest.fromJson(Map<String, dynamic> j) => UnlockRequest(
+        id: j['id'] as String? ?? '',
+        cycleId: j['cycleId'] as String? ?? '',
+        paperId: j['paperId'] as String? ?? '',
+        classId: j['classId'] as String? ?? '',
+        classLabel: j['classLabel'] as String? ?? '',
+        subject: j['subject'] as String? ?? '',
+        examTitle: j['examTitle'] as String? ?? '',
+        reason: j['reason'] as String? ?? '',
+        status: j['status'] as String? ?? 'Pending',
+        at: j['at'] as String? ?? '',
+        decisionNote: j['decisionNote'] as String? ?? '',
+        unlockUntil: j['unlockUntil'] as String? ?? '',
+      );
+  Map<String, dynamic> toJson() => {
+        'id': id, 'cycleId': cycleId, 'paperId': paperId, 'classId': classId,
+        'classLabel': classLabel, 'subject': subject, 'examTitle': examTitle,
+        'reason': reason, 'status': status, 'at': at,
+      };
+  @override
+  List<Object?> get props => [id, cycleId, paperId, classId, classLabel, subject, examTitle, reason, status, at, decisionNote, unlockUntil];
 }
 
 class MarkEdit extends Equatable {

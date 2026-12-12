@@ -1,8 +1,9 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useSoftParams } from "@/lib/useSoftParams";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CalendarClock } from "lucide-react";
 import { LoadingSkeleton,
   Badge,
   Button,
@@ -10,9 +11,11 @@ import { LoadingSkeleton,
   CardHeader,
   DataTable,
   EmptyState,
+  Input,
   PageHeader,
   Stat,
   Tabs,
+  useToast,
 } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
 import { useSchoolClock } from "@/lib/useSchoolClock";
@@ -30,7 +33,8 @@ import { ScheduleManager } from "./ScheduleManager";
 import { ClassResultsPanel } from "./ClassResultsPanel";
 import { SheetBoard } from "./SheetBoard";
 import { legacySubmission, type Sheet } from "./sheets";
-import type { ExamActivity, ScheduleHistory, ReportBatch } from "./examService";
+import { examAction, type ExamActivity, type ScheduleHistory, type ReportBatch } from "./examService";
+import type { UnlockRequest } from "./entryLock";
 
 /** badge text for exm_cycles.stage (set by the server actions); the computed cycleState is the fallback */
 export const stageLabel: Record<NonNullable<Cycle["stage"]>, string> = {
@@ -190,6 +194,7 @@ export function ExamDetailPage() {
         {tab === "invigilation" && <ExamDuties cycles={[cycle]} papers={paperCol.rows} defaultCycleId={id} initialGrade={grade || "all"} />}
         {tab === "marks" && (
           <>
+            <EntryDeadlineCard cycle={cycle} />
             {sheets.length > 0 && (
               <SheetBoard cycle={cycle} paperIds={grade ? new Set(papers.map((p) => p.id)) : undefined} />
             )}
@@ -368,5 +373,60 @@ function ExamActivityLog({ cycleId }: { cycleId: string }) {
         />
       </Card>
     </div>
+  );
+}
+
+function EntryDeadlineCard({ cycle }: { cycle: Cycle }) {
+  const toast = useToast();
+  const { date: today } = useSchoolClock();
+  const [draft, setDraft] = useState<{ cycleId: string; date: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pendingUnlocks = useCollection<UnlockRequest>("exm_unlock_requests", true, [["cycleId", "==", cycle.id]]).rows
+    .filter((r) => r.cycleId === cycle.id && r.status === "Pending");
+  const saved = cycle.entryCloseDate ?? "";
+  const date = draft && draft.cycleId === cycle.id ? draft.date : saved;
+  const closed = !!saved && today > saved;
+
+  const apply = async (next: string) => {
+    setBusy(true);
+    try {
+      await examAction(cycle.id, "entryDeadline", { date: next });
+      setDraft(null);
+      toast(next ? `Last date for marks entry set to ${fmtDate(next)}` : "Marks entry last date removed");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save the last date", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="mb-5 flex flex-wrap items-center justify-between gap-4 p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-info-container text-secondary"><CalendarClock size={18} /></span>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-semibold">Last date for marks entry</p>
+            {saved && <Badge tone={closed ? "warning" : "brand"}>{closed ? `Closed after ${fmtDate(saved)}` : `Closes ${fmtDate(saved)} · 11:59 PM IST`}</Badge>}
+            {pendingUnlocks.length > 0 && (
+              <Link href="/approvals" className="text-xs font-semibold text-secondary hover:underline">
+                {pendingUnlocks.length} unlock request{pendingUnlocks.length === 1 ? "" : "s"} pending →
+              </Link>
+            )}
+          </div>
+          <p className="text-sm text-on-surface-variant">
+            After this date, teachers cannot enter or edit marks unless you approve an unlock request in Approvals.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input type="date" aria-label="Last date for marks entry" className="w-44" value={date} disabled={busy}
+          onChange={(e) => setDraft({ cycleId: cycle.id, date: e.target.value })} />
+        <Button size="sm" disabled={busy || !date || date === saved} onClick={() => apply(date)}>
+          {busy ? "Saving…" : "Save last date"}
+        </Button>
+        {saved && <Button size="sm" variant="ghost" disabled={busy} onClick={() => apply("")}>Clear</Button>}
+      </div>
+    </Card>
   );
 }

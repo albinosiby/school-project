@@ -365,3 +365,12 @@ it("counts a grade's roster from its students now, not from the count saved with
   expect(row).toHaveTextContent("2 / 40");
   expect(row).toHaveTextContent("5.0%");
 });
+
+it("toggles school.gatePass from School Settings", async () => {
+  seed(base);
+  const { user } = renderUI(<SettingsPage />);
+  const toggle = await screen.findByRole("checkbox", { name: "Allow gate pass requests" });
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  expect(getRow("school", "school")).toMatchObject({ gatePass: true });
+});
