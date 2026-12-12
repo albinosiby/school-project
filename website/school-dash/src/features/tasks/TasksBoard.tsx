@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useSoftParams } from "@/lib/useSoftParams";
 import { AlertTriangle, Plus } from "lucide-react";
 import { Badge, Button, Card, DataTable, EmptyState, SearchBox, Select, Tabs, useToast, type Column } from "@/components/ui";
 import { auth } from "@/lib/firebase";
@@ -33,9 +34,9 @@ export function TasksBoard({ manage, myStaffId = "", actorName, header }: {
   const clock = useSchoolClock();
   const at = useMemo(() => schoolMoment(clock.now, clock.timezone), [clock.now, clock.timezone]);
 
-  const params = useSearchParams(); const router = useRouter(); const path = usePathname();
+  const [params, replaceUrl] = useSoftParams(); const path = usePathname();
   const selectedId = params.get("id") ?? "";
-  const open = (id: string) => router.replace(id ? `${path}?id=${encodeURIComponent(id)}` : path, { scroll: false });
+  const open = (id: string) => replaceUrl(id ? `${path}?id=${encodeURIComponent(id)}` : path);
 
   const [tab, setTab] = useState<TaskTab>("Open");
   const [designation, setDesignation] = useState("");

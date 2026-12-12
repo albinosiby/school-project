@@ -15,6 +15,7 @@ import type { Application, Offer, Seat } from "@/features/admissions/types";
 import type { StudentRow } from "@/features/admissions/logic";
 import { GRADE_STEPS, gradeRoomsError, gradeStepError, SECTION_LETTERS, sectionDocId, splitGradeSeats, totalCap, type GradeDraft, type GradeStep, type SectionRow } from "./gradeSetup";
 import { saveRegularGrade } from "./saveRegularGrade";
+import type { Room } from "./rooms";
 
 const NEW_SUBJECT = "__new__";
 const errText = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/^Firebase:\s*/, "") : "Unknown error");
@@ -31,6 +32,7 @@ function Drawer({ onClose, onCreated }: { onClose: () => void; onCreated: (secti
   const toast = useToast();
   const sections = useCollection<SectionRow>("set_sections");
   const classes = useCollection<{ id: string; room?: string }>("classes");
+  const rooms = useCollection<Partial<Room> & { id: string }>("set_rooms");
   const students = useCollection<StudentRow>("students");
   const seats = useCollection<Seat>("adm_seats");
   const applications = useCollection<Application>("adm_applications");
@@ -100,7 +102,7 @@ function Drawer({ onClose, onCreated }: { onClose: () => void; onCreated: (secti
     }
     setBusy(true); setError("");
     try {
-      const row = await saveRegularGrade(draft, { students: students.rows, seats: seats.rows, applications: applications.rows, offers: offers.rows, classes: classes.rows });
+      const row = await saveRegularGrade(draft, { students: students.rows, seats: seats.rows, applications: applications.rows, offers: offers.rows, classes: classes.rows, rooms: rooms.rows });
       toast(title + " created");
       onCreated(row.id, title);
     } catch (cause) {

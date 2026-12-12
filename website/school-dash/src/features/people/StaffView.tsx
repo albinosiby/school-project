@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useSoftParams } from "@/lib/useSoftParams";
 import { Briefcase, CalendarOff, Plus, UserCheck } from "lucide-react";
 import { LoadingSkeleton, Badge, Button, Card, DataTable, EmptyState, Field, PageHeader, Select, SlideOver, Stat, Tabs, type Column } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
@@ -46,9 +47,9 @@ export function StaffView() {
 
   const [adding, setAdding] = useState(false);
   // deep-linkable: /staff?tab=leaves | /staff?tab=checkins
-  const params = useSearchParams(); const router = useRouter(); const path = usePathname();
+  const [params, replaceUrl] = useSoftParams(); const router = useRouter(); const path = usePathname();
   const tab = ["leaves", "checkins"].includes(params.get("tab") ?? "") ? params.get("tab")! : "directory";
-  const setTab = (t: string) => router.replace(t === "directory" ? path : `${path}?tab=${t}`, { scroll: false });
+  const setTab = (t: string) => replaceUrl(t === "directory" ? path : `${path}?tab=${t}`);
   const leaves = useCollection<StaffLeave>("staff_leaves").rows;
   const leaveIndex = useMemo(() => {
     const byStaff = new Map<string, StaffLeave[]>();

@@ -1,6 +1,7 @@
 "use client";
 // Transport: buses, crew (drivers / bus staff), trips, bus attendance, crew attendance and leaves (data contract section 14).
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useSoftParams } from "@/lib/useSoftParams";
 import { useEffect } from "react";
 import { Bus as BusIcon, Route, UserCog, Users, Wrench } from "lucide-react";
 import { PageHeader, Stat, Tabs } from "@/components/ui";
@@ -28,13 +29,13 @@ export function TransportView() {
   const trips = useCollection<Trip>("tr_trips").rows;
   const leaves = useCollection<CrewLeave>("tr_crew_leaves").rows;
   // deep-linkable: /transport?tab=buses&bus=bus_01 | ?tab=live&bus=bus_01 | ?tab=attendance&date=…&bus=…&kind=pickup
-  const params = useSearchParams(); const router = useRouter(); const path = usePathname();
+  const [params, replaceUrl] = useSoftParams(); const router = useRouter(); const path = usePathname();
   const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "buses";
   const legacyBusId = tab === "buses" ? params.get("bus") : null;
   useEffect(() => {
     if (legacyBusId) router.replace(busDetailsHref(legacyBusId));
   }, [legacyBusId, router]);
-  const go = (q: Record<string, string | null>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) p.set(k, v); const s = p.toString(); router.replace(s ? `${path}?${s}` : path, { scroll: false }); };
+  const go = (q: Record<string, string | null>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) p.set(k, v); const s = p.toString(); replaceUrl(s ? `${path}?${s}` : path); };
   const setTab = (t: string) => go({ tab: t === "buses" ? null : t });
   const today = todayIso();
   const pendingLeaves = leaves.filter((l) => l.status === "Pending").length;

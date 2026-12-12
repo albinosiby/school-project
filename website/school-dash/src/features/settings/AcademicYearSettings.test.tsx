@@ -32,7 +32,7 @@ describe("Academic Year: academic hierarchy", () => {
   it("adds one in four steps: grades, semesters (no dates), exams as questions, a name", async () => {
     seed({ classes, set_academic_patterns: [kg] });
     const { user } = renderUI(<AcademicYearSettings academicYear="2026-27" />);
-    expect(await screen.findByLabelText("Grades and their hierarchy")).toHaveTextContent("Grade LKG: KindergartenGrade UKG: KindergartenGrade 1: not set");
+    expect(await screen.findByLabelText("Grades and their hierarchy")).toHaveTextContent("2 of 5 grades covered.Not set: Grade 1, Grade 11, Grade 12");
     await user.click(screen.getByRole("button", { name: "Add academic hierarchy for Grade 1, Grade 11, Grade 12" }));
     // 1 grades
     expect(screen.getByLabelText("Grade LKG")).toBeDisabled();
@@ -58,7 +58,7 @@ describe("Academic Year: academic hierarchy", () => {
     await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
     expect(getRow("set_academic_patterns", "pat_senior")).toMatchObject({ name: "Senior", periodLabel: "Semester", grades: ["11", "12"],
       periods: [expect.objectContaining({ name: "Semester 1", exams: [sem] }), expect.objectContaining({ name: "Semester 2", exams: [sem] })] });
-    expect(await screen.findByLabelText("Senior hierarchy")).toHaveTextContent("Semester 1 → Semester exam");
+    expect(await screen.findByLabelText("Senior hierarchy")).toHaveTextContent(/2 semesters.*1Semester 1Dates not setSemester exam.*2Semester 2Dates not setSemester exam/);
   });
 
   it("allows one semester a year, and different exams per term", async () => {

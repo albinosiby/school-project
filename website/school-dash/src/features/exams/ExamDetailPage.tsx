@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useSoftParams } from "@/lib/useSoftParams";
 import { ArrowLeft } from "lucide-react";
 import { LoadingSkeleton,
   Badge,
@@ -55,8 +56,7 @@ const sections = [
 ];
 export function ExamDetailPage() {
   const { id } = useParams<{ id: string }>(),
-    search = useSearchParams(),
-    router = useRouter();
+    [search, replaceUrl] = useSoftParams();
   const cycles = useCollection<Cycle>("exm_cycles"),
     paperCol = useCollection<Paper>("exm_papers");
   const students = useCollection<StudentRow>("students").rows,
@@ -118,7 +118,7 @@ export function ExamDetailPage() {
         variant="underline"
         items={sections}
         value={tab}
-        onChange={(next) => router.replace(here(next), { scroll: false })}
+        onChange={(next) => replaceUrl(here(next))}
         className="mb-6"
       />
       <div role="tabpanel" aria-label={sections.find((s) => s.id === tab)?.label}>

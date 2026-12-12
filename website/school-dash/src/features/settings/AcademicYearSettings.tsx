@@ -4,8 +4,9 @@
 // It is added in four steps: 1 Grades, 2 Terms or semesters (how many, their names), 3 Exams (internal exams? how
 // many? a term exam at the end? others?), 4 Name. See academicStructure.ts for the data.
 import { useState } from "react";
-import { Check, Network, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { Button, Checkbox, Field, Input, LoadingSkeleton, useToast } from "@/components/ui";
+import { AlertTriangle, CalendarRange, Check, GraduationCap, Network, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Badge, Button, Checkbox, Field, Input, LoadingSkeleton, useToast } from "@/components/ui";
+import { useSchoolClock } from "@/lib/useSchoolClock";
 import { cn } from "@/lib/cn";
 import { fmtDate } from "@/lib/format";
 import { compareGrades } from "@/lib/academicStreams";
@@ -28,6 +29,34 @@ function Tree({ h, allGrades, example }: { h: AcademicHierarchy; allGrades: stri
       <span className="font-medium">{p.name}</span>
       <span className="text-on-surface-variant"> → {periodSummary(p.exams) || "no exams"}</span></li>)}</ul>
   </div>;
+}
+
+/** A saved hierarchy at a glance: who follows it, then its terms left to right, each with its dates and exams. */
+function HierarchyCard({ h, allGrades, actions }: { h: AcademicHierarchy; allGrades: string[]; actions: React.ReactNode }) {
+  const word = h.periodLabel.toLowerCase();
+  return <article aria-label={`${h.name} hierarchy`} className="overflow-hidden rounded-xl border border-outline-variant/60">
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-surface-container-low px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{h.name || "Unnamed"}<Badge tone="info">{h.periods.length} {word}{h.periods.length === 1 ? "" : "s"}</Badge></p>
+        <p className="mt-0.5 flex items-center gap-1.5 text-sm text-on-surface-variant"><GraduationCap size={14} />{gradeList(h.grades, allGrades)}</p>
+      </div>
+      {actions}
+    </header>
+    <ol aria-label={`${h.name} ${word}s`} className="grid gap-3 p-4 sm:grid-cols-2 lg:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]" style={{ "--n": Math.min(4, Math.max(1, h.periods.length)) } as React.CSSProperties}>
+      {h.periods.map((p, i) => {
+        const dates = h.calendar?.periods[p.id];
+        const exams = p.exams.filter((e) => e.count > 0);
+        return <li key={p.id} className="rounded-lg border border-outline-variant/50 p-3">
+          <p className="flex items-center gap-2 font-semibold"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-info-container text-xs text-secondary">{i + 1}</span>{p.name}</p>
+          <p className={cn("mt-1 text-xs", dates?.start ? "text-on-surface-variant" : "text-outline")}>{dates?.start ? span(dates.start, dates.end || dates.start) : "Dates not set"}</p>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
+            {exams.map((e) => <li key={e.key} className="flex items-center gap-1.5 rounded-full bg-surface-container px-2.5 py-0.5 text-xs font-medium">{e.name}{e.count > 1 && <span className="rounded-full bg-secondary px-1.5 text-[10px] font-bold text-on-secondary">×{e.count}</span>}</li>)}
+            {!exams.length && <li className="text-xs text-outline">No exams</li>}
+          </ul>
+        </li>;
+      })}
+    </ol>
+  </article>;
 }
 
 const EXAMPLE: AcademicHierarchy = { id: "example", name: "Secondary classes", periodLabel: "Term", grades: ["8", "9", "10"], periods: [1, 2].map((n) => ({
@@ -71,26 +100,22 @@ export function AcademicYearSettings({ academicYear, onSaved }: { academicYear: 
         <Button onClick={() => setEditing("new")}><Plus size={16} />Add academic hierarchy</Button>
       </div>}
 
-      {hierarchies.length > 0 && <div aria-label="Grades and their hierarchy" className="flex flex-wrap gap-2 rounded-lg bg-surface-container-low p-3">
-        {school.grades.map((g) => {
-          const h = hierarchies.find((x) => x.grades.includes(g));
-          return <span key={g} className={cn("rounded-full border px-3 py-1 text-sm", h ? "border-secondary/50 bg-surface" : "border-dashed border-warning text-warning")}>
-            Grade {g}: <b>{h ? h.name : "not set"}</b></span>;
-        })}
-      </div>}
+      {hierarchies.length > 0 && <p aria-label="Grades and their hierarchy" className={cn("flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm", free.length ? "bg-warning-container/60 text-warning" : "bg-success-container/60 text-success")}>
+        {free.length ? <AlertTriangle size={16} /> : <Check size={16} />}
+        <b>{school.grades.length - free.length} of {school.grades.length} grades covered.</b>
+        {free.length > 0 && <span>Not set: {free.map((g) => `Grade ${g}`).join(", ")}</span>}
+      </p>}
 
       {editing === "new" && <HierarchyWizard initial={fresh} isNew {...wizard} />}
       {hierarchies.map((h) => editing === h.id ? <HierarchyWizard key={h.id} initial={h} {...wizard} />
-        : <article key={h.id} aria-label={`${h.name} hierarchy`} className="flex flex-wrap items-start gap-3 rounded-lg border border-outline-variant/60 p-4">
-          <div className="min-w-0 flex-1"><Tree h={h} allGrades={school.grades} /></div>
+        : <HierarchyCard key={h.id} h={h} allGrades={school.grades} actions={<>
           <Button size="sm" variant="outline" disabled={!!editing || removing === h.id} aria-label={`Edit ${h.name}`} onClick={() => setEditing(h.id)}><Pencil size={14} />Edit</Button>
           <RemoveButton name={h.name} disabled={!!editing || removing === h.id} onRemove={() => remove(h)} />
-        </article>)}
-      {hierarchies.length > 0 && <p className="text-sm text-on-surface-variant">Dates of the terms, exams and holidays: <a href="/settings?section=calendar" className="font-semibold text-secondary hover:underline">Academic Calendar</a>.</p>}
+        </>} />)}
+      {hierarchies.length > 0 && <p className="text-sm text-on-surface-variant">Set the dates of the terms, exams and holidays in the <a href="#calendar" className="font-semibold text-secondary hover:underline">Academic Calendar</a> below.</p>}
 
-      {hierarchies.length > 0 && !editing && (free.length > 0
-        ? <Button variant="outline" onClick={() => setEditing("new")}><Plus size={16} />Add academic hierarchy for {free.map((g) => `Grade ${g}`).join(", ")}</Button>
-        : <p className="flex items-center gap-2 text-sm text-success"><Check size={16} />Every grade has an academic hierarchy.</p>)}
+      {hierarchies.length > 0 && !editing && free.length > 0
+        && <Button variant="outline" onClick={() => setEditing("new")}><Plus size={16} />Add academic hierarchy for {free.map((g) => `Grade ${g}`).join(", ")}</Button>}
     </section>
   </div>;
 }
@@ -230,18 +255,33 @@ function YearDates({ academicYear, saved, suggested, onSave }: {
     try { await onSave(draft); setDraft(null); setProblem(""); toast("Academic year dates saved"); }
     catch (cause) { setProblem("Could not save: " + errText(cause)); } finally { setBusy(false); }
   };
-  return <section aria-label="Academic year dates" className="flex flex-wrap items-end gap-3 rounded-lg bg-surface-container-low p-4">
-    <div className="min-w-48"><p className="text-xs font-semibold text-on-surface-variant">Academic year</p><p className="text-lg font-semibold">AY {academicYear || "—"}</p></div>
-    {draft ? <>
-      <Field label="Starts" className="w-44"><Input type="date" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></Field>
-      <Field label="Ends" className="w-44"><Input type="date" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></Field>
-      <Button size="sm" disabled={busy} onClick={save}><Save size={14} />Save dates</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setDraft(null); setProblem(""); }}>Cancel</Button>
-    </> : <>
-      <p className="pb-1 text-sm">{saved ? span(saved.start, saved.end) : <span className="text-on-surface-variant">Dates not set{suggested ? ` (the terms run ${span(suggested.start, suggested.end)})` : ""}</span>}</p>
-      <Button size="sm" variant="outline" onClick={() => setDraft(saved ?? suggested ?? { start: "", end: "" })}><Pencil size={14} />{saved ? "Edit dates" : "Set dates"}</Button>
-    </>}
-    {problem && <p role="alert" className="w-full text-sm text-error">{problem}</p>}
+  const { date: today } = useSchoolClock();
+  const days = (a: string, c: string) => Math.round((Date.parse(`${c}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+  const length = saved ? days(saved.start, saved.end) + 1 : 0;
+  const gone = saved && today ? Math.max(0, Math.min(length, days(saved.start, today) + 1)) : 0;
+  const percent = length ? Math.round((gone / length) * 100) : 0;
+  const state = !saved || !today ? null : today < saved.start ? { tone: "info" as const, text: `Starts in ${days(today, saved.start)} days` }
+    : today > saved.end ? { tone: "neutral" as const, text: "Year ended" } : { tone: "success" as const, text: "Running now" };
+  return <section aria-label="Academic year dates" className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-4">
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div><p className="text-xs font-semibold uppercase tracking-wide text-on-surface-variant">Academic year</p><p className="text-2xl font-bold">AY {academicYear || "—"}</p></div>
+      {draft ? <>
+        <Field label="Starts" className="w-44"><Input type="date" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></Field>
+        <Field label="Ends" className="w-44"><Input type="date" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></Field>
+        <Button size="sm" disabled={busy} onClick={save}><Save size={14} />Save dates</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setDraft(null); setProblem(""); }}>Cancel</Button>
+      </> : <>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2 font-semibold"><CalendarRange size={16} className="text-secondary" />
+            {saved ? span(saved.start, saved.end) : <span className="font-normal text-on-surface-variant">Dates not set{suggested ? ` (the terms run ${span(suggested.start, suggested.end)})` : ""}</span>}
+            {state && <Badge tone={state.tone}>{state.text}</Badge>}</p>
+          {saved && <p className="text-sm text-on-surface-variant">{Math.round(length / 7)} weeks in all{state?.text === "Running now" ? ` · ${percent}% of the year done` : ""}</p>}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setDraft(saved ?? suggested ?? { start: "", end: "" })}><Pencil size={14} />{saved ? "Edit dates" : "Set dates"}</Button>
+      </>}
+    </div>
+    {saved && !draft && <div role="progressbar" aria-label="Academic year progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-3 h-1.5 overflow-hidden rounded-full bg-outline-variant/40">
+      <div className="h-full rounded-full bg-secondary" style={{ width: `${percent}%` }} /></div>}
+    {problem && <p role="alert" className="mt-2 text-sm text-error">{problem}</p>}
   </section>;
 }
-

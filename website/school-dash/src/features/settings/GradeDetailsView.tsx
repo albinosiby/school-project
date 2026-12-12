@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Pencil, School, Trash2 } from "lucide-react";
-import { LoadingSkeleton, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Stat, useToast } from "@/components/ui";
+import { LoadingSkeleton, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Stat, useToast } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
 import { subjectKey } from "@/lib/schoolSubjects";
 import { labelToClassId } from "@/lib/academicStreams";
@@ -17,6 +17,7 @@ import type { Application, Offer, Seat as SeatRow } from "@/features/admissions/
 import { DepartmentForm } from "./DepartmentForm";
 import { capsError, gradeOfLabel, groupKeyOf, SECTION_LETTERS, totalCap, type Caps, type SectionRow } from "./gradeSetup";
 import { saveRegularGrade, type ClassLink } from "./saveRegularGrade";
+import { placeText, readRoom, type Room } from "./rooms";
 import { SubjectTeacherCell } from "./SubjectTeacherCell";
 import type { SubjectTeacher } from "./subjectTeacherAssignment";
 
@@ -40,11 +41,12 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
   const seats = useCollection<Seat & SeatRow>("adm_seats");
   const apps = useCollection<Application>("adm_applications");
   const offers = useCollection<Offer>("adm_offers");
+  const rooms = useCollection<Partial<Room> & { id: string }>("set_rooms");
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [editingDepartment, setEditingDepartment] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const back = <Link href="/settings?section=capacity" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-secondary hover:underline"><ArrowLeft size={16} aria-hidden="true" />Back to Classes &amp; Sections</Link>;
+  const back = <Link href="/settings?section=capacity&view=classes" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-secondary hover:underline"><ArrowLeft size={16} aria-hidden="true" />Back to Classes &amp; Sections</Link>;
   const row = sections.rows.find((item) => item.id === gradeId);
   if (!sections.ready || !classes.ready || !students.ready || !staff.ready || !schemes.ready || !assignments.ready)
     return <div>{back}<LoadingSkeleton variant="details" label="Loading grade…" /></div>;
@@ -53,7 +55,7 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
   const key = groupKeyOf(row);
   const title = row.grade + (row.streamId ? " · " + row.stream : "");
   const active = students.rows.filter(activeStudent);
-  const capacityReady = seats.ready && apps.ready && offers.ready && assignments.ready && periods.ready;
+  const capacityReady = rooms.ready && seats.ready && apps.ready && offers.ready && assignments.ready && periods.ready;
   const rows = (row.sections ?? []).map((label) => {
     const classId = labelToClassId(label);
     const cls = classes.rows.find((item) => item.id === classId);
@@ -73,7 +75,7 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
         <p className="mt-2 text-sm text-on-surface-variant">{row.streamId ? `Senior secondary department${row.hod ? " · HOD " + row.hod : ""}` : row.stream || "Grade"} · {rows.length} section{rows.length === 1 ? "" : "s"}</p></div>
       <div className="flex flex-wrap gap-2">
         {row.streamId ? <Button variant="outline" disabled={!seats.ready || !apps.ready || !offers.ready} onClick={() => setEditingDepartment(true)}><Pencil size={15} />Edit department</Button>
-          : <Button variant="outline" disabled={!capacityReady} onClick={() => setEditing(true)}>Edit sections and capacity</Button>}
+          : <Button variant="outline" disabled={!capacityReady} onClick={() => setEditing(true)}>Edit sections</Button>}
         <Button variant="danger" onClick={() => setRemoving(true)}><Trash2 size={15} />{row.streamId ? "Remove department" : "Remove grade"}</Button>
       </div>
     </Card>
@@ -91,7 +93,9 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
           <td className="p-3 font-semibold">{item.label}{!item.cls && <Badge tone="warning" className="ml-2">No class record</Badge>}</td>
           <td className="p-3">{item.teacher || <span className="text-on-surface-variant">Not assigned</span>}</td>
           <td className="p-3 font-mono">{item.count} / {item.cls?.capacity ?? "—"}</td>
-          <td className="p-3">{item.cls?.room || "—"}</td>
+          <td className="p-3">{item.cls?.room
+            ? <>{item.cls.room} · <Link href={`/settings?section=capacity&room=${encodeURIComponent(item.cls.room)}`} aria-label={`Room details of ${item.label}`} className="text-sm font-semibold text-secondary hover:underline">Room details</Link></>
+            : item.cls ? <Link href="/settings?section=capacity" aria-label={`Set the room of ${item.label}`} className="text-sm font-semibold text-secondary hover:underline">Set room</Link> : "—"}</td>
           <td className="p-3 text-right">{item.cls && <Link href={classDetailsHref(item.classId)} className="text-sm font-semibold text-secondary hover:underline">Open class</Link>}</td>
         </tr>)}</tbody></table></div>
     </Card>
@@ -124,19 +128,23 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
         for (const item of periods.rows.filter((item) => ids.has(studentClassId(item)))) await periods.remove(item.id);
         for (const seat of seats.rows.filter((seat) => (row.streamId ? seat.streamId === row.streamId && String(seat.grade ?? "").startsWith(grade) : !seat.streamId && String(seat.grade ?? "") === grade))) await seats.remove(seat.id);
         for (const item of rows) if (item.cls) await classes.remove(item.classId);
+        // the classrooms stay as rooms, no longer tied to a class that is gone
+        for (const room of rooms.rows.filter((room) => !room.deleted && ids.has(String(room.classId ?? "")))) await rooms.update(room.id, { classId: "" });
         if (saved) await schemes.remove(saved.id);
         await sections.remove(row.id);
         toast(title + " removed");
-        router.push("/settings?section=capacity");
+        router.push("/settings?section=capacity&view=classes");
       }} />}
     {editing && <EditSections row={row} grade={grade} rows={rows.map((item) => ({ ...item, capacity: item.cls?.capacity }))} onClose={() => setEditing(false)}
-      onSave={async (letters, caps, original) => {
+      rooms={rooms.rows.filter((room) => !room.deleted).map(readRoom)}
+      onSave={async (letters, caps, original, picks) => {
         if (!capacityReady) throw new Error("Wait for admissions and timetable data to load before saving.");
-        await saveRegularGrade({ grade, streamId: "", letters, caps, subjects: [] }, {
+        await saveRegularGrade({ grade, streamId: "", letters, caps, subjects: [], rooms: Object.fromEntries(Object.entries(picks).map(([letter, pick]) => [letter, pick.number])) }, {
           students: students.rows, seats: seats.rows, applications: apps.rows, offers: offers.rows,
-          assignments: assignments.rows, periods: periods.rows,
+          assignments: assignments.rows, periods: periods.rows, rooms: rooms.rows, classes: classes.rows,
         }, original);
-        toast("Sections and capacity saved");
+        const numbers = Object.values(picks).map((pick) => pick.number);
+        toast(numbers.length ? `Sections saved. Enter the benches, tables and property of Room ${numbers.join(", ")} in Rooms.` : "Sections saved");
         setEditing(false);
       }} />}
   </div>;
@@ -145,9 +153,15 @@ export function GradeDetailsView({ gradeId }: { gradeId: string }) {
 /** section letter of a label like "9-A" or "11-Science-B" */
 const letterOf = (label: string) => label.slice(label.lastIndexOf("-") + 1).toUpperCase();
 
-function EditSections({ row, grade, rows, onClose, onSave }: {
-  row: SectionRow; grade: string; rows: { label: string; count: number; capacity?: number }[]; onClose: () => void; onSave: (letters: string[], caps: Caps, original: SectionRow) => Promise<void>;
+type RoomPick = { id: string; number: string };
+function EditSections({ row, grade, rows, rooms, onClose, onSave }: {
+  row: SectionRow; grade: string; rows: { label: string; count: number; capacity?: number }[]; rooms: Room[]; onClose: () => void;
+  onSave: (letters: string[], caps: Caps, original: SectionRow, picks: Record<string, RoomPick>) => Promise<void>;
 }) {
+  const freeRooms = rooms.filter((room) => room.kind === "classroom" && !room.classId)
+    .sort((a, b) => placeText(a).localeCompare(placeText(b), undefined, { numeric: true }) || a.number.localeCompare(b.number, undefined, { numeric: true }));
+  /** a new section's classroom: "" = decide later, else the id of a free classroom (rooms are added in Rooms) */
+  const [choice, setChoice] = useState<Record<string, string>>({});
   const [original] = useState(row);
   const current = (row.sections ?? []).map(letterOf);
   const fallback = Math.max(1, Math.round(row.cap / Math.max(1, current.length)));
@@ -164,28 +178,49 @@ function EditSections({ row, grade, rows, onClose, onSave }: {
     if (occupied) return setError(`${occupied.label} still has ${occupied.count} student${occupied.count === 1 ? "" : "s"}. Move them before removing the section.`);
     const tooSmall = rows.find((item) => letters.includes(letterOf(item.label)) && caps[letterOf(item.label)] < item.count);
     if (tooSmall) return setError(`Capacity of section ${letterOf(tooSmall.label)} cannot be below its ${tooSmall.count} enrolled students.`);
+    const picks: Record<string, RoomPick> = {};
+    for (const letter of letters.filter((item) => !current.includes(item))) {
+      const pick = choice[letter] ?? "";
+      if (!pick) continue;
+      const room = freeRooms.find((item) => item.id === pick);
+      if (!room) continue;
+      if (Object.values(picks).some((other) => other.id === room.id)) return setError(`Room ${room.number} is chosen for more than one section.`);
+      if (room.seats && caps[letter] > room.seats) return setError(`Section ${letter}: Room ${room.number} seats ${room.seats}. Give the section ${room.seats} seats or fewer, or increase the room's seating in Rooms.`);
+      picks[letter] = { id: room.id, number: room.number };
+    }
     setError(""); setBusy(true);
-    try { await onSave([...letters].sort(), caps, original); } catch (cause) { setError("Could not save: " + errText(cause)); } finally { setBusy(false); }
+    try { await onSave([...letters].sort(), caps, original, picks); } catch (cause) { setError("Could not save: " + errText(cause)); } finally { setBusy(false); }
   }
-  return <Modal open onClose={() => !busy && onClose()} title="Edit sections and capacity" subtitle={row.grade + (row.streamId ? " · " + row.stream : "")}
+  return <Modal open onClose={() => !busy && onClose()} title="Edit sections" subtitle={row.grade + (row.streamId ? " · " + row.stream : "")}
     footer={<><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</Button></>}>
     <fieldset disabled={busy} className="space-y-4">
       <ul className="space-y-2">
         {SECTION_LETTERS.map((letter) => {
           const on = letters.includes(letter);
           const seated = rows.find((item) => letterOf(item.label) === letter)?.count ?? 0;
-          return <li key={letter} className="flex items-center gap-3">
+          const fresh = on && !current.includes(letter);
+          return <li key={letter} className="flex flex-wrap items-center gap-3">
             <button type="button" aria-pressed={on} aria-label={"Section " + letter}
               onClick={() => { setLetters(on ? letters.filter((item) => item !== letter) : [...letters, letter]); if (!on && !caps[letter]) setCaps({ ...caps, [letter]: fallback }); setError(""); }}
               className={"h-9 w-10 shrink-0 rounded border text-sm font-medium " + (on ? "border-secondary bg-info-container text-secondary" : "border-outline-variant bg-surface-container-lowest")}>{letter}</button>
             {on ? <>
-              <Input type="number" min={1} aria-label={"Capacity for section " + letter} className="!w-28" value={caps[letter] ?? ""} onChange={(e) => { setCaps({ ...caps, [letter]: Number(e.target.value) }); setError(""); }} />
-              <span className="text-xs text-outline">seats{seated ? ` · ${seated} enrolled` : ""}</span>
+              {current.includes(letter)
+                ? <span className="w-28 text-sm font-semibold">{caps[letter]} seats</span>
+                : <Input type="number" min={1} aria-label={"Seats for new section " + letter} className="!w-28" value={caps[letter] ?? ""} onChange={(e) => { setCaps({ ...caps, [letter]: Number(e.target.value) }); setError(""); }} />}
+              <span className="text-xs text-outline">{current.includes(letter) ? (seated ? `${seated} enrolled` : "") : "seats to start with"}</span>
             </> : <span className="text-xs text-outline">Not offered</span>}
+            {fresh && <div className="flex w-full flex-wrap items-center gap-2 pl-[52px]">
+              <Select aria-label={"Classroom for section " + letter} className="!w-72" value={choice[letter] ?? ""}
+                onChange={(e) => { const value = e.target.value; setChoice({ ...choice, [letter]: value }); const room = freeRooms.find((item) => item.id === value); if (room?.seats) setCaps({ ...caps, [letter]: room.seats }); setError(""); }}>
+                <option value="">Classroom: decide later</option>
+                {freeRooms.map((room) => <option key={room.id} value={room.id}>Room {room.number}{placeText(room) ? ` · ${placeText(room)}` : ""}{room.seats ? ` · ${room.seats} seats` : ""}</option>)}
+              </Select>
+              <span className="text-xs text-outline">{freeRooms.length ? "Free classrooms from Rooms." : "No free classroom."} <Link href="/settings?section=capacity" className="font-semibold text-secondary hover:underline">Add a room in Rooms</Link></span>
+            </div>}
           </li>;
         })}
       </ul>
-      <p className="text-xs text-outline">Admissions capacity follows the total below. Removing an empty section also removes its class, teacher assignments and weekly timetable.</p>
+      <p className="text-xs text-outline">The seats of a section are changed in one place: <Link href="/settings?section=seats" className="font-semibold text-secondary hover:underline">Academic · Admission Seats</Link>. Removing an empty section also removes its class, teacher assignments and weekly timetable; its classroom stays in Rooms without a class. A new section takes a free classroom from Rooms; rooms are added there, with their benches, tables and property.</p>
       <p className="text-sm text-on-surface-variant">{letters.length} section{letters.length === 1 ? "" : "s"} · {totalCap(letters, caps)} seats in Grade {grade}</p>
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
     </fieldset>

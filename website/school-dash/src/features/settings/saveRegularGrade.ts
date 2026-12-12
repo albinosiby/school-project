@@ -6,6 +6,7 @@ import { GRADES, groupOfGrade, type Application, type Offer, type Seat } from "@
 import { newScheme, newSchemeSubject, schemeId, type SubjectScheme } from "@/features/exams/assessmentScheme";
 import { createStamp, schoolDoc } from "@/features/fees/logic";
 import { activeStudent, studentClassId } from "@/features/ops/shared";
+import { readRoom, roomNumberError, roomSeatsByClass, seatRaiseError, type Room } from "./rooms";
 import { cleanGradeRoom, gradeCapacityError, gradeRoomsError, classRowsFor, newSectionRow, SECTION_LETTERS, type GradeDraft, type SectionRow } from "./gradeSetup";
 
 export type ClassLink = { id: string; classId?: string; grade?: string; section?: string };
@@ -13,6 +14,8 @@ export type GradeCapacityData = {
   students: StudentRow[]; applications: Application[]; offers: Offer[]; seats: Seat[];
   assignments?: ClassLink[]; periods?: ClassLink[];
   classes?: { id: string; room?: string }[];
+  /** the school's rooms: a section's seats cannot be raised above the seats of its classroom */
+  rooms?: (Partial<Room> & { id: string })[];
 };
 
 /** Keep the grade, its classes and its admission capacity consistent in one commit. */
@@ -50,13 +53,25 @@ export async function saveRegularGrade(draft: GradeDraft, data: GradeCapacityDat
     ...(data.assignments ?? []).filter((row) => removed.has(row.classId ?? "")).map((row) => ({ collection: "assignments", row })),
     ...(data.periods ?? []).filter((row) => removed.has(studentClassId(row))).map((row) => ({ collection: "ops_periods", row })),
   ];
-  if (2 + classes.length + removed.size + cleanup.length + (draft.subjects.length ? 1 : 0) > 500)
+  if (2 + classes.length + removed.size * 2 + cleanup.length + (draft.subjects.length ? 1 : 0) > 500)
     throw new Error("Too many timetable records to remove at once. Remove fewer sections per save.");
   const classIds = [...new Set([...kept, ...removed])];
   const classRefs = classIds.map((id) => schoolDoc("classes", id));
   const schemeRef = schoolDoc("set_subject_schemes", schemeId(`${grade}:`));
   const cleanupRefs = cleanup.map(({ collection, row }) => schoolDoc(collection, row.id));
 
+  const roomSeats = roomSeatsByClass(data.rooms ?? []);
+  // a room number given to a section must not be another class's classroom, or a lab, library, office or other room
+  const takenRooms: { id: string; classId: string }[] = [];
+  for (const cls of classes) {
+    const number = draft.rooms?.[cls.section];
+    if (number === undefined) continue;
+    const taken = roomNumberError(number, cls.id, data.rooms ?? []);
+    if (taken) throw new Error(`Section ${cls.section}: ${taken}`);
+    const free = (data.rooms ?? []).filter((room) => !room.deleted).map(readRoom).find((room) => room.number.toLowerCase() === cleanGradeRoom(number).toLowerCase() && !room.classId);
+    if (free) takenRooms.push({ id: free.id, classId: cls.id });
+  }
+  const freedRooms = (data.rooms ?? []).filter((room) => !room.deleted && removed.has(String(room.classId ?? "")));
   await runTransaction(db, async (tx) => {
     const [sectionSnap, seatSnap, classSnaps, schemeSnap, cleanupSnaps] = await Promise.all([
       tx.get(sectionRef), tx.get(seatRef), Promise.all(classRefs.map((ref) => tx.get(ref))),
@@ -75,6 +90,8 @@ export async function saveRegularGrade(draft: GradeDraft, data: GradeCapacityDat
       if (removed.has(id) && enrolled > 0) throw new Error("A section being removed still has students. Refresh the grade and move them first.");
       const cls = classes.find((row) => row.id === id);
       if (cls && caps[cls.section] < enrolled) throw new Error(`Capacity of section ${cls.section} cannot be below its ${enrolled} enrolled students.`);
+      const overRoom = cls ? seatRaiseError(cls.section, caps[cls.section]!, Number(classSnaps[index]!.get("capacity")) || 0, roomSeats.get(id)) : "";
+      if (overRoom) throw new Error(overRoom);
     }
     for (const [index, { collection }] of cleanup.entries()) {
       const saved = cleanupSnaps[index]!;
@@ -93,6 +110,10 @@ export async function saveRegularGrade(draft: GradeDraft, data: GradeCapacityDat
     }
     for (const ref of cleanupRefs) tx.delete(ref);
     for (const id of removed) tx.delete(schoolDoc("classes", id));
+    // the classroom of a removed section stays a room, no longer tied to the class that is gone
+    // a free classroom whose number was given to a section becomes that section's classroom
+    for (const room of takenRooms) tx.set(schoolDoc("set_rooms", room.id), { classId: room.classId, ...stamp }, { merge: true });
+    for (const room of freedRooms) tx.set(schoolDoc("set_rooms", room.id), { classId: "", ...stamp }, { merge: true });
     tx.set(seatRef, { id: seatRef.id, grade, group: groupOfGrade(grade), capacity: next.cap,
       ...(!seatSnap.exists() ? { rteSeats: 0, block: "" } : {}), ...stamp }, { merge: true });
     if (draft.subjects.length) {

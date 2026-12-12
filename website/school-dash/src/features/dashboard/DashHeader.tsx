@@ -2,20 +2,19 @@
 import Link from "next/link";
 import { useSchoolClock } from "@/lib/useSchoolClock";
 import { useState } from "react";
-import { CalendarDays, Cloud, FileClock, LayoutGrid, ListChecks, Megaphone, Plus } from "lucide-react";
+import { CalendarDays, Cloud, LayoutGrid, ListChecks, Megaphone, Plus } from "lucide-react";
 import { Badge, Button, Field, Input, Modal, Textarea, useToast } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
 import { cn } from "@/lib/cn";
 import { AddEventPanel } from "./AddEventPanel";
 import { STEPS } from "@/features/onboarding/logic";
-import { addDays, downloadCsv, errMsg, parse, upcomingEvents, useEvents, MONTHS, type SetupStep } from "./data";
+import { addDays, errMsg, parse, upcomingEvents, useEvents, MONTHS, type SetupStep } from "./data";
 import { useApprovalRows } from "./approvals-shared";
 import { pendingCount } from "./logic";
 import type { Notice } from "@/features/communication/types";
 
 type Me = { id: string; name: string };
 type School = { id: string; name: string; affiliation: string; board?: string };
-type Audit = { id: string; at: string; actor: string; action: string; detail: string };
 
 export function useSetupProgress() {
   const { rows } = useCollection<SetupStep>("setup_steps");
@@ -30,7 +29,6 @@ export function DashHeader({ active }: { active: "dashboard" | "setup" | "approv
   const { rows: approvals } = useApprovalRows(); // stored approvals + transport crew leave
   const { rows: events } = useEvents();
   const { create: publishNotice } = useCollection<Notice>("com_notices", false);
-  const { rows: audit } = useCollection<Audit>("set_audit");
   const toast = useToast();
   const [sending, setSending] = useState(false);
   const { date: TODAY, time, hour, label: zoneLabel } = useSchoolClock();
@@ -64,11 +62,6 @@ export function DashHeader({ active }: { active: "dashboard" | "setup" | "approv
             {time && <span className="rounded bg-info-container px-1.5 py-0.5 font-mono text-xs text-secondary">{time} {zoneLabel}</span>}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => {
-            if (!audit.length) { toast("No audit events recorded yet", "error"); return; }
-            downloadCsv("audit-log.csv", [["Time", "Actor", "Action", "Detail"], ...[...audit].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")).map((a) => [a.at, a.actor, a.action, a.detail])]);
-            toast(`Audit log downloaded (${audit.length} events)`);
-          }}><FileClock size={14} />System Audit Log</Button>
           <Button variant="outline" size="sm" onClick={() => setNoticeOpen(true)}><Megaphone size={14} />Quick Notice</Button>
           <Button size="sm" onClick={() => setAddOpen(true)}><Plus size={14} />Add Academic Event</Button>
         </div>

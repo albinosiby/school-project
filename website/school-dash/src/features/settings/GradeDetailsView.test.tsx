@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { GradeDetailsView } from "./GradeDetailsView";
 import { field, getRow, renderUI, router, rowsOf, screen, seed, within, writes } from "@/test/render";
@@ -43,59 +43,60 @@ it("explains when the grade does not exist", async () => {
   seed({ set_sections: [] });
   renderUI(<GradeDetailsView gradeId="sec_grade3" />);
   expect(await screen.findByText("Grade not found")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Back to Classes/ })).toHaveAttribute("href", "/settings?section=capacity");
+  expect(screen.getByRole("link", { name: /Back to Classes/ })).toHaveAttribute("href", "/settings?section=capacity&view=classes");
 });
 
-it("edits sections and capacity on the grade page and creates class records for new sections", async () => {
+it("edits sections on the grade page and creates class records for new sections", async () => {
   seed({
     set_sections: [{ id: "sec_grade9", grade: "Grade 9", stream: "Secondary", sections: ["9-A", "9-B"], roster: 0, cap: 80 }],
     classes: [{ id: "cls_9A", grade: "9", section: "A", capacity: 40 }, { id: "cls_9B", grade: "9", section: "B", capacity: 40 }],
     students: [{ id: "s1", grade: "9", section: "B", classId: "cls_9B", status: "Active" }],
   });
   const { user } = renderUI(<GradeDetailsView gradeId="sec_grade9" />);
-  await user.click(await screen.findByRole("button", { name: "Edit sections and capacity" }));
-  const dlg = screen.getByRole("dialog", { name: "Edit sections and capacity" });
+  await user.click(await screen.findByRole("button", { name: "Edit sections" }));
+  const dlg = screen.getByRole("dialog", { name: "Edit sections" });
   expect(within(dlg).getByRole("button", { name: "Section B" })).toHaveAttribute("aria-pressed", "true");
   await user.click(within(dlg).getByRole("button", { name: "Section B" }));
   await user.click(within(dlg).getByRole("button", { name: "Save" }));
   expect(within(dlg).getByRole("alert")).toHaveTextContent("9-B still has 1 student");
   await user.click(within(dlg).getByRole("button", { name: "Section B" }));
   await user.click(within(dlg).getByRole("button", { name: "Section C" }));
-  fireEvent.change(field("Capacity for section C", dlg), { target: { value: "25" } });
-  fireEvent.change(field("Capacity for section A", dlg), { target: { value: "45" } });
+  fireEvent.change(field("Seats for new section C", dlg), { target: { value: "25" } });
   await user.click(within(dlg).getByRole("button", { name: "Save" }));
-  expect(getRow("set_sections", "sec_grade9")).toMatchObject({ sections: ["9-A", "9-B", "9-C"], cap: 110 });
-  expect(getRow("classes", "cls_9A")).toMatchObject({ capacity: 45 });
+  expect(getRow("set_sections", "sec_grade9")).toMatchObject({ sections: ["9-A", "9-B", "9-C"], cap: 105 });
+  expect(getRow("classes", "cls_9A")).toMatchObject({ capacity: 40 });
   expect(getRow("classes", "cls_9C")).toMatchObject({ grade: "9", section: "C", capacity: 25, classTeacherId: "" });
-  expect(getRow("adm_seats", "adm_seat_9")).toMatchObject({ grade: "9", capacity: 110 });
+  expect(getRow("adm_seats", "adm_seat_9")).toMatchObject({ grade: "9", capacity: 105 });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("shows an error before reducing a section below its enrolled count", async () => {
+it("leaves the seats of an existing section to Admission Seats", async () => {
   seed({ set_sections: [{ id: "sec_grade9", grade: "Grade 9", stream: "Secondary", sections: ["9-A"], roster: 2, cap: 40 }],
     classes: [{ id: "cls_9A", grade: "9", section: "A", capacity: 40 }],
     students: [{ id: "s1", grade: "9", section: "A", classId: "cls_9A" }, { id: "s2", grade: "9", section: "A" }] });
   const { user } = renderUI(<GradeDetailsView gradeId="sec_grade9" />);
-  await user.click(await screen.findByRole("button", { name: "Edit sections and capacity" }));
-  const dlg = screen.getByRole("dialog", { name: "Edit sections and capacity" });
-  fireEvent.change(field("Capacity for section A", dlg), { target: { value: "1" } });
-  await user.click(within(dlg).getByRole("button", { name: "Save" }));
-  expect(within(dlg).getByRole("alert")).toHaveTextContent("cannot be below its 2 enrolled students");
+  await user.click(await screen.findByRole("button", { name: "Edit sections" }));
+  const dlg = screen.getByRole("dialog", { name: "Edit sections" });
+  expect(within(dlg).queryByRole("spinbutton")).not.toBeInTheDocument();
+  expect(within(dlg).getByText("40 seats")).toBeInTheDocument();
+  expect(within(dlg).getByRole("link", { name: "Academic · Admission Seats" })).toHaveAttribute("href", "/settings?section=seats");
   expect(writes).toHaveLength(0);
 });
 
 it("cleans an empty section's linked records and synchronizes its existing admission row", async () => {
   seed({ set_sections: [{ id: "sec_grade3", grade: "Grade 3", stream: "Primary", sections: ["3-A", "3-B"], roster: 0, cap: 80 }],
     classes: [{ id: "cls_3A", grade: "3", section: "A", capacity: 40 }, { id: "cls_3B", grade: "3", section: "B", capacity: 40 }],
+    set_rooms: [{ id: "room_7", kind: "classroom", number: "7", classId: "cls_3B", seats: 40 }],
     assignments: [{ id: "a", classId: "cls_3B" }], ops_periods: [{ id: "p", classId: "cls_3B" }],
     adm_seats: [{ id: "seat_primary_3", grade: "3", group: "primary", capacity: 80, rteSeats: 4, block: "Primary", reservationRevision: 2 }] });
   const { user } = renderUI(<GradeDetailsView gradeId="sec_grade3" />);
-  await user.click(await screen.findByRole("button", { name: "Edit sections and capacity" }));
-  const dlg = screen.getByRole("dialog", { name: "Edit sections and capacity" });
+  await user.click(await screen.findByRole("button", { name: "Edit sections" }));
+  const dlg = screen.getByRole("dialog", { name: "Edit sections" });
   await user.click(within(dlg).getByRole("button", { name: "Section B" }));
   await user.click(within(dlg).getByRole("button", { name: "Save" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(getRow("classes", "cls_3B")).toBeUndefined();
+  expect(getRow("set_rooms", "room_7")).toMatchObject({ number: "7", classId: "" });
   expect(rowsOf("assignments")).toHaveLength(0);
   expect(rowsOf("ops_periods")).toHaveLength(0);
   expect(rowsOf("adm_seats")).toHaveLength(1);
@@ -140,7 +141,7 @@ it("removes a senior department with its classes, seats, scheme and timetable, a
   expect(rowsOf("adm_seats").map((row) => row.id)).toEqual(["adm_seat_9"]);
   expect(rowsOf("set_subject_schemes")).toHaveLength(0);
   expect(rowsOf("set_sections").map((row) => row.id)).toEqual(["sec_grade9"]);
-  expect(router.push).toHaveBeenCalledWith("/settings?section=capacity");
+  expect(router.push).toHaveBeenCalledWith("/settings?section=capacity&view=classes");
 });
 
 it("opens the department form from a department's grade page and saves its changes", async () => {
@@ -150,7 +151,7 @@ it("opens the department form from a department's grade page and saves its chang
     set_config: [{ id: "subjects", subjects: [{ name: "Physics", active: true }, { name: "Chemistry", active: true }], departments: [{ id: "science", name: "Science", hodId: "" }] }],
   });
   const { user } = renderUI(<GradeDetailsView gradeId="sec_grade12_science" />);
-  expect(screen.queryByRole("button", { name: "Edit sections and capacity" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit sections" })).not.toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Edit department" }));
   const dlg = screen.getByRole("dialog", { name: "Edit Science" });
   fireEvent.change(field("Total seats", dlg), { target: { value: "40" } });
@@ -176,7 +177,7 @@ it("removes a regular grade with its classes, seats and scheme after a typed con
     set_subject_schemes: [{ id: "scheme_1", groupKey: "1:", grade: "1", streamId: "", scaleId: "default", subjects: [], coScholastic: [] }, { id: "scheme_10", groupKey: "10:", grade: "10", streamId: "", scaleId: "default", subjects: [], coScholastic: [] }],
   });
   const { user } = renderUI(<GradeDetailsView gradeId="sec_grade1" />);
-  expect(await screen.findByRole("button", { name: "Edit sections and capacity" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Edit sections" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Remove grade" }));
   const dlg = screen.getByRole("dialog", { name: "Remove Grade 1?" });
   expect(within(dlg).getByText("Removing this grade deletes:")).toBeInTheDocument();
@@ -188,5 +189,30 @@ it("removes a regular grade with its classes, seats and scheme after a typed con
   expect(rowsOf("adm_seats").map((row) => row.id).sort()).toEqual(["adm_seat_10", "seat_11_science"]);
   expect(rowsOf("set_subject_schemes").map((row) => row.id)).toEqual(["scheme_10"]);
   expect(rowsOf("set_sections").map((row) => row.id)).toEqual(["sec_grade10"]);
-  expect(router.push).toHaveBeenCalledWith("/settings?section=capacity");
+  expect(router.push).toHaveBeenCalledWith("/settings?section=capacity&view=classes");
+});
+
+it("gives a new section a classroom: only a free room from Rooms", async () => {
+  seed({
+    set_sections: [{ id: "sec_grade9", grade: "Grade 9", stream: "Secondary", sections: ["9-A"], roster: 0, cap: 40 }],
+    classes: [{ id: "cls_9A", grade: "9", section: "A", capacity: 40, room: "11" }],
+    set_rooms: [{ id: "room_11", kind: "classroom", number: "11", classId: "cls_9A", seats: 40 }, { id: "room_12", kind: "classroom", number: "12", classId: "", seats: 36 }],
+  });
+  const { user } = renderUI(<GradeDetailsView gradeId="sec_grade9" />);
+  await user.click(await screen.findByRole("button", { name: "Edit sections" }));
+  const dlg = screen.getByRole("dialog", { name: "Edit sections" });
+  await user.click(within(dlg).getByRole("button", { name: "Section B" }));
+  await user.selectOptions(field("Classroom for section B", dlg), "room_12");
+  expect(field("Seats for new section B", dlg)).toHaveValue(36);
+  fireEvent.change(field("Seats for new section B", dlg), { target: { value: "50" } });
+  await user.click(within(dlg).getByRole("button", { name: "Save" }));
+  expect(within(dlg).getByRole("alert")).toHaveTextContent("Room 12 seats 36");
+  fireEvent.change(field("Seats for new section B", dlg), { target: { value: "36" } });
+  expect(within(field("Classroom for section B", dlg)).queryByRole("option", { name: /New room/ })).not.toBeInTheDocument();
+  expect(within(dlg).getByRole("link", { name: "Add a room in Rooms" })).toHaveAttribute("href", "/settings?section=capacity");
+  await user.click(within(dlg).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(getRow("classes", "cls_9B")).toMatchObject({ capacity: 36, room: "12" });
+  expect(getRow("set_rooms", "room_12")).toMatchObject({ classId: "cls_9B" });
+  expect(screen.getByRole("link", { name: "Room details of 9-B" })).toHaveAttribute("href", "/settings?section=capacity&room=12");
 });

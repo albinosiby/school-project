@@ -5,10 +5,13 @@
 //     kept on the hierarchy (`set_academic_patterns/{id}.calendar`, see academicStructure.ts);
 //   • the working days (weekly offs) of the school and of each hierarchy.
 // It shows them together on one month calendar (for the whole school or one hierarchy), and below it "Set the dates"
-// in three tabs: Terms & exams, Holidays (one list for all), Working days.
+// in four tabs: Terms & exams, Holidays (one list for all), Events (the school's calendar events), Working days.
 import { useState } from "react";
-import { CalendarClock, CalendarDays, CalendarRange, PartyPopper } from "lucide-react";
-import { Button, LoadingSkeleton, Select } from "@/components/ui";
+import { CalendarClock, CalendarDays, CalendarRange, Download, PartyPopper, Trophy } from "lucide-react";
+import { Button, LoadingSkeleton, Select, useToast } from "@/components/ui";
+import { useCollection } from "@/lib/useCollection";
+import { downloadBytes } from "@/features/exams/timetableFiles";
+import { calendarDocument, calendarFilename, calendarPdf, type CalendarScope } from "./calendarPdf";
 import { cn } from "@/lib/cn";
 import { fmtDate } from "@/lib/format";
 import {
@@ -17,20 +20,29 @@ import {
 } from "./academicStructure";
 import { AcademicCalendarEditor, TermDatesCard } from "./AcademicCalendarEditor";
 import { HolidaysManager, SCHOOL } from "./HolidaysManager";
+import { EventsManager, listedEvents } from "./EventsManager";
 import { YearCalendar } from "./YearCalendar";
+import { useEvents } from "@/features/dashboard/data";
+import { eventEntry } from "@/features/dashboard/activities";
 import { WorkingDaysSettings } from "./WorkingDaysSettings";
 import { workingDay } from "@/features/ops/classActivity";
 
 const YEAR_LINK = "/settings?section=year";
 const ALL = "__all";
-type TabId = "terms" | "holidays" | "week";
+type TabId = "terms" | "holidays" | "events" | "week";
 const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
-  { id: "terms", label: "Terms & exams", icon: CalendarRange }, { id: "holidays", label: "Holidays", icon: PartyPopper }, { id: "week", label: "Working days", icon: CalendarClock },
+  { id: "terms", label: "Terms & exams", icon: CalendarRange }, { id: "holidays", label: "Holidays", icon: PartyPopper }, { id: "events", label: "Events", icon: Trophy }, { id: "week", label: "Working days", icon: CalendarClock },
 ];
 
 export function AcademicCalendarSettings() {
   const year = useYearStructure();
   const school = useSchoolGrades();
+  const events = useEvents();
+  const schoolDoc = useCollection<{ id: string; name?: string; city?: string; logoUrl?: string; affiliation?: string; academicYear?: string }>("school").rows.find((r) => r.id === "school");
+  const toast = useToast();
+  /** who the PDF is for: "" = what the calendar shows, "school", "h:<hierarchy id>" or "g:<grade>" */
+  const [pdfFor, setPdfFor] = useState("");
+  const [making, setMaking] = useState(false);
   /** the hierarchy whose calendar is being edited */
   const [editing, setEditing] = useState<string | null>(null);
   /** the combined calendar shows the whole school, or one hierarchy */
@@ -51,7 +63,10 @@ export function AcademicCalendarSettings() {
   // the school's working week (Settings → Regional), e.g. "Mon – Sat (2nd & 4th Saturday Off)"
   const week = (year.config.rows.find((r) => r.id === "regional") as { workingWeek?: string } | undefined)?.workingWeek?.trim() || "Mon – Sat";
   const shown = view === ALL ? hierarchies : hierarchies.filter((h) => h.id === view);
-  const entries = schoolCalendarEntries(shown, schoolHolidays);
+  // the school's events: all of them for the whole school, else those of every grade or of a grade of the hierarchy shown
+  const yearEvents = listedEvents(events.rows);
+  const shownEvents = view === ALL ? yearEvents : yearEvents.filter((e) => !e.grades?.length || e.grades.some((g) => shown[0]?.grades.includes(g)));
+  const entries = [...schoolCalendarEntries(shown, schoolHolidays), ...shownEvents.map(eventEntry)].sort((a, b) => a.start.localeCompare(b.start));
   // weekly offs: the school's (saved here, else read from the Regional working week), and each hierarchy's own
   const savedOff = readWeeklyOff(calendar?.weeklyOff);
   const schoolOff = savedOff ?? weeklyOffFromText(week, workingDay);
@@ -64,7 +79,7 @@ export function AcademicCalendarSettings() {
   };
   const allHolidays = schoolHolidays.length + hierarchies.reduce((n, h) => n + (h.calendar?.holidays.length ?? 0), 0);
   const datedSets = hierarchies.filter((h) => h.calendar && (Object.keys(h.calendar.periods).length || Object.keys(h.calendar.exams).length)).length;
-  const counts: Record<TabId, string> = { terms: `${datedSets} of ${hierarchies.length} dated`, holidays: String(allHolidays), week: `${7 - Object.values(schoolOff).filter((r) => r === "all").length} a week` };
+  const counts: Record<TabId, string> = { terms: `${datedSets} of ${hierarchies.length} dated`, holidays: String(allHolidays), events: String(yearEvents.length), week: `${7 - Object.values(schoolOff).filter((r) => r === "all").length} a week` };
   /** a weekly off of these grades, or a holiday of the school or of these grades */
   const offFor = (h: AcademicHierarchy) => {
     const holidays = [...schoolHolidays, ...(h.calendar?.holidays ?? [])];
@@ -82,6 +97,26 @@ export function AcademicCalendarSettings() {
     return [`${sch ? "Working" : "Off"} for ${who}`];
   };
 
+  const pdfChoice = pdfFor || (view === ALL ? "school" : `h:${view}`);
+  const downloadPdf = async () => {
+    const scope: CalendarScope = pdfChoice.startsWith("h:") ? { kind: "hierarchy", id: pdfChoice.slice(2) } : pdfChoice.startsWith("g:") ? { kind: "grade", grade: pdfChoice.slice(2) } : { kind: "school" };
+    const profile = year.config.rows.find((r) => r.id === "profile") as { name?: string; address?: string; affiliation?: string } | undefined;
+    const meta = year.config.rows.find((r) => r.id === "meta") as { academicYear?: string } | undefined;
+    const label = meta?.academicYear || schoolDoc?.academicYear || (dates ? `${dates.start.slice(0, 4)}-${dates.end.slice(2, 4)}` : "");
+    const affiliation = profile?.affiliation || schoolDoc?.affiliation;
+    const doc = calendarDocument({ scope, hierarchies, schoolHolidays, events: yearEvents, allGrades: school.grades });
+    setMaking(true);
+    try {
+      const bytes = await calendarPdf({
+        school: { name: schoolDoc?.name || profile?.name, logoUrl: schoolDoc?.logoUrl,
+          details: [profile?.address || schoolDoc?.city || "", affiliation ? `Affiliation No. ${affiliation}` : ""].filter(Boolean) },
+        year: label, yearDates: dates, doc, exported: new Date(),
+      });
+      downloadBytes(calendarFilename(label, doc.scope), bytes, "application/pdf");
+      toast(`Academic calendar downloaded: ${doc.scope}`);
+    } catch (cause) { toast("Could not make the PDF: " + (cause instanceof Error ? cause.message : "Unknown error"), "error"); } finally { setMaking(false); }
+  };
+
   return <div className="space-y-6">
     <section aria-label="Academic calendar of the school" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -89,11 +124,21 @@ export function AcademicCalendarSettings() {
           {dates ? <>Academic year <b>{fmtDate(dates.start)} – {fmtDate(dates.end)}</b> · </> : <>The academic year has no dates yet · </>}
           <a href={YEAR_LINK} className="font-semibold text-secondary hover:underline">{dates ? "Change" : "Set them"}</a>
         </p>
-        {hierarchies.length > 0 && <label className="flex items-center gap-2 text-sm text-on-surface-variant">Show
-          <Select aria-label="Show the calendar of" value={view} onChange={(e) => setView(e.target.value)} className="w-56">
-            <option value={ALL}>Whole school</option>
-            {hierarchies.map((h) => <option key={h.id} value={h.id}>{h.name} ({gradeList(h.grades, school.grades)})</option>)}
-          </Select></label>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {hierarchies.length > 0 && <label className="flex items-center gap-2 text-sm text-on-surface-variant">Show
+            <Select aria-label="Show the calendar of" value={view} onChange={(e) => setView(e.target.value)} className="w-56">
+              <option value={ALL}>Whole school</option>
+              {hierarchies.map((h) => <option key={h.id} value={h.id}>{h.name} ({gradeList(h.grades, school.grades)})</option>)}
+            </Select></label>}
+          <div role="group" aria-label="Download the calendar" className="flex items-center gap-2 text-sm text-on-surface-variant">PDF for
+            <Select aria-label="PDF for" value={pdfChoice} onChange={(e) => setPdfFor(e.target.value)} className="w-48">
+              <option value="school">Whole school</option>
+              {hierarchies.length > 0 && <optgroup label="Grade groups">{hierarchies.map((h) => <option key={h.id} value={`h:${h.id}`}>{h.name} ({gradeList(h.grades, school.grades)})</option>)}</optgroup>}
+              {school.grades.length > 0 && <optgroup label="One grade">{school.grades.map((g) => <option key={g} value={`g:${g}`}>Grade {g}</option>)}</optgroup>}
+            </Select>
+            <Button size="sm" variant="outline" disabled={making} onClick={downloadPdf}><Download size={14} />{making ? "Making…" : "Download PDF"}</Button>
+          </div>
+        </div>
       </div>
       <YearCalendar key={view} entries={entries} year={dates} title={view === ALL ? "Whole school" : shown[0]?.name ?? "Calendar"}
         workingWeek={weeklyOffSummary(rules)} isWorkingDay={(iso) => !isWeeklyOff(iso, rules)} notes={differs}
@@ -118,6 +163,7 @@ export function AcademicCalendarSettings() {
           : <p className="rounded-xl border border-dashed border-outline-variant p-8 text-center text-sm text-on-surface-variant">
             No academic hierarchies yet. <a href={YEAR_LINK} className="font-semibold text-secondary hover:underline">Add one in Academic Year</a>; its terms and exams can then be dated here.</p>)}
         {tab === "holidays" && <HolidaysManager school={schoolHolidays} hierarchies={hierarchies} grades={(h) => gradeList(h.grades, school.grades)} year={dates} onSave={saveHolidays} />}
+        {tab === "events" && <EventsManager events={events} hierarchies={hierarchies} grades={(h) => gradeList(h.grades, school.grades)} year={dates} />}
         {tab === "week" && <WorkingDaysSettings key={JSON.stringify(schoolOff)} school={schoolOff} fromText={!savedOff} hierarchies={hierarchies} grades={(h) => gradeList(h.grades, school.grades)}
           onSaveSchool={saveSchoolOff} onSaveHierarchy={(h, off) => year.col.update(h.id, { weeklyOff: off } as never)} />}
       </div>

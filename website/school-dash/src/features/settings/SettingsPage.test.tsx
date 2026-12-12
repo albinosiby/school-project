@@ -17,8 +17,10 @@ it("manages timetable periods from Settings and removes its primary navigation l
   seed({ ...base, staff: [{ id: "teacher", name: "Anita Sharma", category: "Teaching", department: "Mathematics" }] });
   const { user } = renderUI(<><NavLinks /><SettingsPage /></>);
   expect(within(screen.getByRole("navigation", { name: "Primary" })).queryByRole("link", { name: "Timetable" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("tab", { name: "Timetable" }));
-  expect(router.replace).toHaveBeenCalledWith("/settings?section=timetable", { scroll: false });
+  await user.click(screen.getByRole("tab", { name: "Academic" }));
+  await user.click(screen.getByRole("button", { name: "Open Timetable" }));
+  expect(window.location.pathname + window.location.search).toBe("/settings?section=timetable");
+  expect(router.replace).not.toHaveBeenCalled();
   const panel = screen.getByRole("tabpanel", { name: "Timetable" });
   expect(within(panel).getByRole("heading", { name: "Timetable", level: 2 })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: /School Profile/ })).not.toBeInTheDocument();
@@ -39,17 +41,17 @@ it("opens timetable deep links and follows section changes without showing unrel
   seed(base);
   setUrl("/settings?section=timetable");
   const view = renderUI(<SettingsPage />);
-  expect(screen.getByRole("tab", { name: "Timetable" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "Academic" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tabpanel", { name: "Timetable" })).toBeInTheDocument();
   setUrl("/settings?section=subjects");
   view.rerender(<SettingsPage />);
-  expect(screen.getByRole("tabpanel", { name: "Classes & Sections" })).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Classes & Sections" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tabpanel", { name: "Rooms & Classes" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Rooms & Classes" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("tab", { name: "Subjects & Departments" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Subjects & Departments" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Timetable" })).not.toBeInTheDocument();
   await view.user.click(screen.getByRole("tab", { name: "School Settings" }));
-  expect(router.replace).toHaveBeenCalledWith("/settings", { scroll: false });
+  expect(window.location.pathname + window.location.search).toBe("/settings");
   expect(saveProfile()).toBeInTheDocument();
 });
 
@@ -160,7 +162,8 @@ describe("Grading bands", () => {
   it("refuses a lower grade with an equal or higher minimum", async () => {
     seed(base);
     const { user } = renderUI(<SettingsPage />);
-    await user.click(screen.getByRole("tab", { name: "Grading" }));
+    await user.click(screen.getByRole("tab", { name: "Academic" }));
+  await user.click(screen.getByRole("button", { name: "Open Grading" }));
     fireEvent.change(screen.getByLabelText("Minimum percent for A2"), { target: { value: "95" } });
     await user.click(screen.getByRole("button", { name: "Save grading" }));
     expect(screen.getByRole("alert").textContent).toBe("A1 must need a higher percentage than A2");
@@ -170,7 +173,8 @@ describe("Grading bands", () => {
   it("saves a valid band minimum", async () => {
     seed(base);
     const { user } = renderUI(<SettingsPage />);
-    await user.click(screen.getByRole("tab", { name: "Grading" }));
+    await user.click(screen.getByRole("tab", { name: "Academic" }));
+  await user.click(screen.getByRole("button", { name: "Open Grading" }));
     fireEvent.change(screen.getByLabelText("Minimum percent for A2"), { target: { value: "85" } });
     await user.click(screen.getByRole("button", { name: "Save grading" }));
     expect(getRow("set_grading", "gr_1")).toMatchObject({ min: 85 });
@@ -182,12 +186,18 @@ it("shows live bell summaries and links to the structured timetable editor witho
   const { user } = renderUI(<SettingsPage />);
   expect(screen.queryByRole("heading", { name: /^Academic Year$/ })).not.toBeInTheDocument();
   await user.clear(field("OFFICIAL INSTITUTION NAME"));
-  await user.click(screen.getByRole("tab", { name: "Academic Year" }));
-  const academic = screen.getByRole("tabpanel", { name: "Academic Year" });
+  await user.click(screen.getByRole("tab", { name: "Academic" }));
+  await user.click(screen.getByRole("button", { name: "Open Year & Calendar" }));
+  const academic = screen.getByRole("tabpanel", { name: "Year & Calendar" });
   expect(within(academic).getByRole("heading", { name: /^Academic Year$/ })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: /School Profile|Grading Scheme|Recent audit trail/ })).not.toBeInTheDocument();
-  expect(field("Gates open", academic)).toHaveAttribute("readonly");
-  expect(within(academic).getByRole("link", { name: "Edit school hours & breaks in Timetable" })).toHaveAttribute("href", "/settings?section=timetable#school-timings");
+  expect(within(academic).queryByText("Daily Bell Structure")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Academic overview" }));
+  await user.click(screen.getByRole("button", { name: "Open Timetable" }));
+  const timetable = screen.getByRole("tabpanel", { name: "Timetable" });
+  expect(within(timetable).getByText("Daily Bell Structure")).toBeInTheDocument();
+  expect(field("Gates open", timetable)).toHaveAttribute("readonly");
+  expect(within(timetable).getByRole("link", { name: "Edit school hours & breaks" })).toHaveAttribute("href", "#school-timings");
   expect(writesTo("set_config")).toHaveLength(0);
   await user.click(screen.getByRole("tab", { name: "School Settings" }));
   expect(field("OFFICIAL INSTITUTION NAME")).toHaveValue("");
@@ -197,6 +207,7 @@ describe("Capacity matrix", () => {
   it("uses the grade drawer for capacity setup and validates section capacity before writing", async () => {
     seed({ ...base, set_config: [...base.set_config, { id: "subjects", subjects: [{ name: "Mathematics", active: true }] }] });
     const { user } = renderUI(<SettingsPage />);
+    await user.click(screen.getByRole("tab", { name: "Rooms & Classes" }));
     await user.click(screen.getByRole("tab", { name: "Classes & Sections" }));
     expect(screen.queryByRole("button", { name: "New Section" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add grade" }));
@@ -246,7 +257,8 @@ it("shows the exams by academic hierarchy under Exams & Assignments, without the
   seed({ ...base, classes: [{ id: "cls_5A", grade: "5", section: "A" }], set_config: [...base.set_config, { id: "subjects", subjects: [{ name: "Mathematics", active: true }] }],
     set_academic_patterns: [{ id: "pat_primary", name: "Primary", periodLabel: "Term", grades: ["5"], periods: [{ id: "t1", name: "Term 1", exams: [{ key: "term_exam", name: "Term exam", short: "TE", count: 1 }] }] }] });
   const { user } = renderUI(<SettingsPage />);
-  await user.click(screen.getByRole("tab", { name: "Exams & Assignments" }));
+  await user.click(screen.getByRole("tab", { name: "Academic" }));
+  await user.click(screen.getByRole("button", { name: "Open Exams & Assignments" }));
   expect(await screen.findByRole("heading", { name: "Exams by academic hierarchy" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Configure exams" }));
   expect(await screen.findByRole("heading", { name: /Exams of Grade 5/ })).toBeInTheDocument();
@@ -264,6 +276,7 @@ describe("Grades in Classes & Sections", () => {
         { id: "sec_lkg", grade: "LKG", stream: "Pre-Primary", sections: ["LKG-A"], roster: 0, cap: 30 },
       ] });
     const { user } = renderUI(<SettingsPage />);
+    await user.click(screen.getByRole("tab", { name: "Rooms & Classes" }));
     await user.click(screen.getByRole("tab", { name: "Classes & Sections" }));
     const links = screen.getAllByRole("link", { name: /^Open / });
     expect(links.map((link) => link.textContent)).toEqual(["LKG", "Grade 2", "Grade 10"]);
@@ -295,6 +308,7 @@ describe("Grades in Classes & Sections", () => {
   it("refuses a grade that is already configured", async () => {
     seed({ ...base, set_sections: [{ id: "sec_lkg", grade: "LKG", stream: "Pre-Primary", sections: ["LKG-A"], roster: 0, cap: 30 }] });
     const { user } = renderUI(<SettingsPage />);
+    await user.click(screen.getByRole("tab", { name: "Rooms & Classes" }));
     await user.click(screen.getByRole("tab", { name: "Classes & Sections" }));
     await user.click(screen.getByRole("button", { name: "Add grade" }));
     const drawer = dialog("Add grade");
@@ -315,4 +329,39 @@ it("leaves the working week out of Localization: Academic Calendar sets it, and 
   await user.click(screen.getByRole("button", { name: "Save localization" }));
   await screen.findByText(/Localization saved|saved/i);
   expect(getRow("set_config", "regional")).toMatchObject({ currency: "INR", workingWeek: "Mon – Sat (2nd & 4th Saturday Off)" });
+});
+
+it("opens Academic on an overview of its parts, and opens a part from its card", async () => {
+  seed(base);
+  const { user } = renderUI(<SettingsPage />);
+  await user.click(screen.getByRole("tab", { name: "Academic" }));
+  const overview = screen.getByRole("region", { name: "Academic overview" });
+  for (const part of ["Year & Calendar", "Timetable", "Grading", "Exams & Assignments"]) expect(within(overview).getByRole("button", { name: `Open ${part}` })).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Overview" })).not.toBeInTheDocument();
+  await user.click(within(overview).getByRole("button", { name: "Open Grading" }));
+  expect(await screen.findByRole("heading", { name: "Grading Scheme" })).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Grading" })).not.toBeInTheDocument();
+  expect(window.location.search).toBe("?section=grading");
+  await user.click(screen.getByRole("button", { name: "Academic overview" }));
+  expect(screen.getByRole("region", { name: "Academic overview" })).toBeInTheDocument();
+});
+
+it("shows the academic year and the academic calendar on one screen, also for the old calendar address", async () => {
+  seed(base);
+  setUrl("/settings?section=calendar");
+  renderUI(<SettingsPage />);
+  const panel = await screen.findByRole("tabpanel", { name: "Year & Calendar" });
+  expect(await within(panel).findByRole("heading", { name: "Academic Year" })).toBeInTheDocument();
+  expect(within(panel).getByRole("heading", { name: "Academic Calendar" })).toBeInTheDocument();
+});
+
+it("counts a grade's roster from its students now, not from the count saved with the grade", async () => {
+  seed({ ...base, set_sections: [{ id: "sec_grade9", grade: "Grade 9", stream: "Secondary", sections: ["9-A"], roster: 0, cap: 40 }],
+    classes: [{ id: "cls_9A", grade: "9", section: "A", capacity: 40 }],
+    students: [{ id: "s1", name: "A", grade: "9", section: "A", classId: "cls_9A", status: "Active" }, { id: "s2", name: "B", grade: "9", section: "A", status: "Active" }, { id: "s3", name: "C", grade: "9", section: "A", classId: "cls_9A", status: "Left" }] });
+  setUrl("/settings?section=capacity&view=classes");
+  renderUI(<SettingsPage />);
+  const row = await screen.findByRole("row", { name: "Grade 9 row" });
+  expect(row).toHaveTextContent("2 / 40");
+  expect(row).toHaveTextContent("5.0%");
 });

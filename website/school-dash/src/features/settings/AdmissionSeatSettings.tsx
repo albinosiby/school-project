@@ -17,7 +17,7 @@ export function AdmissionSeatSettings() {
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline-variant/60 p-4">
-        <div><h3 className="font-semibold">Admissions seat capacity</h3><p className="text-sm text-on-surface-variant">Set seats for regular grades and streams. Manage custom course seats in Senior secondary courses above.</p></div>
+        <div><h3 className="font-semibold">A grade with no sections yet</h3><p className="text-sm text-on-surface-variant">Set admission seats for a grade or stream before its sections are set up. Custom course seats are managed in Senior secondary courses (Rooms &amp; Classes).</p></div>
         <Button size="sm" variant="outline" disabled={!ready} onClick={() => setOpen(true)}>Edit admissions seats</Button>
       </div>
       {open && <SeatEditor rows={seatRows} onClose={() => setOpen(false)} />}

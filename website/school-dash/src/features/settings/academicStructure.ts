@@ -154,7 +154,11 @@ export function useYearStructure() {
       ? h.periods.filter((p) => p && typeof p === "object").map((p: { id?: string; name?: string; exams?: unknown }, i) => ({ id: String(p.id || `p${i + 1}`), name: String(p.name ?? ""), exams: readExams(p.exams) }))
       : oldTerms.rows.filter((t) => t.patternId === h.id && !t.deleted).sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "")).map((t) => ({ id: t.id, name: t.name, exams: readExams(t.exams) })),
     calendar: readCalendar(h.calendar), weeklyOff: readWeeklyOff(h.weeklyOff),
-  })).sort((a, b) => a.name.localeCompare(b.name));
+  })).sort((a, b) => { // in school order: by each one's lowest grade (Kindergarten, Primary … Senior); one with no grades last
+    const first = (h: AcademicHierarchy) => [...h.grades].sort(compareGrades)[0];
+    const x = first(a), y = first(b);
+    return (x === undefined || y === undefined ? Number(x === undefined) - Number(y === undefined) : compareGrades(x, y)) || a.name.localeCompare(b.name);
+  });
   const hierarchyOf = (grade: string) => hierarchies.find((h) => h.grades.includes(grade)) ?? null;
   /** the terms of a grade, in order */
   const termsOf = (grade: string) => hierarchyOf(grade)?.periods ?? [];

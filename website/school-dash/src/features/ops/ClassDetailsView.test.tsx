@@ -317,3 +317,30 @@ describe("Class details", () => {
     expect(screen.queryByText("9000000001")).not.toBeInTheDocument();
   });
 });
+
+describe("the class's classroom", () => {
+  it("shows the room's place, seating, occupancy and property from Rooms", async () => {
+    seed({ set_rooms: [{ id: "r204", kind: "classroom", number: "204", classId: cls.id, block: "Main block", floor: "1st floor", benches: 20, tables: 1, seats: 40, items: [{ name: "Fan", qty: 3 }, { name: "Projector", qty: 1 }] }] });
+    setup();
+    const card = await screen.findByRole("region", { name: "Classroom" });
+    expect(card).toHaveTextContent("204");
+    expect(card).toHaveTextContent("Main block · 1st floor");
+    expect(card).toHaveTextContent("2 of 40 seats occupied · 38 free");
+    expect(within(within(card).getByLabelText("Property")).getByText("Fan")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open in Rooms" })).toHaveAttribute("href", "/settings?section=capacity&room=204");
+  });
+
+  it("changes the room to a free classroom from Rooms and keeps Rooms in step", async () => {
+    seed({ set_rooms: [{ id: "r204", kind: "classroom", number: "204", classId: cls.id, seats: 40 }, { id: "r301", kind: "classroom", number: "301", classId: "", seats: 45 }, { id: "lib", kind: "library", number: "12", name: "Library" }] });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Change room" }));
+    const dlg = dialog("Change room");
+    const select = field("Classroom", dlg);
+    expect(within(select).queryByRole("option", { name: /Room 12/ })).not.toBeInTheDocument();
+    await user.selectOptions(select, "r301");
+    await user.click(within(dlg).getByRole("button", { name: "Save room" }));
+    await vi.waitFor(() => expect(getRow("classes", cls.id)).toMatchObject({ room: "301" }));
+    expect(getRow("set_rooms", "r301")).toMatchObject({ classId: cls.id });
+    expect(getRow("set_rooms", "r204")).toMatchObject({ classId: "" });
+  });
+});

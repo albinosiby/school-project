@@ -18,6 +18,16 @@ describe("Regular grade capacity saves", () => {
       .rejects.toThrow("already assigned to another class");
     expect(writes).toHaveLength(0);
   });
+  it("refuses a room number that is a library or another class's classroom, and ties a free classroom to the section", async () => {
+    const rooms = [{ id: "r_lib", kind: "library", number: "12", name: "Main library" }, { id: "r_204", kind: "classroom", number: "204", classId: "cls_10A" }, { id: "r_30", kind: "classroom", number: "30", classId: "" }] as never;
+    seed({ set_rooms: rooms });
+    await expect(saveRegularGrade(draft({ rooms: { A: "12" } }), data({ rooms }))).rejects.toThrow("Room 12 is Main library (library) in Rooms");
+    await expect(saveRegularGrade(draft({ rooms: { A: "204" } }), data({ rooms }))).rejects.toThrow("already the classroom of class 10A");
+    expect(writes).toHaveLength(0);
+    await saveRegularGrade(draft({ rooms: { A: "30" } }), data({ rooms }));
+    expect(getRow("classes", "cls_9A")).toMatchObject({ room: "30" });
+    expect(getRow("set_rooms", "r_30")).toMatchObject({ classId: "cls_9A" });
+  });
   it("refuses section capacities that differ from the declared total without writing", async () => {
     await expect(saveRegularGrade(draft({ totalSeats: 60, caps: { A: 40 } }), data())).rejects.toThrow("add up to 40, not the 60 total seats");
     expect(writes).toHaveLength(0);

@@ -1,13 +1,14 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BookOpen, Briefcase, Building2, CalendarClock, CalendarDays, Download, Globe, GraduationCap, ListOrdered, Lock, Plus, Save, ShieldCheck, Users } from "lucide-react";
+import { BookOpen, Briefcase, Building2, CalendarClock, CalendarDays, Armchair, ChevronLeft, DoorOpen, Download, Globe, GraduationCap, ListOrdered, Lock, Plus, Save, ShieldCheck, Users } from "lucide-react";
 import { LoadingSkeleton, Badge, Button, Card, Checkbox, Field, Input, Modal, PageHeader, ProgressBar, Select, Tabs, useToast } from "@/components/ui";
 import type { Tone } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fmtDate } from "@/lib/format";
 import { classStream, isCourseId, labelToClassId, streamFromClassId } from "@/lib/academicStreams";
+import { activeStudent, studentClassId } from "@/features/ops/shared";
 import { useCollection } from "@/lib/useCollection";
 import { downloadCsv } from "@/features/fees/csv";
 import { EMAIL_RE, validPhone } from "@/features/people/staffLogic";
@@ -19,13 +20,15 @@ import { LeavePolicyEditor } from "./LeavePolicyEditor";
 import { RolePolicySettings } from "./RolePolicySettings";
 import { AdmissionNumberSettings } from "./AdmissionNumberSettings";
 import { EmployeeNumberSettings } from "./EmployeeNumberSettings";
-import { AdmissionSeatSettings } from "./AdmissionSeatSettings";
 import { RollNumberSettings } from "./RollNumberSettings";
+import { AdmissionSeats } from "./AdmissionSeats";
 import { SeniorCourses } from "./SeniorCourses";
 import { SchoolLogoEditor } from "./SchoolLogoEditor";
 import { ExamsAssignmentsSettings } from "./ExamsAssignmentsSettings";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AcademicYearSettings } from "./AcademicYearSettings";
+import { AcademicOverview } from "./AcademicOverview";
+import { RoomsManager } from "./RoomsManager";
 import { AddGradeDrawer } from "./AddGradeDrawer";
 import { compareSectionRows, gradeHref, SENIOR_STAGE, stageGroupsWithSenior } from "./gradeSetup";
 import { YearRollover } from "./YearRollover";
@@ -46,7 +49,7 @@ type Band = { id: string; grade: string; min: number; point: number };
 type Exc = { id: string; kind: string; text: string; resolved: boolean };
 type Audit = { id: string; at: string; actor: string; action: string; detail: string };
 type Me = { id: string; name: string; title?: string };
-type Stu = { id: string; grade: string; status: string; streamId?: string; stream?: string; classId?: string; deleted?: boolean };
+type Stu = { id: string; grade: string; section?: string; status: string; streamId?: string; stream?: string; classId?: string; deleted?: boolean };
 /** school/school (contract 3): the master doc the teacher, parent and driver apps read */
 type School = { id: string; name?: string; short?: string; affiliation?: string; academicYear?: string; term?: string; logoUrl?: string; city?: string };
 
@@ -57,9 +60,12 @@ const DEF_BELL: Bell = { id: "bell", gates: "", classes: "", periods: "", recess
 const errText = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/^Firebase:\s*/, "") : "Unknown error");
 
 const SECTIONS = [
-  { id: "profile", label: "School Settings" }, { id: "year", label: "Academic Year" }, { id: "calendar", label: "Academic Calendar" }, { id: "capacity", label: "Classes & Sections" }, { id: "timetable", label: "Timetable" }, { id: "payments", label: "Payments" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Exams & Assignments" }, { id: "role-policies", label: "Leave & Role Policies" },
+  { id: "profile", label: "School Settings" }, { id: "academic", label: "Academic" }, { id: "year", label: "Year & Calendar" }, { id: "timetable", label: "Timetable" }, { id: "grading", label: "Grading" }, { id: "assessment", label: "Exams & Assignments" }, { id: "seats", label: "Admission Seats" }, { id: "rolls", label: "Roll Numbers" }, { id: "capacity", label: "Rooms & Classes" }, { id: "payments", label: "Payments" }, { id: "role-policies", label: "Leave & Role Policies" },
   { id: "roles", label: "Roles & Permissions" }, { id: "regional", label: "Localization" }, { id: "rollover", label: "Year-End Rollover" }, { id: "audit", label: "Audit Log" },
 ];
+/** The parts gathered under the one "Academic" tab (it opens on their overview); each keeps its own `?section=` address. */
+const ACADEMIC_PARTS = ["year", "timetable", "grading", "assessment", "seats", "rolls"];
+const TOP_TABS = SECTIONS.filter(({ id }) => !ACADEMIC_PARTS.includes(id));
 const ALL_PERMS = ["Master Timetable", "Marks & Grades Entry", "Daily Attendance", "Homework Broadcast"];
 const roleTone: Record<string, string> = { brand: "bg-info-container text-secondary", success: "bg-success-container text-success", neutral: "bg-surface-container text-on-surface-variant", warning: "bg-warning-container text-warning" };
 
@@ -79,23 +85,33 @@ export function SettingsPage() {
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
-  const requestedSection = params.get("section");
-  const active = requestedSection === "subjects" ? "capacity" : requestedSection === "leave" ? "role-policies" : requestedSection === "admissions" || requestedSection === "staff-numbering" ? "profile" : SECTIONS.find(({ id }) => id === requestedSection)?.id ?? "profile";
+  const urlSection = params.get("section");
+  // The open section is page state: switching tabs swaps the panel in place and only rewrites the address,
+  // with no route navigation. A real navigation (a link to another `?section=`) resets it.
+  const [nav, setNav] = useState({ url: urlSection, section: urlSection });
+  if (nav.url !== urlSection) setNav({ url: urlSection, section: urlSection });
+  const requestedSection = nav.url !== urlSection ? urlSection : nav.section;
+  const active = requestedSection === "subjects" ? "capacity" : requestedSection === "calendar" ? "year" : requestedSection === "leave" ? "role-policies" : requestedSection === "admissions" || requestedSection === "staff-numbering" ? "profile" : SECTIONS.find(({ id }) => id === requestedSection)?.id ?? "profile";
+  const [capacityView, setCapacityView] = useState<"rooms" | "classes">(() => (params.get("view") === "classes" ? "classes" : "rooms"));
   const [visited, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const opened = new Set([...visited, active]);
+  const inAcademic = active === "academic" || ACADEMIC_PARTS.includes(active);
   const activeLabel = SECTIONS.find(({ id }) => id === active)?.label ?? "School Settings";
   const cfg = useCollection<Profile & Regional & Bell & Meta>("set_config");
   const secs = useCollection<Sec>("set_sections", opened.has("capacity"));
-  const roles = useCollection<Role>("set_roles", active === "roles");
-  const bands = useCollection<Band>("set_grading", active === "grading");
-  const excs = useCollection<Exc>("set_exceptions", active === "rollover");
-  const audit = useCollection<Audit>("set_audit", active === "audit");
+  const roles = useCollection<Role>("set_roles", opened.has("roles"));
+  const bands = useCollection<Band>("set_grading", opened.has("grading"));
+  const excs = useCollection<Exc>("set_exceptions", opened.has("rollover"));
+  const audit = useCollection<Audit>("set_audit", opened.has("audit"));
   const me = useCollection<Me>("me").rows[0];
-  const students = useCollection<Stu>("students", opened.has("capacity") || active === "rollover");
+  const students = useCollection<Stu>("students", opened.has("capacity") || opened.has("rollover"));
   const classRooms = useCollection<{ id: string; room?: string }>("classes", opened.has("capacity"));
   /** The home room of a section ("11-A"), when the class has one. */
   const roomOf = (label: string) => (classRooms.rows.find((c) => c.id === labelToClassId(label))?.room ?? "").trim();
   const schoolCol = useCollection<School>("school");
+  const yearReady = schoolCol.ready;
+  // `?section=calendar` (links from other pages) opens Year & Calendar at the calendar
+  useEffect(() => { if (urlSection === "calendar" && yearReady) document.getElementById("calendar")?.scrollIntoView({ block: "start" }); }, [urlSection, yearReady]);
   const school = schoolCol.rows.find((x) => x.id === "school");
 
   const profile = cfg.rows.find((r) => r.id === "profile") as unknown as Profile | undefined;
@@ -186,7 +202,8 @@ export function SettingsPage() {
   const openSection = (id: string) => {
     const next = new URLSearchParams(params.toString());
     if (id === "profile") next.delete("section"); else next.set("section", id);
-    router.replace(`/settings${next.size ? `?${next}` : ""}`, { scroll: false });
+    window.history.replaceState(null, "", `/settings${next.size ? `?${next}` : ""}`);
+    setNav({ url: urlSection, section: id === "profile" ? null : id });
     setOpened((current) => new Set([...current, id]));
     requestAnimationFrame(() => document.getElementById("settings-panel")?.scrollIntoView({ block: "nearest" }));
   };
@@ -197,22 +214,26 @@ export function SettingsPage() {
     roles: roles.ready, grading: bands.ready, rollover: excs.ready && schoolCol.ready, audit: audit.ready };
 
   if (!p || !r || !b) return <LoadingSkeleton variant="page" label="Loading settings…" className="text-on-surface-variant" />;
+  // counted from the students now in the grade's sections: the `roster` saved on the grade is only as fresh as its last save
+  const liveRoster = (labels: string[]) => { const ids = new Set(labels.map(labelToClassId)); return students.rows.filter((student) => activeStudent(student) && ids.has(studentClassId(student))).length; };
   const sectionRows = secs.rows.map((row) => isCourseId(row.streamId ?? "") ? {
     ...row, roster: activeStu.filter((student) => `Grade ${student.grade}` === row.grade &&
       (classStream(student) || streamFromClassId(student.classId)) === row.streamId).length,
-  } : row).sort(compareSectionRows);
+  } : { ...row, roster: liveRoster(row.sections ?? []) }).sort(compareSectionRows);
   const seatsUsed = sectionRows.reduce((a, x) => a + (Number(x.roster) || 0), 0), seatsCap = sectionRows.reduce((a, x) => a + (Number(x.cap) || 0), 0);
   const sortedBands = [...bands.rows].sort((a, c) => c.min - a.min);
 
   return (
     <>
-      <PageHeader title="Settings" subtitle={activeLabel} />
-      <div className="sticky top-0 z-10 -mx-1 mb-5 bg-surface/90 px-1 py-2 backdrop-blur"><Tabs items={SECTIONS} value={active} onChange={openSection} /></div>
+      <PageHeader title="Settings" subtitle={inAcademic && active !== "academic" ? `Academic · ${activeLabel}` : activeLabel} />
+      <div className="sticky top-0 z-10 -mx-1 mb-5 bg-surface/90 px-1 py-2 backdrop-blur"><Tabs items={TOP_TABS} value={inAcademic ? "academic" : active} onChange={openSection} /></div>
+      {inAcademic && active !== "academic" && <button type="button" onClick={() => openSection("academic")} className="mb-4 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-secondary hover:underline"><ChevronLeft size={16} />Academic overview</button>}
 
       <div id="settings-panel" role="tabpanel" aria-label={activeLabel} className="scroll-mt-24">
-        {active === "payments" && <PaymentSettings />}
+        {opened.has("payments") && <div hidden={active !== "payments"}><PaymentSettings /></div>}
+
         {readiness[active] === false && <LoadingSkeleton variant="form" label={`Loading ${activeLabel.toLowerCase()}…`} />}
-        {active === "profile" && <div className="grid items-start gap-6 xl:grid-cols-[1fr_440px]">
+        {opened.has("profile") && <div hidden={active !== "profile"}><div className="grid items-start gap-6 xl:grid-cols-[1fr_440px]">
           <Section id="profile" icon={<Building2 size={20} />} title="School Profile, Affiliation & Official Seal" desc="Statutory credentials printed on report cards, bonafides, and CBSE manifests" badge={<Badge tone={profile?.affiliation ? "success" : "warning"}>{profile?.affiliation ? "Affiliation on file" : "Affiliation missing"}</Badge>}>
             <SchoolLogoEditor logoUrl={school?.logoUrl} disabled={!schoolCol.ready} />
             <div className="grid gap-4 md:grid-cols-2">
@@ -261,13 +282,10 @@ export function SettingsPage() {
           <Section id="staff-numbering" className="xl:col-span-2" icon={<Briefcase size={20} />} title="Employee ID numbering" desc="Set the pattern for automatically generated employee IDs.">
             <EmployeeNumberSettings />
           </Section>
-        </div>}
+        </div></div>}
 
-        {active === "timetable" && <TimetableView embedded />}
-
-        {active === "year" && readiness.year && <Section id="year" icon={<CalendarDays size={20} />} title="Academic Year" desc="The year's dates, the academic hierarchy of each group of grades (terms or semesters, and their exams), and the daily bell schedule" badge={<CurrentYearBadge academicYear={academicYear} today={todayStr} />}>
-            <AcademicYearSettings academicYear={academicYear} onSaved={({ hierarchy }) => log("Saved academic hierarchy", hierarchy)} />
-            <div className="mt-6 rounded-lg bg-surface-container-low p-4">
+        {opened.has("timetable") && <div hidden={active !== "timetable"}><>
+            <Card aria-label="Daily Bell Structure" className="mb-6 p-5">
               <p className="mb-3 flex items-center gap-2 font-semibold"><BookOpen size={16} className="text-secondary" />Daily Bell Structure</p>
               <div className="grid gap-3 md:grid-cols-4">
                 <Field label="Gates open"><Input value={b.gates} readOnly /></Field>
@@ -275,18 +293,29 @@ export function SettingsPage() {
                 <Field label="Periods"><Input value={b.periods} readOnly /></Field>
                 <Field label="Recess"><Input value={b.recess} readOnly /></Field>
               </div>
-              <Link href="/settings?section=timetable#school-timings" className="mt-4 inline-block text-sm font-semibold text-secondary hover:underline">Edit school hours &amp; breaks in Timetable</Link>
-            </div>
-        </Section>}
+              <a href="#school-timings" className="mt-4 inline-block text-sm font-semibold text-secondary hover:underline">Edit school hours &amp; breaks</a>
+            </Card>
+          <TimetableView embedded />
+        </></div>}
 
-        {active === "calendar" && <Section id="calendar" icon={<CalendarDays size={20} />} title="Academic Calendar" desc="The school's one academic calendar: the holidays of the whole school, and the dates of each academic hierarchy's terms or semesters, exams and holidays">
+        {opened.has("academic") && <div hidden={active !== "academic"}><AcademicOverview academicYear={academicYear} today={todayStr} bell={b} onOpen={openSection} /></div>}
+
+        {opened.has("year") && readiness.year && <div hidden={active !== "year"}><div className="space-y-6"><Section id="year" icon={<CalendarDays size={20} />} title="Academic Year" desc="The year's dates, the academic hierarchy of each group of grades (terms or semesters, and their exams)" badge={<CurrentYearBadge academicYear={academicYear} today={todayStr} />}>
+            <AcademicYearSettings academicYear={academicYear} onSaved={({ hierarchy }) => log("Saved academic hierarchy", hierarchy)} />
+        </Section>
+
+        <Section id="calendar" icon={<CalendarDays size={20} />} title="Academic Calendar" desc="The school's one academic calendar: the holidays of the whole school, and the dates of each academic hierarchy's terms or semesters, exams and holidays">
           <AcademicCalendarSettings />
-        </Section>}
+        </Section></div></div>}
 
         {opened.has("capacity") && readiness.capacity && <div hidden={active !== "capacity"}>
+          <div className="mb-5"><Tabs variant="underline" items={[{ id: "rooms", label: "Rooms" }, { id: "classes", label: "Classes & Sections" }]} value={capacityView} onChange={(id) => setCapacityView(id as "rooms" | "classes")} /></div>
+          {capacityView === "rooms" && <Section id="rooms" icon={<DoorOpen size={20} />} title="Rooms" desc="Every room of the school: classrooms, labs, the library, offices and the rest, with its room number, seating and property">
+            <RoomsManager search={params.get("room") ?? ""} />
+          </Section>}
+          <div hidden={capacityView !== "classes"}>
           <Section id="capacity" icon={<Users size={20} />} title="Class & Section Capacity Matrix" desc={`Campus occupancy: ${seatsUsed} / ${seatsCap} seats occupied (${((seatsUsed / Math.max(1, seatsCap)) * 100).toFixed(1)}%)`}
             actions={<Button size="sm" onClick={() => setAddingGrade(true)}><Plus size={14} />Add grade</Button>}>
-            <AdmissionSeatSettings />
             {secs.rows.length === 0 && <p className="mb-4 rounded-lg border border-dashed border-outline-variant p-4 text-center text-on-surface-variant">No classes configured yet. Add a grade to get started.</p>}
             <div className="space-y-6">
               {stageGroupsWithSenior(sectionRows).map(({ stage, rows }) => (
@@ -310,12 +339,18 @@ export function SettingsPage() {
               ))}
             </div>
           </Section>
-          <Section id="rolls" icon={<ListOrdered size={20} />} title="Roll numbers" desc="How students are numbered within each division: alphabetical, assigned automatically as they join, with a yearly renumbering for the whole school">
-            <RollNumberSettings academicYear={academicYear} />
-          </Section>
+          </div>
         </div>}
 
-        {active === "grading" && readiness.grading && <Section id="grading" icon={<BookOpen size={20} />} title="Grading Scheme" desc="CBSE 9-point scale. Minimum percentage for each grade band (used by Exams & Results)" badge={<Badge tone="info">CBSE 9-POINT</Badge>}>
+        {opened.has("seats") && <div hidden={active !== "seats"}><Section id="seats" icon={<Armchair size={20} />} title="Admission Seats" desc="The seats each section admits up to. A section's seats cannot go above the seating of its classroom">
+          <AdmissionSeats onOpenRooms={() => { setCapacityView("rooms"); openSection("capacity"); }} />
+        </Section></div>}
+
+        {opened.has("rolls") && <div hidden={active !== "rolls"}><Section id="rolls" icon={<ListOrdered size={20} />} title="Roll numbers" desc="How students are numbered within each division: alphabetical, assigned automatically as they join, with a yearly renumbering for the whole school">
+          <RollNumberSettings academicYear={academicYear} />
+        </Section></div>}
+
+        {opened.has("grading") && readiness.grading && <div hidden={active !== "grading"}><Section id="grading" icon={<BookOpen size={20} />} title="Grading Scheme" desc="CBSE 9-point scale. Minimum percentage for each grade band (used by Exams & Results)" badge={<Badge tone="info">CBSE 9-POINT</Badge>}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {sortedBands.map((g) => (
                 <label key={g.id} className="rounded-lg border border-outline-variant/60 p-3 text-center"><span className="font-mono font-bold text-secondary">{g.grade}</span><span className="block text-xs text-outline">{g.point} pts · min %</span>
@@ -323,7 +358,7 @@ export function SettingsPage() {
             </div>
             {gradingError && <p role="alert" className="mt-2 text-xs text-error">{gradingError}</p>}
             <Button className="mt-4" disabled={saving || !Object.keys(bd).length} onClick={saveGrades}><Save size={16} />Save grading</Button>
-        </Section>}
+        </Section></div>}
 
         {opened.has("assessment") && <div hidden={active !== "assessment"}>
           <Section id="assessment" icon={<BookOpen size={20} />} title="Exams & Assignments" desc="Grade by grade: the exams each grade sits per term or per year, their qn paper marking scheme, graded assignments per subject. Set them once a year.">
@@ -343,13 +378,13 @@ export function SettingsPage() {
           </Section>
         </div>}
 
-        {active === "roles" && readiness.roles && <Section id="roles" icon={<Lock size={20} />} title="Roles & RBAC Quick Governance" desc="Access tiers, sensitive operation gates, and module-level write rights" actions={<Button size="sm" variant="ghost" className="text-secondary" onClick={() => setAcl(true)}>Configure Granular ACL</Button>}>
+        {opened.has("roles") && readiness.roles && <div hidden={active !== "roles"}><Section id="roles" icon={<Lock size={20} />} title="Roles & RBAC Quick Governance" desc="Access tiers, sensitive operation gates, and module-level write rights" actions={<Button size="sm" variant="ghost" className="text-secondary" onClick={() => setAcl(true)}>Configure Granular ACL</Button>}>
             <div className="space-y-3">{roles.rows.map((x) => (
               <div key={x.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-outline-variant/60 p-4"><span className="w-56 font-semibold">{x.name}</span>
                 <div className="flex flex-wrap gap-1.5">{(x.perms ?? []).map((q) => <span key={q} className={cn("rounded px-2 py-0.5 text-xs font-medium", roleTone[x.tone])}>{q}</span>)}</div></div>))}</div>
-        </Section>}
+        </Section></div>}
 
-        {active === "regional" && <Section id="regional" icon={<Globe size={20} />} title="Language, Timezone & Regional Localization" desc="Formatting defaults applied to invoices, report cards, and Firebase app reminders" badge={<Badge>ISO 8601 Standard</Badge>}>
+        {opened.has("regional") && <div hidden={active !== "regional"}><Section id="regional" icon={<Globe size={20} />} title="Language, Timezone & Regional Localization" desc="Formatting defaults applied to invoices, report cards, and Firebase app reminders" badge={<Badge>ISO 8601 Standard</Badge>}>
             <div className="grid gap-4 md:grid-cols-3">
               <Field label="SYSTEM LANGUAGE"><Select value={r.language} onChange={(e) => setR({ ...r, language: e.target.value })}>{["English (India) - en_IN", "Hindi - hi_IN", "English (UK) - en_GB"].map((x) => <option key={x}>{x}</option>)}</Select></Field>
               <Field label="DATE DISPLAY PATTERN"><Select value={r.dateFormat} onChange={(e) => setR({ ...r, dateFormat: e.target.value })}>{["DD MMM YYYY", "DD/MM/YYYY", "YYYY-MM-DD"].map((x) => <option key={x}>{x}</option>)}</Select></Field>
@@ -358,13 +393,15 @@ export function SettingsPage() {
             </div>
             <p className="mt-3 text-sm text-on-surface-variant">Working days and weekly offs are set in <a href="/settings?section=calendar" className="font-semibold text-secondary hover:underline">Academic Calendar</a>.</p>
             <Button className="mt-4" disabled={saving} onClick={() => saveSection("Localization", () => upsertCfg("regional", withoutWeek(r), !!regional))}><Save size={16} />Save localization</Button>
-        </Section>}
-        {active === "rollover" && readiness.rollover && <YearRollover academicYear={school?.academicYear || meta?.academicYear || ""} onReviewExceptions={() => setExcOpen(true)} />}
+        </Section></div>}
 
-        {active === "audit" && audit.ready && <Section id="audit" icon={<ShieldCheck size={20} />} title="Recent audit trail" desc="View recent Settings changes or download the full log."
+        {opened.has("rollover") && readiness.rollover && <div hidden={active !== "rollover"}><YearRollover academicYear={school?.academicYear || meta?.academicYear || ""} onReviewExceptions={() => setExcOpen(true)} /></div>}
+
+        {opened.has("audit") && audit.ready && <div hidden={active !== "audit"}><Section id="audit" icon={<ShieldCheck size={20} />} title="Recent audit trail" desc="View recent Settings changes or download the full log."
           actions={<Button variant="outline" disabled={!audit.rows.length} onClick={() => { downloadCsv("audit-log.csv", [["Time", "Actor", "Action", "Detail"], ...audit.rows.map((a) => [a.at, a.actor, a.action, a.detail])]); toast("Audit log downloaded"); }}><Download size={16} />Download Audit Log (.csv)</Button>}>
         <ul className="mt-3 divide-y divide-outline-variant/50 text-sm">{audit.rows.length === 0 && <li className="py-2 text-on-surface-variant">No changes recorded yet.</li>}{[...audit.rows].sort((a, c) => (c.at ?? "").localeCompare(a.at ?? "")).slice(0, 6).map((a) => (
-          <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2"><span><b>{a.action}</b> · <span className="text-on-surface-variant">{a.detail}</span></span><span className="text-xs text-outline">{a.actor} · {new Date(a.at).toLocaleString("en-IN")}</span></li>))}</ul></Section>}
+          <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2"><span><b>{a.action}</b> · <span className="text-on-surface-variant">{a.detail}</span></span><span className="text-xs text-outline">{a.actor} · {new Date(a.at).toLocaleString("en-IN")}</span></li>))}</ul></Section></div>}
+
       </div>
 
 

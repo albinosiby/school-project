@@ -4,7 +4,8 @@ import { studentProfileHref } from "./studentLogic";
 import { attendanceAcademicRange, recordedAttendance, type StudentAttendanceMonth } from "./studentAttendance";
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useSoftParams } from "@/lib/useSoftParams";
 import { Download, UserCheck, Users, TriangleAlert, Percent } from "lucide-react";
 import { LoadingSkeleton, Avatar, Badge, Button, Card, DataTable, EmptyState, Field, PageHeader, ProgressBar, Select, SlideOver, Stat, Tabs, type Column } from "@/components/ui";
 import { todayIso } from "@/features/ops/shared";
@@ -58,9 +59,9 @@ export function StudentsView({ initialQ = "" }: { initialQ?: string }) {
     setConsent("");
   }
   // Deep-linkable student tabs; the page redirects the former certificates tab to /certificates.
-  const params = useSearchParams(); const router = useRouter(); const path = usePathname();
+  const [params, replaceUrl] = useSoftParams(); const router = useRouter(); const path = usePathname();
   const tab = ["guardians", "leaves", "meetings"].find((t) => t === params.get("tab")) ?? "directory";
-  const setTab = (t: string) => router.replace(t === "directory" ? path : `${path}?tab=${t}`, { scroll: false });
+  const setTab = (t: string) => replaceUrl(t === "directory" ? path : `${path}?tab=${t}`);
   const pendingLeaves = useCollection<{ id: string; status?: string; deleted?: boolean }>("student_leaves").rows.filter((l) => !l.deleted && (l.status ?? "Pending").toLowerCase() === "pending").length;
   const now = useNow();
   const bookedMeetings = useCollection<{ id: string; status: string; startMs: number }>("ptm_bookings").rows.filter((b) => b.status === "Scheduled" && b.startMs > now).length;
