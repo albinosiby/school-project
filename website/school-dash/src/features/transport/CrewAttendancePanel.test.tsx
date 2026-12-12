@@ -42,6 +42,27 @@ describe("Late vs check-in policy", () => {
     expect(getRow("tr_settings", "policy")).toMatchObject({ checkInBy: "06:40", updatedBy: "admin_uid" });
     expect(await screen.findByText("Check-in time saved")).toBeInTheDocument();
   });
+
+  it("shows Driver and Bus Attendant times from Settings › Leave & Role Policies when configured", () => {
+    seed({
+      set_role_policies: [
+        { id: "driver", designation: "Driver", checkIn: "07:15", checkOut: "16:30" },
+        { id: "bus-attendant", designation: "Bus Attendant", checkIn: "07:00", checkOut: "16:00" },
+      ],
+      tr_crew: crew,
+      tr_crew_attendance: [
+        day("2026-11-02", "crw_001", { in: "07:10", out: "16:30", status: "Present" }),
+        day("2026-11-02", "crw_002", { in: "07:05", out: "16:00", status: "Present" }),
+      ],
+    });
+    renderUI(<CrewAttendancePanel />);
+    expect(screen.getByText("07:15 AM – 04:30 PM")).toBeInTheDocument();
+    expect(screen.getByText("07:00 AM – 04:00 PM")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Role policies/ })).toHaveAttribute("href", "/settings?section=role-policies");
+    expect(screen.queryByLabelText("Crew must check in by")).not.toBeInTheDocument();
+    expect(badges("Present")).toHaveLength(1);
+    expect(badges("Late")).toHaveLength(1);
+  });
 });
 
 describe("Crew attendance correction", () => {

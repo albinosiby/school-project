@@ -24,7 +24,7 @@ export const roleSlug = (designation: string | null | undefined) =>
 export const designationOf = (member: { designation?: string; role?: string }) => (member.designation || "").trim() || (member.role || "").trim();
 export const isCrewRole = (slug: string) => CREW_ROLE_SLUGS.includes(slug);
 /** Bus crew (tr_crew.role) → the designation of their staff profile. */
-export const crewDesignation = (role: string | undefined) => (role === "attendant" ? "Bus Attendant" : "Driver");
+export const crewDesignation = (role: string | undefined) => (/attendant|helper/i.test(role ?? "") ? "Bus Attendant" : "Driver");
 
 /** Role timing of a policy doc ("" for a missing or malformed time). */
 export const roleTiming = (policy?: Partial<RolePolicy> | null): RoleTiming => ({

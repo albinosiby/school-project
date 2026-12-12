@@ -1,6 +1,7 @@
 "use client";
 // Transport > Crew attendance: driver-app punches (tr_crew_attendance, contract 14.5) per month, admin corrections, check-in policy.
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { AlarmClock, Pencil, Plus, Save } from "lucide-react";
 import { LoadingSkeleton, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Modal, Select, useToast, type Column, type Tone } from "@/components/ui";
 import { useCollection } from "@/lib/useCollection";
@@ -23,6 +24,10 @@ export function CrewAttendancePanel() {
   const roles = useRoleTimings();
   const timingOf = (role: string | undefined) => roles.timingFor(crewDesignation(role));
   const checkInFor = (role: string | undefined) => effectiveCheckIn(timingOf(role), policy.checkInBy);
+  const driverTiming = timingOf("driver");
+  const attendantTiming = timingOf("attendant");
+  const hasRoleTimes = !!(driverTiming?.checkIn || attendantTiming?.checkIn);
+  const bothRoleTimes = !!(driverTiming?.checkIn && attendantTiming?.checkIn);
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
   const [role, setRole] = useState(""); const [crewId, setCrewId] = useState("");
   const [edit, setEdit] = useState<{ rec?: CrewAttendance; crewId: string; date: string } | null>(null);
@@ -73,11 +78,51 @@ export function CrewAttendancePanel() {
           <DataTable rows={summary} columns={sumCols} pageSize={8} empty={<EmptyState title="No crew" hint="Add drivers and bus staff first." />} />
         </Card>
         <Card className="p-5">
-          <div className="mb-3 flex items-center gap-2 text-on-surface-variant"><AlarmClock size={16} /><span className="text-xs font-semibold uppercase tracking-wide">Check-in policy</span></div>
-          <Field label="Crew must check in by" hint="tr_settings/policy.checkInBy — later punches count as Late, unless the role has its own time in Settings › Role policies." error={policyErr}><Input type="time" value={checkInBy ?? policy.checkInBy} onChange={(e) => { setCheckInBy(e.target.value); setPolicyErr(""); }} /></Field>
-          <Button size="sm" className="mt-3" disabled={checkInBy === null || checkInBy === policy.checkInBy} onClick={async () => {
-            if (!isHHmm(checkInBy)) { setPolicyErr("Enter a time as HH:mm"); return; }
-            try { await policy.save(checkInBy); setCheckInBy(null); toast("Check-in time saved"); } catch { toast("Could not save the policy", "error"); } }}><Save size={14} />Save</Button>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-on-surface-variant"><AlarmClock size={16} /><span className="text-xs font-semibold uppercase tracking-wide">Check-in policy</span></div>
+            <Link href="/settings?section=role-policies" className="text-xs font-semibold text-secondary hover:underline">Role policies →</Link>
+          </div>
+          {hasRoleTimes ? (
+            <div className="space-y-3">
+              <div className="space-y-2 rounded-lg border border-outline-variant/60 bg-surface-container-low p-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">Driver</span>
+                  <span className="font-mono text-xs">
+                    {driverTiming?.checkIn
+                      ? `${t12(driverTiming.checkIn)}${driverTiming.checkOut ? ` – ${t12(driverTiming.checkOut)}` : ""}`
+                      : `${t12(policy.checkInBy)} (fallback)`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">Bus Attendant</span>
+                  <span className="font-mono text-xs">
+                    {attendantTiming?.checkIn
+                      ? `${t12(attendantTiming.checkIn)}${attendantTiming.checkOut ? ` – ${t12(attendantTiming.checkOut)}` : ""}`
+                      : `${t12(policy.checkInBy)} (fallback)`}
+                  </span>
+                </div>
+              </div>
+              {bothRoleTimes ? (
+                <p className="text-xs text-on-surface-variant">Using timings configured in Settings → Leave &amp; Role Policies.</p>
+              ) : (
+                <>
+                  <Field label="Fallback check-in (when role has none)" hint="Used only for crew roles without a check-in time in Role Policies." error={policyErr}>
+                    <Input type="time" value={checkInBy ?? policy.checkInBy} onChange={(e) => { setCheckInBy(e.target.value); setPolicyErr(""); }} />
+                  </Field>
+                  <Button size="sm" disabled={checkInBy === null || checkInBy === policy.checkInBy} onClick={async () => {
+                    if (!isHHmm(checkInBy)) { setPolicyErr("Enter a time as HH:mm"); return; }
+                    try { await policy.save(checkInBy); setCheckInBy(null); toast("Check-in time saved"); } catch { toast("Could not save the policy", "error"); } }}><Save size={14} />Save</Button>
+                </>
+              )}
+            </div>
+          ) : (
+            <>
+              <Field label="Crew must check in by" hint="Later punches count as Late, unless per-role times are set in Settings › Leave & Role Policies." error={policyErr}><Input type="time" value={checkInBy ?? policy.checkInBy} onChange={(e) => { setCheckInBy(e.target.value); setPolicyErr(""); }} /></Field>
+              <Button size="sm" className="mt-3" disabled={checkInBy === null || checkInBy === policy.checkInBy} onClick={async () => {
+                if (!isHHmm(checkInBy)) { setPolicyErr("Enter a time as HH:mm"); return; }
+                try { await policy.save(checkInBy); setCheckInBy(null); toast("Check-in time saved"); } catch { toast("Could not save the policy", "error"); } }}><Save size={14} />Save</Button>
+            </>
+          )}
         </Card>
       </div>
       <Card className="pt-4">
